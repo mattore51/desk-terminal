@@ -160,8 +160,9 @@ body.resizing{user-select:none}body.resizing #grid>:not(.split){pointer-events:n
 #setbody h2:first-child{padding-top:6px}
 #clocks button{padding:4px 0;color:var(--dim)}#clocks button:hover{text-decoration:underline}#clocks button.open{color:var(--up)}
 nav button.over{box-shadow:inset 3px 0 var(--amber)}
-.srcs{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:4px 28px;border-bottom:1px solid var(--line);padding-bottom:14px;margin-bottom:10px}
-.srcs fieldset{border:0;padding:0;min-width:0}.srcs legend{color:var(--amber);font-weight:500;padding:8px 0 4px}
+.srcs{border:0;padding:0 0 8px;min-width:0}.srcs>div{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:0 28px}
+.srcs legend{display:flex;gap:12px;align-items:baseline;width:100%;color:var(--amber);font-weight:600;font-size:15px;padding:12px 0 4px;border-bottom:1px solid var(--line);margin-bottom:4px}.srcs legend small{font-weight:400}.srcs legend .linkish{margin-left:auto;font-weight:400;font-size:13px}
+.srcs.main{border:1px solid var(--amber);padding:0 12px 10px;margin-bottom:6px}.srcs.main legend{border:0;margin:0}
 .srcs label{display:flex;gap:9px;align-items:center;padding:4px 2px;cursor:pointer}.srcs label:hover{background:var(--raise)}.srcs span{flex:1}.srcs small{color:var(--dim);font-size:13px}
 input[type=checkbox]{width:17px;height:17px;accent-color:var(--amber);flex:none}
 .ticks{display:flex;gap:8px 26px;flex-wrap:wrap}.tick{display:inline-flex;gap:8px;align-items:center;cursor:pointer}

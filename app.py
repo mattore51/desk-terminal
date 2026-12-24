@@ -18,6 +18,7 @@ log = open(BASE / "app.log", "w", encoding="utf-8", buffering=1)
 sys.stdout = sys.stderr = log
 sys.path.insert(0, str(HERE))
 os.chdir(HERE)
+os.environ.setdefault("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "--lang=en-GB")  # dialogs and dates in English too
 import updater
 
 TITLE = "Desk Terminal"

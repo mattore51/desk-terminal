@@ -15,7 +15,9 @@ Leave the price empty to use the market price of that day. The gain then follows
 MAKE IT YOURS
 Customize, at the top left: first page, time zone, clocks, menu, the two side columns, the ticker and the news sources.
 Drag the edge of a side column to make it wider or narrower.
-NEWS, Sources: switch each news source on or off.
+NEWS, Sources: switch each news source on or off. At the start only the main news is on.
+Headlines in other languages are translated into English by Google Translate (MyMemory as a reserve), and their articles open translated.
+Only the headlines are sent there, nothing about you or your portfolio.
 
 UPDATES
 If its GitHub repository is public, Desk Terminal installs new versions by itself each time it opens.

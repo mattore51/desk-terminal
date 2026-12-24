@@ -20,7 +20,7 @@ REPO = "mattore51/desk-terminal"
 VERSION_URL = f"https://raw.githubusercontent.com/{REPO}/main/VERSION"
 ZIP_URL = f"https://codeload.github.com/{REPO}/zip/refs/heads/main"
 STATE, BACKUP = BASE / "update.json", BASE / "previous"
-NEEDED = {"app.py", "server.py", "updater.py", "VERSION", "requirements.txt", "app-requirements.txt", "static/index.html", "static/app.js", "static/style.css"}
+NEEDED = {"app.py", "english.py", "server.py", "updater.py", "VERSION", "requirements.txt", "app-requirements.txt", "static/index.html", "static/app.js", "static/style.css"}
 PRIVATE = {"seed.json"}  # personal files are never touched by an update
 
 

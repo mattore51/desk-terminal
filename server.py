@@ -46,6 +46,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from openbb import obb
 
+import english
 import nyse
 import research
 import updater
@@ -99,6 +100,8 @@ def put_setting(key, value):
 sql("create sequence if not exists trade_id")
 sql("""create table if not exists trades(id integer default nextval('trade_id'), platform varchar, symbol varchar, name varchar, date date, side varchar,
     quantity double, amount_eur double, cost_eur double, currency varchar, amount double)""")
+sql("create table if not exists translations(original varchar primary key, english varchar, language varchar, saved double)")
+sql("delete from translations where saved < ?", [time.time() - 40 * 86400])
 sql("create table if not exists backups(saved double primary key, data varchar)")
 
 seed_file = HERE / "seed.json"
@@ -279,10 +282,10 @@ RESTART = None  # set by app.py: closes the program and opens it again
 def get_ui():
     """Layout and preferences, shared by the computer and the phone."""
     sources = []
-    for sid, (name, group, feeds) in research.SOURCES.items():
+    for sid, (name, group, country, lang, feeds) in research.SOURCES.items():
         states = [FEED_STATE[u] for _, u in feeds if u in FEED_STATE]
         bad = bool(states) and all(x["error"] for x in states)
-        sources.append({"id": sid, "name": name, "group": group, "topics": list(dict.fromkeys(t for t, _ in feeds)), "added": sid in research.ADDED, "bad": bad, "count": sum(x["count"] for x in states)})
+        sources.append({"id": sid, "name": name, "group": group, "topics": list(dict.fromkeys(t for t, _ in feeds)), "country": country, "language": english.LANGUAGES.get(lang), "bad": bad, "count": sum(x["count"] for x in states)})
     return {"prefs": ui_settings(), "sources": sources, "groups": research.GROUPS, "topics": research.TOPICS}
 
 
@@ -666,7 +669,7 @@ def merge_news(items):
     off = {plain(research.SOURCES[x][0]) for x in switched_off() if x in research.SOURCES}
     seen = {}
     for n in sorted(items, key=lambda x: -x["time"]):
-        if plain(n["source"]) in off and n.get("sid") != "yahoo" or n.get("sid") == "yahoo" and plain(n["source"]) in off - {"yahoo finance"}:
+        if plain(n["source"]) in off and n.get("sid") != "yahoo":  # Yahoo is a source of its own, with its own switch
             continue
         key = re.sub(r"\W+", "", n["title"].lower())
         if key in seen:
@@ -681,25 +684,58 @@ FEED_STATE = {}  # source id: what happened the last time it was read
 
 
 def switched_off():
-    off = ui_settings().get("newsOff")
-    return {x for x in off if isinstance(x, str)} if isinstance(off, list) else set()
+    """Only the main group is on until the user chooses."""
+    prefs = ui_settings()
+    off = prefs.get("newsOff")
+    off = {x for x in off if isinstance(x, str)} if isinstance(off, list) else set()
+    return off if prefs.get("newsPlan") else off | {sid for sid, x in research.SOURCES.items() if x[1] != "main"}
+
+
+def in_english(items, lang="en"):
+    """Translate the headlines that are not in English. One that cannot be translated yet is left out and tried again later."""
+    want = [n["title"] for n in items if lang != "en" or english.looks_foreign(n["title"])]
+    if not want:
+        return items
+    known = {}
+    for t in dict.fromkeys(want):
+        row = sql("select english, language from translations where original=?", [t])
+        if row:
+            known[t] = row[0]
+    fresh = english.translate([t for t in want if t not in known], lang if lang != "en" else "auto")
+    for t, (e, found) in fresh.items():
+        sql("insert or replace into translations values(?,?,?,?)", [t, e, found, time.time()])
+    known |= fresh
+    out, wanted = [], set(want)
+    for n in items:
+        if n["title"] not in wanted:
+            out.append(n)
+        elif n["title"] in known:
+            e, found = known[n["title"]]
+            if found == "en":
+                out.append(n)
+            else:
+                out.append({**n, "title": e, "from": english.LANGUAGES.get(found, "another language"), "url": english.page(n["url"], found)})
+    return out
 
 
 def read_source(sid, url):
     """One feed, at most every 90 seconds (5 minutes for the less urgent ones, or after a failure)."""
-    name, group, _ = research.SOURCES[sid]
+    name, group, _, lang, _ = research.SOURCES[sid]
     broken = FEED_STATE.get(url)
-    if broken and broken["error"] and time.time() - broken["time"] < 300:
+    if broken and broken["error"] and time.time() - broken["time"] < (60 if broken["error"] == "RuntimeError" else 300):
         hit = _cache.get(("feed", url))
         return hit[1] if hit else []
 
     def run():
         items = [{**n, "sid": sid} for n in research.read_feed(name, url)]
-        items = sorted((n for n in items if n["time"] < time.time() + 600), key=lambda n: -n["time"])[:40]
+        items = sorted((n for n in items if n["time"] < time.time() + 600), key=lambda n: -n["time"])[:40 if lang == "en" else 25]
+        read, items = len(items), in_english(items, lang)
+        if read and not items:
+            raise RuntimeError("no translation")
         FEED_STATE[url] = {"time": time.time(), "error": None, "count": len(items)}
         return items
     try:
-        return cached(("feed", url), 90 if group == "major" and "news.google.com" not in url else 300, run, stale=False)
+        return cached(("feed", url), 90 if group == "main" and "news.google.com" not in url else 300, run, stale=False)
     except Exception as e:
         print(f"[feed] {name}: {type(e).__name__}", flush=True)
         FEED_STATE[url] = {"time": time.time(), "error": type(e).__name__, "count": 0}
@@ -710,7 +746,8 @@ def read_source(sid, url):
 def headlines(topic=None):
     """Headlines of every source that is switched on. Slow ones are left for the next refresh."""
     off = switched_off()
-    feeds = [(sid, url) for sid, (_, _, l) in research.SOURCES.items() if sid not in off for t, url in l if topic in (None, t)]
+    feeds = [(sid, url) for sid, (_, _, country, _, l) in research.SOURCES.items() if sid not in off
+             for t, url in l if topic in (None, t) or topic == "World" and country != "United States"]
     jobs = [feed_pool.submit(read_source, *f) for f in feeds]
     done, _ = wait(jobs, timeout=14)
     return tag([dict(n) for j in jobs if j in done for n in j.result()]), len(jobs) - len(done)
@@ -762,7 +799,7 @@ def newsearch(q: str, days: int = 30):
     if not q:
         raise HTTPException(400, "Write what you are looking for.")
     days = min(max(days, 1), 365)
-    return {"items": cached(("ns", q.lower(), days), 300, lambda: merge_news(research.search_news(q, days)))[:80]}
+    return {"items": cached(("ns", q.lower(), days), 300, lambda: merge_news(in_english(research.search_news(q, days))))[:80]}
 
 
 @app.get("/api/secsearch")
@@ -794,7 +831,7 @@ def my_news():
 
     def one(s):
         def run():
-            return [{**x, "symbols": sorted({*x["symbols"], s}), "sid": "yahoo"} for x in company_news([s], 6)]
+            return [{**x, "symbols": sorted({*x["symbols"], s}), "sid": "yahoo", "source": x["source"] if "yahoo" in x["source"].lower() else x["source"] + " via Yahoo Finance"} for x in in_english(company_news([s], 6))]
         try:
             return cached(("mine", s), 240, run)
         except Exception:
@@ -836,7 +873,7 @@ def news_mine():
 def news_for(s: str):
     s = sym(s)
     try:
-        return {"failed": 0, "items": cached(("n", s), 180, lambda: merge_news(company_news([s], 40)))}
+        return {"failed": 0, "items": cached(("n", s), 180, lambda: merge_news(in_english(company_news([s], 40))))}
     except Exception:
         raise HTTPException(404, f"No recent headlines for {s}.")
 

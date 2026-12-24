@@ -69,17 +69,17 @@ const FN = {
 
 // ---------- preferences, shared by the computer and the phone
 const NEWYORK = 'America/New_York', HERE_TZ = Intl.DateTimeFormat().resolvedOptions().timeZone;
-const DEFAULTS = { home: 'PORT', tz: NEWYORK, clocks: [HERE_TZ], menu: [], menuOff: [], panels: [], panelsOff: [], rows: {}, rowsOff: [], tape: true, board: true, news: true, tabs: ['PORT', 'PIE', 'NEWS'], newsOff: [], newsSeen: [],
+const DEFAULTS = { home: 'PORT', tz: NEWYORK, clocks: [HERE_TZ], menu: [], menuOff: [], panels: [], panelsOff: [], rows: {}, rowsOff: [], tape: true, board: true, news: true, tabs: ['PORT', 'PIE', 'NEWS'], newsOff: [], newsSeen: [], newsPlan: 0,
   panelsOn: [], swap: false, boardW: 318, newsW: 350, qname: 'name', qspark: true, qprice: true, qpct: true,
   newsTopic: 'All', newsSource: true, newsTags: true, newsSize: 'normal',
   tapeMode: 'panels', tapeSets: [], tapeOff: [], tapeOwn: [], tapeSpeed: 'normal', tapePrice: true, tapePct: true };
 const MINE = 'My portfolio';  // a panel that stays off until it is switched on
 let prefs = { ...DEFAULTS, ...store.get('prefs', {}) }, sources = [], sourceGroups = {}, topics = ['Markets'];
 const takePrefs = d => { const p = d.prefs || {}; for (const k in DEFAULTS) prefs[k] = p[k] != null && typeof p[k] === typeof DEFAULTS[k] && Array.isArray(p[k]) === Array.isArray(DEFAULTS[k]) ? p[k] : structuredClone(DEFAULTS[k]); try { new Date().toLocaleString('en-GB', { timeZone: prefs.tz }); } catch { prefs.tz = NEWYORK; } sources = d.sources; sourceGroups = d.groups;
-  // Sources that arrive with an update start on, unless most of them had been switched off on purpose.
-  const fresh_ = sources.filter(s => prefs.newsSeen.length ? !prefs.newsSeen.includes(s.id) : s.added);
-  if (fresh_.length && prefs.newsOff.length > (sources.length - fresh_.length) / 2) prefs.newsOff = [...new Set([...prefs.newsOff, ...fresh_.map(s => s.id)])];
-  prefs.newsSeen = sources.map(s => s.id); if (fresh_.length) savePrefs();
+  // Only the main news is on at the start. Sources that arrive later follow the same rule and never touch the choices already made.
+  const fresh_ = sources.filter(x => !prefs.newsPlan || !prefs.newsSeen.includes(x.id));
+  prefs.newsOff = [...new Set([...prefs.newsOff.filter(id => sources.some(x => x.id === id)), ...fresh_.filter(x => x.group !== 'main').map(x => x.id)])];
+  const save = !prefs.newsPlan || fresh_.length; prefs.newsPlan = 1; prefs.newsSeen = sources.map(x => x.id); if (save) savePrefs();
   topics = d.topics; store.set('prefs', prefs); };
 let saving = Promise.resolve();
 function savePrefs() { store.set('prefs', prefs); const copy = structuredClone(prefs); return saving = saving.catch(() => 0).then(() => api('ui', copy)).catch(e => { $('#status').textContent = 'Not saved: ' + e.message; }); }
@@ -315,11 +315,16 @@ async function showNews(alive, quiet) {
   if (!alive()) return;
   const top = view.scrollTop;
   view.innerHTML = `<div class="top"><h1>${q ? `News about ${esc(q)}` : 'News'}</h1></div><form class="find" data-find="NEWS"><input name="q" value="${esc(q || '')}" aria-label="Search the news" placeholder="Search the news of the last 30 days"><button class="btn go">Search</button></form>
-    <div class="bar">${names.map(n => `<button class="btn" data-topic="${n}" aria-pressed="${!q && n === topic}">${n}</button>`).join('')}<button class="btn" data-sources="1" aria-expanded="${srcOpen}">Sources: ${sources.length - prefs.newsOff.length} of ${sources.length} on</button></div><div id="sources" ${srcOpen ? '' : 'hidden'}>${srcOpen ? sourceList() : ''}</div>${q || d.items.length ? stories(d.items) : `<p class="empty">${topic === 'My shares' ? 'No recent headline names your shares. Add positions on the PORT page or symbols to the watchlist.' : 'No headlines here. Switch on more sources, or wait a minute.'}</p>`}`;
+    <div class="bar">${names.map(n => `<button class="btn" data-topic="${n}" aria-pressed="${!q && n === topic}">${n}</button>`).join('')}<button class="btn" data-sources="1" aria-expanded="${srcOpen}">Sources: ${sources.length - prefs.newsOff.length} of ${sources.length} on</button></div><div id="sources" ${srcOpen ? '' : 'hidden'}>${srcOpen ? sourceList() : ''}</div>${q || d.items.length ? stories(d.items) : `<p class="empty">${topic === 'My shares' ? 'No recent headline names your shares. Add positions on the PORT page or symbols to the watchlist.' : ''}</p>${topic === 'My shares' ? '' : noNews(topic)}`}`;
   if (quiet) view.scrollTop = top;
 }
 let srcOpen = false;
-const sourceList = () => `<p class="note" style="margin:0 0 8px">Every source is on at the start. What you switch off disappears from the NEWS page and the side panel, on the phone too.</p><div class="bar"><button class="btn" data-srcall="on">All on</button><button class="btn" data-srcall="off">All off</button></div><div class="srcs">${Object.entries(sourceGroups).map(([g, title]) => `<fieldset><legend>${esc(title)}</legend>${sources.filter(s => s.group === g).map(s => `<label><input type="checkbox" data-src="${esc(s.id)}" ${prefs.newsOff.includes(s.id) ? '' : 'checked'}><span>${esc(s.name)}</span><small>${s.bad ? 'not answering now' : esc(s.topics.join(', '))}</small></label>`).join('')}</fieldset>`).join('')}</div>`;
+const mainOnly = () => { prefs.newsOff = sources.filter(x => x.group !== 'main').map(x => x.id); prefs.newsSeen = sources.map(x => x.id); prefs.newsPlan = 1; };
+const sourceList = () => `<p class="note" style="margin:0 0 8px">At the start only the main news is on. Headlines from other languages are translated into English, and their articles open translated.</p><div class="bar"><button class="btn" data-srcall="main">Main news only</button><button class="btn" data-srcall="on">All on</button><button class="btn" data-srcall="off">All off</button></div>${Object.entries(sourceGroups).map(([g, title]) => { const l = sources.filter(x => x.group === g), on = l.filter(x => !prefs.newsOff.includes(x.id)).length; return `<fieldset class="srcs ${g === 'main' ? 'main' : ''}"><legend>${esc(title)} <small>${on} of ${l.length} on</small><button type="button" class="linkish" data-srcgroup="${g}">${on === l.length ? 'Switch all off' : 'Switch all on'}</button></legend><div>${l.map(x => `<label><input type="checkbox" data-src="${esc(x.id)}" ${prefs.newsOff.includes(x.id) ? '' : 'checked'}><span>${esc(x.name)}</span><small>${x.bad ? 'not answering now' : [x.country !== 'United States' && x.country, x.language && 'translated'].filter(Boolean).map(esc).join(', ')}</small></label>`).join('')}</div></fieldset>`; }).join('')}`;
+function noNews(t) {
+  const able = sources.filter(x => x.topics.includes(t) || (t === 'World' && x.country !== 'United States')), off = able.filter(x => prefs.newsOff.includes(x.id));
+  return off.length ? `<p class="empty">${off.length === able.length ? 'The sources on this topic are switched off.' : 'No headlines from the sources that are on.'}</p><div class="bar"><button class="btn go" data-srctopic="${esc(t)}">Switch on ${esc(off.slice(0, 3).map(x => x.name).join(', '))}</button></div>` : '<p class="empty">No headlines here right now. Wait a minute.</p>';
+}
 async function sourcesChanged() { await savePrefs(); known = null; loadNews(); if (['NEWS', 'SET'].includes(state.fn)) { const y = view.scrollTop; await render(true); view.scrollTop = y; } }
 let sec = { form: '', days: 365 };
 async function showSearch(alive) {
@@ -548,7 +553,7 @@ async function showInsiders(alive) {
     <div class="scroll"><table><thead><tr><th>Date</th><th>Person</th><th>Operation</th><th class="n">Shares</th><th class="n">Price $</th><th class="n">Value $</th><th>Document</th></tr></thead><tbody>${d.rows.map(r => `<tr><td>${day(r.date?.slice(0, 10))}</td><td>${esc(r.insider)}<br><span class="dim">${esc(r.position)}</span></td><td class="${r.code === 'P' ? 'up' : r.code === 'S' ? 'down' : ''}">${esc(r.what || r.code)}</td><td class="n">${fmt(r.shares, 0)}</td><td class="n">${r.price ? fmt(r.price) : '–'}</td><td class="n">${r.value ? big(r.value) : '–'}</td><td><a href="${link(r.url)}" target="_blank" rel="noopener noreferrer">Open</a></td></tr>`).join('')}</tbody></table></div>` : '<p class="empty">No insider trades found in the latest reports. Many foreign companies are exempt.</p>')
     + `<p class="note">Covers the latest 20 reports. Sales are often scheduled in advance; purchases on the market are rarer.${d.failed ? ` ${d.failed} reports could not be read.` : ''}</p>`;
 }
-const story = (n, side) => `<a class="story ${fresh.has(n.url) ? 'fresh' : ''}" href="${link(n.url)}" target="_blank" rel="noopener noreferrer"><span class="t">${side === true && !prefs.newsTags ? '' : n.symbols.slice(0, 4).map(s => `<i class="${held.has(s) ? 'mine' : ''}">${esc(s)}</i>`).join('')}${esc(n.title)}</span>${side === true && !prefs.newsSource ? '' : `<small>${esc(n.source)}, ${ago(n.time)}</small>`}</a>`;
+const story = (n, side) => `<a class="story ${fresh.has(n.url) ? 'fresh' : ''}" href="${link(n.url)}" target="_blank" rel="noopener noreferrer"><span class="t">${side === true && !prefs.newsTags ? '' : n.symbols.slice(0, 4).map(s => `<i class="${held.has(s) ? 'mine' : ''}">${esc(s)}</i>`).join('')}${esc(n.title)}</span>${side === true && !prefs.newsSource ? '' : `<small>${esc(n.source)}, ${ago(n.time)}${n.from ? `, translated from ${esc(n.from)}` : ''}</small>`}</a>`;
 let known = null, fresh = new Set();
 async function showCompanyNews(alive) {
   const [head, d] = await Promise.all([heading(), api('news/' + encodeURIComponent(state.symbol))]);
@@ -888,10 +893,12 @@ document.addEventListener('click', async e => {
   else if (d.go) { const { fn, rest } = split(d.go); go(fn, rest || state.symbol); }
   else if (d.mv) { const li = b.closest('li'), id = li.dataset.drag, key = li.dataset.key; moveItem(id, key, listOf(id).all().indexOf(key) + +d.mv); [...view.querySelectorAll(`[data-list="${CSS.escape(id)}"] li`)].find(x => x.dataset.key === key)?.querySelector(`[data-mv="${d.mv}"]:not(:disabled), .btn:not(:disabled)`)?.focus(); }
   else if (d.hide) { const li = b.closest('li'), id = li.dataset.drag; listOf(id).flip(li.dataset.key); layoutChanged(id); }
-  else if (d.defaults) { if (confirm('Put the menu, panels, clocks and news sources back as they were at the start? Your portfolio does not change.')) { prefs = structuredClone(DEFAULTS); layoutChanged(); render(); loadNews(); } }
+  else if (d.defaults) { if (confirm('Put the menu, panels, clocks and news sources back as they were at the start? Your portfolio does not change.')) { prefs = structuredClone(DEFAULTS); mainOnly(); layoutChanged(); render(); loadNews(); } }
   else if (d.sources) { srcOpen = !srcOpen; if (srcOpen) sources = (await api('ui')).sources; render(true); }
   else if (d.opensources) { srcOpen = true; sources = (await api('ui')).sources; go('NEWS'); }
-  else if (d.srcall) { prefs.newsOff = d.srcall === 'on' ? [] : sources.map(s => s.id); sourcesChanged(); }
+  else if (d.srcall) { if (d.srcall === 'main') mainOnly(); else prefs.newsOff = d.srcall === 'on' ? [] : sources.map(x => x.id); sourcesChanged(); }
+  else if (d.srcgroup) { const l = sources.filter(x => x.group === d.srcgroup).map(x => x.id), all = l.every(x => !prefs.newsOff.includes(x)); prefs.newsOff = all ? [...prefs.newsOff, ...l] : prefs.newsOff.filter(x => !l.includes(x)); sourcesChanged(); }
+  else if (d.srctopic) { const l = sources.filter(x => prefs.newsOff.includes(x.id) && (x.topics.includes(d.srctopic) || (d.srctopic === 'World' && x.country !== 'United States'))).slice(0, 3).map(x => x.id); prefs.newsOff = prefs.newsOff.filter(x => !l.includes(x)); sourcesChanged(); }
   else if (d.nyyear) { nyYear = +d.nyyear; const y = view.scrollTop; await render(true); view.scrollTop = y; }
   else if (d.later) b.closest('div').remove();
   else if (d.update) { b.disabled = true; try { await api('update', {}); $('#bells').innerHTML = '<div><b>UPDATE</b><span>Desk Terminal is reopening. This can take a minute.</span></div>'; if (small.matches || !window.pywebview) setTimeout(() => location.reload(), 45000); } catch (x) { $('#status').textContent = x.message; b.disabled = false; } }
