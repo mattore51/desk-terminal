@@ -282,13 +282,13 @@ def get_ui():
     for sid, (name, group, feeds) in research.SOURCES.items():
         states = [FEED_STATE[u] for _, u in feeds if u in FEED_STATE]
         bad = bool(states) and all(x["error"] for x in states)
-        sources.append({"id": sid, "name": name, "group": group, "topics": list(dict.fromkeys(t for t, _ in feeds)), "bad": bad, "count": sum(x["count"] for x in states)})
+        sources.append({"id": sid, "name": name, "group": group, "topics": list(dict.fromkeys(t for t, _ in feeds)), "added": sid in research.ADDED, "bad": bad, "count": sum(x["count"] for x in states)})
     return {"prefs": ui_settings(), "sources": sources, "groups": research.GROUPS, "topics": research.TOPICS}
 
 
 @app.post("/api/ui")
 def put_ui(body: dict = Body()):
-    text = json.dumps(body)
+    text = json.dumps({**ui_settings(), **body})  # a page still open on an older version must not erase newer choices
     if len(text) > 30000:
         raise HTTPException(400, "Too many settings.")
     put_setting("ui", text)
@@ -331,11 +331,16 @@ def nyse_calendar():
 @app.get("/api/board")
 def board():
     watch = sql("select symbol, name from watchlist order by pos, symbol")
-    book = quotes([s for _, g in MARKETS for s, _ in g] + [s for s, _ in watch])
+    mine = sql("select symbol, any_value(name) from positions where manual_price_eur is null group by symbol order by sum(cost_eur) desc")
+    own = ui_settings().get("tapeOwn")
+    own = [(x[0], str(x[1])[:60]) for x in own if isinstance(x, list) and len(x) == 2 and isinstance(x[0], str) and SYMBOL.match(x[0])][:40] if isinstance(own, list) else []
+    book = quotes([s for _, g in MARKETS for s, _ in g] + [s for s, _ in watch + mine + own])
     row = lambda s, n: {**(book.get(s) or {"symbol": s, "price": None}), "label": n}
     return {
         "markets": [{"title": t, "rows": [row(s, n) for s, n in g]} for t, g in MARKETS],
         "watchlist": [row(s, n) for s, n in watch],
+        "portfolio": [row(s, n) for s, n in mine],
+        "own": [row(s, n) for s, n in own],
     }
 
 

@@ -69,9 +69,18 @@ const FN = {
 
 // ---------- preferences, shared by the computer and the phone
 const NEWYORK = 'America/New_York', HERE_TZ = Intl.DateTimeFormat().resolvedOptions().timeZone;
-const DEFAULTS = { home: 'PORT', tz: NEWYORK, clocks: [HERE_TZ], menu: [], menuOff: [], panels: [], panelsOff: [], rows: {}, rowsOff: [], tape: true, board: true, news: true, tabs: ['PORT', 'PIE', 'NEWS'], newsOff: [] };
+const DEFAULTS = { home: 'PORT', tz: NEWYORK, clocks: [HERE_TZ], menu: [], menuOff: [], panels: [], panelsOff: [], rows: {}, rowsOff: [], tape: true, board: true, news: true, tabs: ['PORT', 'PIE', 'NEWS'], newsOff: [], newsSeen: [],
+  panelsOn: [], swap: false, boardW: 318, newsW: 350, qname: 'name', qspark: true, qprice: true, qpct: true,
+  newsTopic: 'All', newsSource: true, newsTags: true, newsSize: 'normal',
+  tapeMode: 'panels', tapeSets: [], tapeOff: [], tapeOwn: [], tapeSpeed: 'normal', tapePrice: true, tapePct: true };
+const MINE = 'My portfolio';  // a panel that stays off until it is switched on
 let prefs = { ...DEFAULTS, ...store.get('prefs', {}) }, sources = [], sourceGroups = {}, topics = ['Markets'];
-const takePrefs = d => { const p = d.prefs || {}; for (const k in DEFAULTS) prefs[k] = p[k] != null && typeof p[k] === typeof DEFAULTS[k] && Array.isArray(p[k]) === Array.isArray(DEFAULTS[k]) ? p[k] : structuredClone(DEFAULTS[k]); try { new Date().toLocaleString('en-GB', { timeZone: prefs.tz }); } catch { prefs.tz = NEWYORK; } sources = d.sources; sourceGroups = d.groups; topics = d.topics; store.set('prefs', prefs); };
+const takePrefs = d => { const p = d.prefs || {}; for (const k in DEFAULTS) prefs[k] = p[k] != null && typeof p[k] === typeof DEFAULTS[k] && Array.isArray(p[k]) === Array.isArray(DEFAULTS[k]) ? p[k] : structuredClone(DEFAULTS[k]); try { new Date().toLocaleString('en-GB', { timeZone: prefs.tz }); } catch { prefs.tz = NEWYORK; } sources = d.sources; sourceGroups = d.groups;
+  // Sources that arrive with an update start on, unless most of them had been switched off on purpose.
+  const fresh_ = sources.filter(s => prefs.newsSeen.length ? !prefs.newsSeen.includes(s.id) : s.added);
+  if (fresh_.length && prefs.newsOff.length > (sources.length - fresh_.length) / 2) prefs.newsOff = [...new Set([...prefs.newsOff, ...fresh_.map(s => s.id)])];
+  prefs.newsSeen = sources.map(s => s.id); if (fresh_.length) savePrefs();
+  topics = d.topics; store.set('prefs', prefs); };
 let saving = Promise.resolve();
 function savePrefs() { store.set('prefs', prefs); const copy = structuredClone(prefs); return saving = saving.catch(() => 0).then(() => api('ui', copy)).catch(e => { $('#status').textContent = 'Not saved: ' + e.message; }); }
 // The saved order first, then whatever is new since then.
@@ -79,13 +88,31 @@ const arrange = (all, order) => [...order.filter(k => all.includes(k)), ...all.f
 const at = (t, o) => new Date(t * 1000).toLocaleString('en-GB', { timeZone: prefs.tz, ...o });
 const city = z => z === 'UTC' ? 'UTC' : z.split('/').pop().replace(/_/g, ' ');
 const zoneName = () => city(prefs.tz) + ' time';
+const PAGES = Object.keys(FN).filter(k => k !== 'SET');  // Customize has its own button, always visible
 function paintMenu() {
-  $('#functions').innerHTML = arrange(Object.keys(FN), prefs.menu).filter(k => !prefs.menuOff.includes(k) || k === 'SET').map(k => `<button data-fn="${k}" draggable="true" data-drag="menu" data-key="${k}"><b>${k}</b>${FN[k].name}</button>`).join('');
+  $('#functions').innerHTML = arrange(PAGES, prefs.menu).filter(k => !prefs.menuOff.includes(k)).map(k => `<button data-fn="${k}" draggable="true" data-drag="menu" data-key="${k}"><b>${k}</b>${FN[k].name}</button>`).join('');
   const short = { PORT: 'Portfolio', PIE: 'Breakdown', NEWS: 'News' };
   $('#tabs').innerHTML = [...prefs.tabs.filter(k => FN[k]).slice(0, 3).map(k => `<button data-tab="${k}">${short[k] || FN[k].name}</button>`), '<button data-tab="board">Prices</button><button data-tab="menu">All</button>'].join('');
-  $('#tape').hidden = !prefs.tape; $('#board').hidden = !prefs.board && !small.matches; $('#news').hidden = !prefs.news;
-  $('#grid').style.gridTemplateColumns = small.matches ? '' : [prefs.board && 'minmax(0,318px)', 'minmax(0,1fr)', prefs.news && innerWidth > 1250 && '350px'].filter(Boolean).join(' ');
+  $('#tape').hidden = !prefs.tape; paintColumns();
 }
+const wide = () => innerWidth > 1250;
+function paintColumns() {
+  const b = $('#board'), n = $('#news'), grid = $('#grid'), phone = small.matches, showB = prefs.board, showN = prefs.news && wide();
+  b.hidden = !prefs.board && !phone; n.hidden = !prefs.news;
+  $('[data-split=board]').hidden = phone || !showB; $('[data-split=news]').hidden = phone || !showN;
+  const cols = [[prefs.qspark, phone ? 56 : 46], [prefs.qprice, phone ? 84 : 74], [prefs.qpct, phone ? 72 : 62]];
+  b.style.setProperty('--cols', ['minmax(0,1fr)', ...cols.filter(c => c[0]).map(c => c[1] + 'px')].join(' '));
+  b.className = [!prefs.qspark && 'nospark', !prefs.qprice && 'noprice', !prefs.qpct && 'nopct'].filter(Boolean).join(' ');
+  n.className = 'size-' + prefs.newsSize;
+  if (phone) { grid.style.gridTemplateColumns = ''; return; }
+  const room = innerWidth - 420 - (showB ? 6 : 0) - (showN ? 6 : 0), fit = (w, other) => Math.round(Math.max(170, Math.min(w, room - other)));
+  const bw = showB ? fit(prefs.boardW, showN ? 170 : 0) : 0, nw = showN ? fit(prefs.newsW, bw) : 0;
+  const left = showB ? [`${bw}px`, '6px'] : [], right = showN ? ['6px', `${nw}px`] : [];
+  grid.style.gridTemplateColumns = (prefs.swap ? [...right.reverse(), 'minmax(0,1fr)', ...left.reverse()] : [...left, 'minmax(0,1fr)', ...right]).join(' ');
+  const order = prefs.swap ? { board: 5, bs: 4, view: 3, ns: 2, news: 1 } : { board: 1, bs: 2, view: 3, ns: 4, news: 5 };
+  b.style.order = order.board; $('[data-split=board]').style.order = order.bs; view.style.order = order.view; $('[data-split=news]').style.order = order.ns; n.style.order = order.news;
+}
+function setWidth(which, w) { prefs[which + 'W'] = Math.round(Math.max(170, Math.min(900, w))); paintColumns(); }
 addEventListener('resize', () => paintMenu());
 
 let state = store.get('state', { fn: 'PORT', symbol: 'NVDA' });
@@ -105,7 +132,7 @@ async function render(quiet) {
   const my = ++turn, f = FN[state.fn];
   $('#active').textContent = state.symbol;
   document.title = (f.sym ? state.symbol + ' ' : '') + f.name + ' | Desk Terminal';
-  document.querySelectorAll('nav button').forEach(b => b.dataset.fn === state.fn ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
+  document.querySelectorAll('nav button, #gear').forEach(b => b.dataset.fn === state.fn ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
   paintTabs(); if (board) paintBoard();
   if (!quiet) { dropChart(); dropWall(); folio = null; follow(f.sym ? [state.symbol] : []); view.innerHTML = wait(f.wait || 'Loading ' + f.name.toLowerCase()); view.scrollTop = 0; }
   try { await f.run(() => my === turn, quiet); }
@@ -182,7 +209,7 @@ const live = new Map();
 let feed = null, feedKey = '', lastPush = 0, lastTick = 0, clockGap = 0, stamps = [], extra = [], focusSet = [];
 function follow(focus = [], more = []) { focusSet = focus; extra = more; connect(); }
 async function connect() {
-  const mine = [...new Set([...(board ? [...board.watchlist, ...board.markets.flatMap(g => g.rows)].map(r => r.symbol) : []), ...extra])];
+  const mine = [...new Set([...(board ? [...tapeRows(), ...shownPanels().flatMap(p => p.rows)].map(r => r.symbol) : []), ...extra])];
   const focus = [...new Set(focusSet)], key = [...mine].sort() + '|' + [...focus].sort();
   if (key === feedKey) return;
   feedKey = key; feed?.abort();
@@ -279,7 +306,7 @@ async function showWall(alive) {
 
 // ---------- news and research
 let topic = store.get('topic', 'Markets');
-const stories = items => items.length ? `<div class="stories">${items.map(story).join('')}</div>` : '<p class="empty">Nothing found. Try fewer or different words, or a longer period.</p>';
+const stories = items => items.length ? `<div class="stories">${items.map(n => story(n)).join('')}</div>` : '<p class="empty">Nothing found. Try fewer or different words, or a longer period.</p>';
 async function showNews(alive, quiet) {
   const names = [...topics, 'My shares'];
   if (!names.includes(topic)) topic = 'Markets';
@@ -293,7 +320,7 @@ async function showNews(alive, quiet) {
 }
 let srcOpen = false;
 const sourceList = () => `<p class="note" style="margin:0 0 8px">Every source is on at the start. What you switch off disappears from the NEWS page and the side panel, on the phone too.</p><div class="bar"><button class="btn" data-srcall="on">All on</button><button class="btn" data-srcall="off">All off</button></div><div class="srcs">${Object.entries(sourceGroups).map(([g, title]) => `<fieldset><legend>${esc(title)}</legend>${sources.filter(s => s.group === g).map(s => `<label><input type="checkbox" data-src="${esc(s.id)}" ${prefs.newsOff.includes(s.id) ? '' : 'checked'}><span>${esc(s.name)}</span><small>${s.bad ? 'not answering now' : esc(s.topics.join(', '))}</small></label>`).join('')}</fieldset>`).join('')}</div>`;
-async function sourcesChanged() { await savePrefs(); known = null; loadNews(); if (state.fn === 'NEWS') { const y = view.scrollTop; await render(true); view.scrollTop = y; } }
+async function sourcesChanged() { await savePrefs(); known = null; loadNews(); if (['NEWS', 'SET'].includes(state.fn)) { const y = view.scrollTop; await render(true); view.scrollTop = y; } }
 let sec = { form: '', days: 365 };
 async function showSearch(alive) {
   const q = state.query || '';
@@ -521,11 +548,11 @@ async function showInsiders(alive) {
     <div class="scroll"><table><thead><tr><th>Date</th><th>Person</th><th>Operation</th><th class="n">Shares</th><th class="n">Price $</th><th class="n">Value $</th><th>Document</th></tr></thead><tbody>${d.rows.map(r => `<tr><td>${day(r.date?.slice(0, 10))}</td><td>${esc(r.insider)}<br><span class="dim">${esc(r.position)}</span></td><td class="${r.code === 'P' ? 'up' : r.code === 'S' ? 'down' : ''}">${esc(r.what || r.code)}</td><td class="n">${fmt(r.shares, 0)}</td><td class="n">${r.price ? fmt(r.price) : '–'}</td><td class="n">${r.value ? big(r.value) : '–'}</td><td><a href="${link(r.url)}" target="_blank" rel="noopener noreferrer">Open</a></td></tr>`).join('')}</tbody></table></div>` : '<p class="empty">No insider trades found in the latest reports. Many foreign companies are exempt.</p>')
     + `<p class="note">Covers the latest 20 reports. Sales are often scheduled in advance; purchases on the market are rarer.${d.failed ? ` ${d.failed} reports could not be read.` : ''}</p>`;
 }
-const story = n => `<a class="story ${fresh.has(n.url) ? 'fresh' : ''}" href="${link(n.url)}" target="_blank" rel="noopener noreferrer"><span class="t">${n.symbols.slice(0, 4).map(s => `<i class="${held.has(s) ? 'mine' : ''}">${esc(s)}</i>`).join('')}${esc(n.title)}</span><small>${esc(n.source)}, ${ago(n.time)}</small></a>`;
+const story = (n, side) => `<a class="story ${fresh.has(n.url) ? 'fresh' : ''}" href="${link(n.url)}" target="_blank" rel="noopener noreferrer"><span class="t">${side === true && !prefs.newsTags ? '' : n.symbols.slice(0, 4).map(s => `<i class="${held.has(s) ? 'mine' : ''}">${esc(s)}</i>`).join('')}${esc(n.title)}</span>${side === true && !prefs.newsSource ? '' : `<small>${esc(n.source)}, ${ago(n.time)}</small>`}</a>`;
 let known = null, fresh = new Set();
 async function showCompanyNews(alive) {
   const [head, d] = await Promise.all([heading(), api('news/' + encodeURIComponent(state.symbol))]);
-  if (alive()) view.innerHTML = head + d.items.map(story).join('');
+  if (alive()) view.innerHTML = head + d.items.map(n => story(n)).join('');
 }
 
 // ---------- screens
@@ -632,19 +659,34 @@ function askContact(why) {
 }
 
 // ---------- side panels
-const qrow = r => `<button class="q" data-go="${esc(r.symbol)} GP" ${r.symbol === state.symbol && FN[state.fn].sym ? 'aria-current="true"' : ''} title="${esc(r.symbol)}"><span>${esc(r.label)}</span>${spark(r.spark, r.pct >= 0)}${pxs(r.symbol, r.price)}${pcts(r.symbol, r.pct)}</button>`;
+const qrow = r => `<button class="q" data-go="${esc(r.symbol)} GP" ${r.symbol === state.symbol && FN[state.fn].sym ? 'aria-current="true"' : ''} title="${esc(r.symbol)}"><span>${prefs.qname === 'symbol' ? `<b>${esc(r.symbol)}</b>` : prefs.qname === 'both' ? `<b>${esc(r.symbol)}</b> ${esc(r.label)}` : esc(r.label)}</span>${spark(r.spark, r.pct >= 0)}${pxs(r.symbol, r.price)}${pcts(r.symbol, r.pct)}</button>`;
 function panels() {
-  const all = [{ title: 'Watchlist', rows: board.watchlist }, ...board.markets];
+  const all = [{ title: 'Watchlist', rows: board.watchlist }, ...board.markets, { title: MINE, rows: board.portfolio || [] }];
   return arrange(all.map(p => p.title), prefs.panels).map(t => all.find(p => p.title === t)).map(p => ({ title: p.title, rows: arrange(p.rows.map(r => r.symbol), prefs.rows[p.title] || []).map(s => p.rows.find(r => r.symbol === s)) }));
 }
+const panelOff = t => t === MINE ? !prefs.panelsOn.includes(MINE) : prefs.panelsOff.includes(t);
+const shownPanels = () => panels().filter(p => !panelOff(p.title));
 function paintBoard() {
-  $('#board').innerHTML = panels().filter(p => !prefs.panelsOff.includes(p.title)).map(p => `<h2>${esc(p.title)}</h2>${p.rows.filter(r => !prefs.rowsOff.includes(r.symbol)).map(qrow).join('') || '<p class="empty">Open a chart and press Add to watchlist.</p>'}`).join('') + '<p class="empty"><button class="linkish" data-fn="SET">Move or hide</button></p>';
+  $('#board').innerHTML = shownPanels().map(p => `<h2>${esc(p.title)}</h2>${p.rows.filter(r => !prefs.rowsOff.includes(r.symbol)).map(qrow).join('') || `<p class="empty">${p.title === 'Watchlist' ? 'Open a chart and press Add to watchlist.' : 'Nothing to show here.'}</p>`}`).join('') + '<p class="empty"><button class="linkish" data-set-tab="prices">Change this column</button></p>';
+}
+const SPEEDS = { slow: 7, normal: 4, fast: 2 };
+const tapeGroups = () => arrange([MINE, 'Watchlist', ...board.markets.map(g => g.title)], prefs.tapeSets);
+function tapeRows() {
+  const rows = prefs.tapeMode === 'own'
+    ? [...(board.own || []), ...tapeGroups().filter(t => prefs.tapeSets.includes(t) && !prefs.tapeOff.includes(t)).flatMap(t => panels().find(p => p.title === t).rows)]
+    : shownPanels().flatMap(p => p.rows).filter(r => !prefs.rowsOff.includes(r.symbol));
+  return rows.filter((r, i) => r.price != null && rows.findIndex(x => x.symbol === r.symbol) === i);
 }
 function paintTape() {
-  const l = panels().filter(p => !prefs.panelsOff.includes(p.title)).flatMap(p => p.rows).filter(r => r.price != null && !prefs.rowsOff.includes(r.symbol));
-  const key = l.map(r => r.symbol).join(); if ($('#tape').dataset.key === key) return;
-  const strip = h => `<div ${h ? 'aria-hidden="true"' : ''}>${l.map(r => `<button data-go="${esc(r.symbol)} GP" ${h ? 'tabindex="-1"' : ''}><b>${esc(r.label)}</b>${pxs(r.symbol, r.price)}${pcts(r.symbol, r.pct)}</button>`).join('')}</div>`;
-  $('#tape').dataset.key = key; $('#tape').innerHTML = `<div class="run" style="animation-duration:${l.length * 4}s">${strip(0)}${strip(1)}</div>`;
+  const l = tapeRows(), key = l.map(r => r.symbol).join() + prefs.tapeSpeed + prefs.tapePrice + prefs.tapePct;
+  if ($('#tape').dataset.key === key) return;
+  const strip = h => `<div ${h ? 'aria-hidden="true"' : ''}>${l.map(r => `<button data-go="${esc(r.symbol)} GP" ${h ? 'tabindex="-1"' : ''}><b>${esc(r.label)}</b>${prefs.tapePrice ? pxs(r.symbol, r.price) : ''}${prefs.tapePct ? pcts(r.symbol, r.pct) : ''}</button>`).join('')}</div>`;
+  const run = $('#tape'); run.dataset.key = key;
+  if (!l.length) { run.innerHTML = '<div><button data-set-tab="ticker">The ticker is empty. Choose what it shows.</button></div>'; return; }
+  run.innerHTML = '<div class="run">' + strip(0) + '</div>';
+  // Repeat a short list until it fills the screen, so that the movement has no gaps.
+  const unit = Math.max(1, run.firstChild.scrollWidth), copies = Math.max(1, Math.ceil(innerWidth / unit));
+  run.innerHTML = `<div class="run" style="animation-duration:${Math.max(8, l.length * copies * SPEEDS[prefs.tapeSpeed])}s">${strip(0)}${strip(1).repeat(copies * 2 - 1)}</div>`;
 }
 async function loadBoard() {
   try {
@@ -656,9 +698,10 @@ async function loadBoard() {
 async function loadNews() {
   try {
     if (!held.size) held = new Set((await api('portfolio')).rows.map(r => r.symbol));
-    const d = await api('news'), top = $('#news').scrollTop, urls = d.items.map(n => n.url);
+    const pickd = topics.includes(prefs.newsTopic) ? prefs.newsTopic : prefs.newsTopic === 'My shares' ? 'My shares' : 'All';
+    const d = await api(pickd === 'All' ? 'news' : pickd === 'My shares' ? 'news/mine' : 'topic/' + pickd), top = $('#news').scrollTop, urls = d.items.map(n => n.url);
     fresh = new Set(known ? urls.filter(u => !known.has(u)) : []); known = new Set([...(known || []), ...urls]);
-    $('#news').innerHTML = `<h2>News</h2>${d.items.map(story).join('')}`; $('#news').scrollTop = top;
+    $('#news').innerHTML = `<h2>News${pickd === 'All' ? '' : ': ' + esc(pickd)}<button class="linkish" data-set-tab="news">Change</button></h2>${d.items.map(n => story(n, true)).join('') || '<p class="empty">No headlines right now.</p>'}`; $('#news').scrollTop = top;
   } catch (e) { if (!$('#news .story')) $('#news').innerHTML = `<h2>News</h2><p class="empty">${esc(e.message)}</p>`; }
 }
 // ---------- New York Stock Exchange
@@ -704,39 +747,78 @@ async function showHours(alive) {
 // ---------- customize
 const ZONES = [NEWYORK, 'Europe/Rome', 'Europe/London', 'Europe/Berlin', 'Europe/Zurich', 'America/Chicago', 'America/Los_Angeles', 'America/Sao_Paulo', 'Asia/Dubai', 'Asia/Kolkata', 'Asia/Hong_Kong', 'Asia/Shanghai', 'Asia/Tokyo', 'Australia/Sydney', 'UTC'];
 const allZones = () => [...new Set([prefs.tz, ...ZONES, ...(Intl.supportedValuesOf?.('timeZone') || [])])];
+const flip = (list, k) => { const i = list.indexOf(k); if (i < 0) list.push(k); else list.splice(i, 1); };
 const lists = {
-  menu: { all: () => arrange(Object.keys(FN), prefs.menu), order: v => { prefs.menu = v; }, off: () => prefs.menuOff, label: k => `<b>${k}</b> ${FN[k].name}`, fixed: ['SET'] },
-  panels: { all: () => panels().map(p => p.title), order: v => { prefs.panels = v; }, off: () => prefs.panelsOff, label: k => esc(k), fixed: [] },
+  menu: { all: () => arrange(PAGES, prefs.menu), order: v => { prefs.menu = v; }, off: k => prefs.menuOff.includes(k), flip: k => flip(prefs.menuOff, k), label: k => `<b>${k}</b> ${FN[k].name}` },
+  panels: { all: () => panels().map(p => p.title), order: v => { prefs.panels = v; }, off: panelOff, flip: k => flip(k === MINE ? prefs.panelsOn : prefs.panelsOff, k), label: k => esc(k) },
+  // A group is in the ticker when it is in tapeSets and not in tapeOff: the order survives switching it off.
+  tape: { all: tapeGroups, order: v => { prefs.tapeOff = v.filter(k => lists.tape.off(k)); prefs.tapeSets = v; }, off: k => !prefs.tapeSets.includes(k) || prefs.tapeOff.includes(k), flip: k => { const on = lists.tape.off(k); lists.tape.order(tapeGroups()); prefs.tapeOff = prefs.tapeOff.filter(x => x !== k); if (!on) prefs.tapeOff.push(k); }, label: k => esc(k) },
+  own: { all: () => prefs.tapeOwn.map(x => x[0]), order: v => { prefs.tapeOwn = v.map(k => prefs.tapeOwn.find(x => x[0] === k)); if (board.own) board.own = v.map(k => board.own.find(r => r.symbol === k)).filter(Boolean); }, off: () => false, flip: k => { prefs.tapeOwn = prefs.tapeOwn.filter(x => x[0] !== k); board.own = (board.own || []).filter(r => r.symbol !== k); }, label: k => `<b>${esc(k)}</b> ${esc(prefs.tapeOwn.find(x => x[0] === k)[1])}`, words: ['Remove', 'Remove'] },
 };
-const rowList = t => ({ all: () => panels().find(p => p.title === t).rows.map(r => r.symbol), order: v => { prefs.rows[t] = v; }, off: () => prefs.rowsOff, label: k => { const r = panels().find(p => p.title === t).rows.find(x => x.symbol === k); return `<b>${esc(k)}</b> ${esc(r.label)}`; }, fixed: [] });
+const rowList = t => ({ all: () => panels().find(p => p.title === t).rows.map(r => r.symbol), order: v => { prefs.rows[t] = v; }, off: k => prefs.rowsOff.includes(k), flip: k => flip(prefs.rowsOff, k), label: k => { const r = panels().find(p => p.title === t).rows.find(x => x.symbol === k); return `<b>${esc(k)}</b> ${esc(r.label)}`; } });
 const listOf = id => lists[id] || rowList(id.slice(4));
 function sorter(id) {
   const l = listOf(id), all = l.all();
-  return `<ol class="sorter" data-list="${esc(id)}">${all.map((k, i) => { const off = l.off().includes(k); return `<li draggable="true" data-drag="${esc(id)}" data-key="${esc(k)}" class="${off ? 'off' : ''}"><span>${l.label(k)}</span><button class="btn" data-mv="-1" aria-label="Move ${esc(k)} up" ${i ? '' : 'disabled'}>↑</button><button class="btn" data-mv="1" aria-label="Move ${esc(k)} down" ${i < all.length - 1 ? '' : 'disabled'}>↓</button>${l.fixed.includes(k) ? '<em>always on</em>' : `<button class="btn" data-hide="1" aria-pressed="${!off}">${off ? 'Hidden' : 'Shown'}</button>`}</li>`; }).join('')}</ol>`;
+  return `<ol class="sorter" data-list="${esc(id)}">${all.map((k, i) => { const off = l.off(k), words = l.words || ['Shown', 'Hidden']; return `<li draggable="true" data-drag="${esc(id)}" data-key="${esc(k)}" class="${off ? 'off' : ''}"><span>${l.label(k)}</span><button class="btn" data-mv="-1" aria-label="Move ${esc(k)} up" ${i ? '' : 'disabled'}>↑</button><button class="btn" data-mv="1" aria-label="Move ${esc(k)} down" ${i < all.length - 1 ? '' : 'disabled'}>↓</button><button class="btn" data-hide="1" ${l.words ? '' : `aria-pressed="${!off}"`}>${words[+off]}</button></li>`; }).join('')}</ol>`;
 }
 function moveItem(id, key, to) { const l = listOf(id), all = l.all().filter(k => k !== key); all.splice(Math.max(0, Math.min(all.length, to)), 0, key); l.order(all); layoutChanged(id); }
 function layoutChanged(id) {
-  savePrefs(); paintMenu(); if (board) { paintBoard(); paintTape(); } clocks(); paintTabs();
-  document.querySelectorAll('nav button').forEach(b => b.dataset.fn === state.fn && b.setAttribute('aria-current', 'page'));
+  savePrefs(); paintMenu(); if (board) { paintBoard(); paintTape(); connect(); } clocks(); paintTabs();
+  document.querySelectorAll('nav button, #gear').forEach(b => b.dataset.fn === state.fn && b.setAttribute('aria-current', 'page'));
   const box = id && view.querySelector(`[data-list="${CSS.escape(id)}"]`); if (box) box.outerHTML = sorter(id);
-  if (id === 'panels' && state.fn === 'SET') $('#rowlists').innerHTML = rowLists();
+  if (id === 'panels' && $('#rowlists')) $('#rowlists').innerHTML = rowLists();
 }
 const rowLists = () => panels().map(p => `<details><summary>${esc(p.title)}: order and hide its symbols</summary>${p.rows.length ? sorter('row:' + p.title) : '<p class="empty">Empty for now.</p>'}</details>`).join('');
 async function showCustomize(alive) {
   if (!board) board = await api('board');
   const v = await api('version').catch(() => ({}));
   if (!alive()) return;
-  const fnOpts = pick => Object.entries(FN).map(([k, f]) => `<option value="${k}" ${k === pick ? 'selected' : ''}>${f.name}</option>`).join(''), zoneOpts = pick => allZones().map(z => `<option value="${z}" ${z === pick ? 'selected' : ''}>${esc(z.replace(/_/g, ' '))}</option>`).join('');
+  const opts = (l, pick) => l.map(([k, t]) => `<option value="${esc(k)}" ${k === pick ? 'selected' : ''}>${esc(t)}</option>`).join('');
+  const fnOpts = pick => opts(Object.entries(FN).map(([k, f]) => [k, f.name]), pick), zoneOpts = pick => opts(allZones().map(z => [z, z.replace(/_/g, ' ')]), pick);
   const tick = (k, t) => `<label class="tick"><input type="checkbox" data-pref="${k}" ${prefs[k] ? 'checked' : ''}> ${t}</label>`;
-  view.innerHTML = `<div class="top"><div><h1>Customize</h1><p>Saved by itself, and the same on the computer and on the phone</p></div><button class="btn" data-defaults="1">Back to the original layout</button></div>
-    <h2>Start and time</h2><form class="edit"><label>First page when it opens<select data-pref="home"><option value="last" ${prefs.home === 'last' ? 'selected' : ''}>The last page I used</option>${fnOpts(prefs.home)}</select></label><label>Time used everywhere<select data-pref="tz">${zoneOpts(prefs.tz)}</select></label>${[0, 1, 2].map(i => `<label>Extra clock ${i + 1}<select data-clock="${i}"><option value="">None</option>${zoneOpts(prefs.clocks[i])}</select></label>`).join('')}</form>
-    <h2>Buttons at the bottom of the phone</h2><form class="edit">${[0, 1, 2].map(i => `<label>Button ${i + 1}<select data-tabpick="${i}">${fnOpts(prefs.tabs[i])}</select></label>`).join('')}</form>
-    <h2>Parts of the screen</h2><div class="ticks">${tick('board', 'Prices on the left')}${tick('news', 'News on the right')}${tick('tape', 'Moving ticker at the top')}</div>
-    <div class="cols"><section><h2>Menu</h2><p class="note" style="margin:0 0 8px">Drag, or use the arrows. You can also drag the buttons in the menu itself. A hidden page still opens by typing its code.</p>${sorter('menu')}</section>
-    <section><h2>Price panels and ticker</h2><p class="note" style="margin:0 0 8px">Order and visibility of the groups, then of the symbols inside each one.</p>${sorter('panels')}<div id="rowlists">${rowLists()}</div>
-    <h2>News sources</h2><p><button class="btn" data-opensources="1">Choose which sources to see</button></p>
-    <h2>Version</h2><p>Desk Terminal ${esc(v.version || '')}${v.new ? `. Version ${esc(v.new)} is ready.` : v.online ? ', up to date.' : '. GitHub is private or not reachable: new versions arrive directly in the program folder.'}</p>${v.note ? `<p class="note">${esc(v.note)}</p>` : ''}${v.new ? `<p style="padding-top:8px">${v.can_restart ? '<button class="btn go" data-update="1">Update and reopen</button>' : 'Close and reopen Desk Terminal to install it.'}</p>` : ''}</section></div>`;
+  const width = (k, t) => `<label class="slide">${t}<input type="range" min="170" max="800" step="10" value="${prefs[k + 'W']}" data-width="${k}"></label>`;
+  const hint = t => `<p class="note" style="margin:0 0 8px">${t}</p>`;
+  const tabs = {
+    general: ['General', () => `<h2>Start and time</h2><form class="edit"><label>First page when it opens<select data-pref="home"><option value="last" ${prefs.home === 'last' ? 'selected' : ''}>The last page I used</option>${fnOpts(prefs.home)}</select></label><label>Time used everywhere<select data-pref="tz">${zoneOpts(prefs.tz)}</select></label>${[0, 1, 2].map(i => `<label>Extra clock ${i + 1}<select data-clock="${i}"><option value="">None</option>${zoneOpts(prefs.clocks[i])}</select></label>`).join('')}</form>
+      <h2>Parts of the screen</h2><div class="ticks">${tick('board', 'Prices column')}${tick('news', 'News column')}${tick('tape', 'Moving ticker')}${tick('swap', 'Swap the two columns')}</div>
+      <h2>Buttons at the bottom of the phone</h2><form class="edit">${[0, 1, 2].map(i => `<label>Button ${i + 1}<select data-tabpick="${i}">${fnOpts(prefs.tabs[i])}</select></label>`).join('')}</form>
+      <h2>Version</h2><p>Desk Terminal ${esc(v.version || '')}${v.new ? `. Version ${esc(v.new)} is ready.` : v.online ? ', up to date.' : '. GitHub is private or not reachable: new versions arrive directly in the program folder.'}</p>${v.note ? `<p class="note">${esc(v.note)}</p>` : ''}${v.new ? `<p style="padding-top:8px">${v.can_restart ? '<button class="btn go" data-update="1">Update and reopen</button>' : 'Close and reopen Desk Terminal to install it.'}</p>` : ''}<p class="note">An update never changes your portfolio or what you choose here.</p>
+      <p style="padding-top:14px"><button class="btn" data-defaults="1">Back to the original layout</button></p>`],
+    menu: ['Menu', () => `<h2>Pages in the menu</h2>${hint('Drag, or use the arrows. You can also drag the buttons in the menu itself. A hidden page still opens by typing its code.')}${sorter('menu')}`],
+    prices: ['Prices column', () => `<h2>What each line shows</h2><form class="edit"><label>Name<select data-pref="qname">${opts([['name', 'Name'], ['symbol', 'Symbol'], ['both', 'Symbol and name']], prefs.qname)}</select></label></form><div class="ticks" style="padding-top:10px">${tick('qspark', 'Small chart')}${tick('qprice', 'Price')}${tick('qpct', 'Change of the day')}</div>${small.matches ? '' : `<h2>Width</h2>${width('board', 'You can also drag the edge of the column')}`}
+      <h2>Groups</h2>${sorter('panels')}<h2>Symbols inside each group</h2><div id="rowlists">${rowLists()}</div>`],
+    news: ['News column', () => `<h2>What it shows</h2><form class="edit"><label>Headlines<select data-pref="newsTopic">${opts([['All', 'All topics'], ['My shares', 'Only my shares'], ...topics.map(t => [t, t])], prefs.newsTopic)}</select></label><label>Text<select data-pref="newsSize">${opts([['small', 'Small'], ['normal', 'Normal'], ['large', 'Large']], prefs.newsSize)}</select></label></form><div class="ticks" style="padding-top:10px">${tick('newsSource', 'Publisher and time')}${tick('newsTags', 'Symbols of the shares named')}</div>${small.matches ? '<p class="note">This column appears on the computer. On the phone use the NEWS page.</p>' : `<h2>Width</h2>${width('news', 'You can also drag the edge of the column')}${wide() ? '' : '<p class="note">The window is too narrow for this column now. Make it wider to see it.</p>'}`}
+      <h2>Sources: ${sources.length - prefs.newsOff.length} of ${sources.length} on</h2>${sourceList()}`],
+    ticker: ['Ticker', () => `<div class="ticks" style="padding-top:14px">${tick('tape', 'Show the ticker')}${tick('tapePrice', 'Price')}${tick('tapePct', 'Change of the day')}</div><form class="edit" style="padding-top:12px"><label>What runs in it<select data-pref="tapeMode">${opts([['panels', 'The same as the prices column'], ['own', 'What I choose here']], prefs.tapeMode)}</select></label><label>Speed<select data-pref="tapeSpeed">${opts([['slow', 'Slow'], ['normal', 'Normal'], ['fast', 'Fast']], prefs.tapeSpeed)}</select></label></form>
+      ${prefs.tapeMode === 'own' ? `<h2>Groups</h2>${sorter('tape')}<h2>Single shares, indices, funds or coins</h2>${hint('They run before the groups.')}<form class="edit" id="tapeadd"><label>Company, index or symbol<input name="q" required size="26" autocomplete="off" placeholder="Apple, FTSE MIB, BTC-EUR"></label><button class="btn go">Add</button></form><p class="note" id="tapemsg" role="status"></p>${prefs.tapeOwn.length ? sorter('own') : ''}` : ''}`],
+  };
+  if (!tabs[setTab]) setTab = 'general';
+  view.innerHTML = `<div class="top"><div><h1>Customize</h1><p>Saved by itself, and the same on the computer and on the phone</p></div></div><div class="bar" role="group" aria-label="What to customize">${Object.entries(tabs).map(([k, t]) => `<button class="btn" data-set-tab="${k}" aria-pressed="${k === setTab}">${t[0]}</button>`).join('')}</div><div id="setbody">${tabs[setTab][1]()}</div>`;
+  if ($('#tapeadd')) $('#tapeadd').onsubmit = async e => {
+    e.preventDefault(); const q = e.target.q.value.trim(), say = t => { if ($('#tapemsg')) $('#tapemsg').textContent = t; };
+    try {
+      const l = await api('search?q=' + encodeURIComponent(q)), hit = l.find(x => x.symbol === q.toUpperCase()) || l[0];
+      if (!hit) return say(`Nothing found for "${q}".`);
+      if (prefs.tapeOwn.some(x => x[0] === hit.symbol)) return say(`${hit.name} is already there.`);
+      if (prefs.tapeOwn.length >= 40) return say('The ticker holds up to 40 single symbols. Remove one first.');
+      prefs.tapeOwn.push([hit.symbol, hit.name || hit.symbol]); await savePrefs(); await loadBoard(); await render(true); say(`Added: ${hit.name} (${hit.symbol}, ${hit.exchange}).`);
+    } catch (x) { say(x.message); }
+  };
 }
+let setTab = 'general';
+document.addEventListener('input', e => { const k = e.target.dataset?.width; if (k) setWidth(k, +e.target.value); });
+document.addEventListener('change', e => { if (e.target.dataset?.width) savePrefs(); });
+document.querySelectorAll('.split').forEach(bar => {
+  const which = bar.dataset.split, sign = () => (which === 'board') !== prefs.swap ? 1 : -1;
+  bar.onpointerdown = e => {
+    e.preventDefault(); bar.setPointerCapture(e.pointerId); bar.classList.add('on'); document.body.classList.add('resizing');
+    const x = e.clientX, w = $('#' + which).offsetWidth;
+    bar.onpointermove = m => setWidth(which, w + (m.clientX - x) * sign());
+    bar.onpointerup = bar.onpointercancel = () => { bar.onpointermove = bar.onpointerup = bar.onpointercancel = null; bar.classList.remove('on'); document.body.classList.remove('resizing'); prefs[which + 'W'] = $('#' + which).offsetWidth; savePrefs(); };
+  };
+  bar.ondblclick = () => { setWidth(which, DEFAULTS[which + 'W']); savePrefs(); };
+  bar.onkeydown = e => { if (['ArrowLeft', 'ArrowRight'].includes(e.key)) { e.preventDefault(); setWidth(which, $('#' + which).offsetWidth + (e.key === 'ArrowRight' ? 20 : -20) * sign()); savePrefs(); } };
+});
 let dragged = null;
 document.addEventListener('dragstart', e => { const li = e.target.closest?.('[data-drag]'); if (li) { dragged = { id: li.dataset.drag, key: li.dataset.key }; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', li.dataset.key); } });
 document.addEventListener('dragover', e => { const li = e.target.closest?.('[data-drag]'); document.querySelectorAll('.over').forEach(x => x.classList.remove('over')); if (dragged && li?.dataset.drag === dragged.id) { e.preventDefault(); li.classList.add('over'); } });
@@ -805,7 +887,7 @@ document.addEventListener('click', async e => {
   else if (d.fn) go(d.fn);
   else if (d.go) { const { fn, rest } = split(d.go); go(fn, rest || state.symbol); }
   else if (d.mv) { const li = b.closest('li'), id = li.dataset.drag, key = li.dataset.key; moveItem(id, key, listOf(id).all().indexOf(key) + +d.mv); [...view.querySelectorAll(`[data-list="${CSS.escape(id)}"] li`)].find(x => x.dataset.key === key)?.querySelector(`[data-mv="${d.mv}"]:not(:disabled), .btn:not(:disabled)`)?.focus(); }
-  else if (d.hide) { const li = b.closest('li'), id = li.dataset.drag, off = listOf(id).off(), i = off.indexOf(li.dataset.key); if (i < 0) off.push(li.dataset.key); else off.splice(i, 1); layoutChanged(id); }
+  else if (d.hide) { const li = b.closest('li'), id = li.dataset.drag; listOf(id).flip(li.dataset.key); layoutChanged(id); }
   else if (d.defaults) { if (confirm('Put the menu, panels, clocks and news sources back as they were at the start? Your portfolio does not change.')) { prefs = structuredClone(DEFAULTS); layoutChanged(); render(); loadNews(); } }
   else if (d.sources) { srcOpen = !srcOpen; if (srcOpen) sources = (await api('ui')).sources; render(true); }
   else if (d.opensources) { srcOpen = true; sources = (await api('ui')).sources; go('NEWS'); }
@@ -818,6 +900,7 @@ document.addEventListener('click', async e => {
   else if (d.preset2 === 'reset') { $('#resetbox').hidden = false; }
   else if (d.resetgo) { try { await api('portfolio/reset', { confirm: true, watchlist: $('#resetwatch').checked }); held = new Set(); xrPlat = ''; await loadBoard(); await render(); loadNews(); $('#posmsg').textContent = 'The portfolio is empty. Add your first purchase, or bring the old one back below.'; } catch (x) { $('#posmsg').textContent = x.message; } }
   else if (d.restore) { if (confirm('Swap the present portfolio and watchlist with the last saved copy? The present one is saved in its place.')) { await api('portfolio/restore', {}); held = new Set(); await loadBoard(); await render(); loadNews(); } }
+  else if (d.setTab) { setTab = d.setTab; pane = ''; if (setTab === 'news') sources = (await api('ui').catch(() => ({ sources }))).sources; go('SET'); }
   else if (d.range) { range = d.range; store.set('range2', range); render(); }
   else if (d.xplat !== undefined) { xrPlat = d.xplat; xrPick = null; render(); }
   else if (d.xpick) { xrPick = d.xpick.split('|'); xrShow = 100; paintHoldings(); $('#xall').scrollIntoView({ block: 'start' }); }
@@ -852,7 +935,12 @@ document.addEventListener('change', e => { const k = e.target.dataset?.sec; if (
 document.addEventListener('change', async e => {
   const el = e.target, d = el.dataset || {};
   if (d.src) { prefs.newsOff = el.checked ? prefs.newsOff.filter(x => x !== d.src) : [...prefs.newsOff, d.src]; return sourcesChanged(); }
-  if (d.pref) prefs[d.pref] = el.type === 'checkbox' ? el.checked : el.value;
+  if (d.pref) {
+    prefs[d.pref] = el.type === 'checkbox' ? el.checked : el.value;
+    if (d.pref === 'tapeMode' && el.value === 'own' && !prefs.tapeSets.length) prefs.tapeSets = [MINE];
+    if (d.pref.startsWith('news')) { known = null; layoutChanged(); return loadNews(); }
+    if (d.pref === 'tapeMode') { layoutChanged(); return render(true); }
+  }
   else if (d.clock) { const c = [0, 1, 2].map(i => $(`[data-clock="${i}"]`).value).filter(Boolean); prefs.clocks = [...new Set(c)]; }
   else if (d.tabpick) prefs.tabs = [0, 1, 2].map(i => $(`[data-tabpick="${i}"]`).value);
   else return;

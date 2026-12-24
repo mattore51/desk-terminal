@@ -13,7 +13,8 @@ Leave the price empty to use the market price of that day. The gain then follows
 "Start from zero" empties everything and keeps a copy that can come back.
 
 MAKE IT YOURS
-SET (Customize): order and hide the menu, the price panels and the ticker, choose the first page, the time zone and the clocks.
+Customize, at the top left: first page, time zone, clocks, menu, the two side columns, the ticker and the news sources.
+Drag the edge of a side column to make it wider or narrower.
 NEWS, Sources: switch each news source on or off.
 
 UPDATES

@@ -14,6 +14,7 @@
 </head>
 <body>
 <header>
+  <button id="gear" data-fn="SET" aria-label="Customize"><svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M2 5h9M15 5h3M2 10h3M9 10h9M2 15h9M15 15h3" stroke="currentColor" stroke-width="1.8" fill="none"/><circle cx="13" cy="5" r="2" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="7" cy="10" r="2" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="13" cy="15" r="2" fill="none" stroke="currentColor" stroke-width="1.8"/></svg><span>Customize</span></button>
   <form id="command" autocomplete="off" role="search">
     <label for="cmd" id="active">NVDA</label>
     <input id="cmd" spellcheck="false" placeholder="Type a company, a symbol or a function, then Enter" aria-controls="suggest" aria-expanded="false" role="combobox" aria-autocomplete="list">
@@ -28,7 +29,9 @@
 <div id="tape" aria-label="Ticker tape"></div>
 <div id="grid">
   <aside id="board" aria-label="Markets"><p class="wait">Loading prices</p></aside>
+  <div class="split" data-split="board" role="separator" aria-orientation="vertical" aria-label="Width of the prices column" tabindex="0"></div>
   <main id="view" tabindex="-1"></main>
+  <div class="split" data-split="news" role="separator" aria-orientation="vertical" aria-label="Width of the news column" tabindex="0"></div>
   <aside id="news" aria-label="News"><p class="wait">Loading headlines</p></aside>
 </div>
 <footer><span id="status" role="status">Connecting</span><span>Some exchanges send prices with a delay of 15 minutes or more. Not for placing orders.</span></footer>

@@ -58,7 +58,29 @@ SOURCES = {
     "cointelegraph": ("Cointelegraph", "other", [("Crypto", "https://cointelegraph.com/rss")]),
     "decrypt": ("Decrypt", "other", [("Crypto", "https://decrypt.co/feed")]),
     "finbold": ("Finbold", "other", [("Crypto", "https://finbold.com/feed/")]),
+    "washingtonpost": ("The Washington Post", "major", [("Companies", "https://feeds.washingtonpost.com/rss/business")]),
+    "sky": ("Sky News", "major", [("Companies", "https://feeds.skynews.com/feeds/rss/business.xml")]),
+    "scmp": ("South China Morning Post", "major", [("Markets", "https://www.scmp.com/rss/92/feed")]),
+    "euronews": ("Euronews", "major", [("Economy", "https://www.euronews.com/rss?level=theme&name=business")]),
+    "dw": ("Deutsche Welle", "major", [("Economy", "https://rss.dw.com/rdf/rss-en-bus")]),
+    "cbs": ("CBS MoneyWatch", "major", [("Economy", "https://www.cbsnews.com/latest/rss/moneywatch")]),
+    "cbc": ("CBC (Canada)", "major", [("Economy", "https://www.cbc.ca/webfeed/rss/rss-business")]),
+    "independent": ("The Independent", "major", [("Companies", "https://www.independent.co.uk/news/business/rss")]),
+    "boe": ("Bank of England", "official", [("Economy", "https://www.bankofengland.co.uk/rss/news")]),
+    "repubblica": ("la Repubblica", "italy", [("Italy", "https://www.repubblica.it/rss/economia/rss2.0.xml")]),
+    "wsitalia": ("Wall Street Italia", "italy", [("Italy", "https://www.wallstreetitalia.com/feed/")]),
+    "quifinanza": ("QuiFinanza", "italy", [("Italy", "https://quifinanza.it/feed/")]),
+    "techcrunch": ("TechCrunch", "other", [("Companies", "https://techcrunch.com/feed/")]),
+    "thestreet": ("TheStreet", "other", [("Companies", "https://www.thestreet.com/.rss/full/")]),
+    "kiplinger": ("Kiplinger", "other", [("Economy", "https://www.kiplinger.com/feeds/all")]),
+    "barchart": ("Barchart", "other", [("Markets", "https://www.barchart.com/news/rss/financials")]),
+    "nakedcapitalism": ("Naked Capitalism", "other", [("Economy", "https://www.nakedcapitalism.com/feed")]),
+    "abnormal": ("Abnormal Returns", "other", [("Markets", "https://abnormalreturns.com/feed/")]),
+    "gcaptain": ("gCaptain (shipping)", "other", [("Commodities", "https://gcaptain.com/feed/")]),
+    "theblock": ("The Block", "other", [("Crypto", "https://www.theblock.co/rss.xml")]),
+    "bitcoinmag": ("Bitcoin Magazine", "other", [("Crypto", "https://bitcoinmagazine.com/feed")]),
 }
+ADDED = {"washingtonpost", "sky", "scmp", "euronews", "dw", "cbs", "cbc", "independent", "boe", "repubblica", "wsitalia", "quifinanza", "techcrunch", "thestreet", "kiplinger", "barchart", "nakedcapitalism", "abnormal", "gcaptain", "theblock", "bitcoinmag"}  # sources that came with version 2.1
 GROUPS = {"major": "Major newspapers and agencies", "official": "Official", "italy": "Italian", "other": "Other sources, less selective"}
 TOPICS = ["Markets", "Companies", "Deals", "Economy", "Commodities", "Crypto", "Italy"]
 
