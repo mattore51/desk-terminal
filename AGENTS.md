@@ -40,6 +40,7 @@ Keep the `.bat` files with CRLF line endings. `.gitattributes` turns off convers
 1. Update `VERSION` and `CHANGELOG.md` on the branch, test, open a pull request and merge when authorized.
 2. Tag the merge commit `v<version>` and create a GitHub Release.
 3. Attach `DeskTerminal-<version>-Windows.zip`: the tracked files, without those starting with a dot, inside one `Desk Terminal` folder.
+   Claude sessions cannot create releases: they prepare the package and the owner, or ChatGPT if it can, publishes it.
 4. Check that the previous version updates itself from GitHub.
 
 ## After each session
