@@ -1,0 +1,77 @@
+# Architecture
+
+Desk Terminal is a local web app: a FastAPI server on `127.0.0.1:8765` and a plain JavaScript page, shown in a pywebview window.
+There is no build step and no cloud backend.
+
+```
+app.py (window) -> updater.py (new version?) -> server.py (API) -> static/ (page)
+                                                  |- live.py      price stream
+                                                  |- research.py  sources, screener, holders
+                                                  |- xray.py      fund contents
+                                                  |- nyse.py      exchange calendar
+                                                  |- english.py   translation
+                                                  `- DuckDB       local data
+```
+
+## Files
+
+| File | Role |
+| --- | --- |
+| `app.py` | Desktop window, welcome screen, taskbar alerts, restart |
+| `server.py` | API, database, cache, portfolio, alerts, access control |
+| `live.py` | `Hub`: one Yahoo stream shared by every open page, plus fallback polling |
+| `research.py` | News sources, screener, market map, large holders |
+| `updater.py` | Download, check, install and roll back versions |
+| `setup_phone.py`, `CONNECT PHONE.bat` | Publish the app inside the user's Tailscale network |
+| `INSTALL APP.bat`, `START.bat`, `make_shortcut.py` | Windows installation and launchers |
+| `static/app.js`, `style.css`, `index.html` | The whole interface |
+| `static/welcome.html` | Startup screen, shown before the server is ready |
+| `requirements.txt`, `app-requirements.txt` | Locked Windows libraries with hashes |
+| `vendor/` | Small wheels installed offline |
+
+## Data sources
+
+| Data | Source |
+| --- | --- |
+| Quotes, streaming, charts, screener | Yahoo Finance through yfinance (unofficial, can be throttled) |
+| Company data | OpenBB with the yfinance provider |
+| Filings, insider trades, holdings | SEC EDGAR through edgartools. SEC requires a contact email |
+| News | RSS feeds listed in `research.py` |
+| Translation | Google Translate, with MyMemory as a reserve |
+
+## Live prices
+
+1. The page opens `/api/stream` with the visible symbols, the focused ones and the market map tiles.
+2. `Hub` subscribes in this order: focus, priority funds, other visible symbols, tiles, up to 220 symbols.
+3. Priority or focused symbols with no trade for 12 seconds are polled every 10 seconds. Others wait 45 and 30 seconds. At most three polls run each second.
+4. Both the server and the page reject a tick older than the one they hold.
+5. The page computes quote age from the time of the trade, never from arrival time. Symbols ending in `=F` are always marked `DLY`.
+
+## Local data
+
+`%LOCALAPPDATA%\DeskTerminal` holds the private Python (`env`, `python`), `data`, `previous` (backup of the last update), `update.json` and `app.log`.
+`data` holds `desk.duckdb` (positions, trades, watchlist, alerts, settings, caches), `welcome.json` and `phone.json`.
+`seed.json` in the program folder is an optional personal starting list. It is ignored by Git and never touched by updates.
+
+## Preferences
+
+The page sends its preferences to `/api/ui`, which merges them into one JSON value in `settings`.
+New preferences need a default in `DEFAULTS` (`static/app.js`). `quoteLayout` marks the one-time 2.3.0 migration.
+
+## Security
+
+- The server listens only on the local machine, checks the `Host` header and requires the `X-Desk` header on the API.
+- Phone access also requires the Tailscale host and login saved in `phone.json`.
+- A content security policy allows only the app's own scripts. The SQL page accepts only `SELECT`, and DuckDB external access is off.
+
+## Updates
+
+**The app follows the `main` branch, not GitHub Releases.** At each start `updater.py`:
+
+1. reads `VERSION` from `main` and continues only if it is higher than the installed one;
+2. downloads the `main` ZIP, refuses unsafe paths, missing core files and Python syntax errors, and checks that the version matches;
+3. backs up the files it changes, installs, and reinstalls libraries if their lists changed;
+4. restarts. If the new version does not start, the next opening restores the previous one and that version is never tried again.
+
+Consequences: anything merged into `main` with a higher `VERSION` reaches users at their next start. The repository must stay public for updates to work. Files deleted from the repository stay in users' folders. Names starting with a dot are not installed.
+Releases are for first installations and history.

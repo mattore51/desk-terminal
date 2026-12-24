@@ -1,4 +1,6 @@
 """Desk Terminal as a desktop app: one window, one taskbar icon, no console."""
+import html
+import json
 import os
 import site
 import sys
@@ -26,6 +28,21 @@ PORT = int(os.environ.get("DESK_PORT", "8765"))
 PAGE = """<!doctype html><meta charset="utf-8"><title>Desk Terminal</title><style>
 body{margin:0;height:100vh;display:grid;place-content:center;background:#0a0a0b;color:#e9e6df;font:18px "Segoe UI",sans-serif}
 h1{font-size:34px;margin:0 0 8px;color:#ffa028}p{margin:0;max-width:60ch;color:#9c988f}</style><h1>Desk Terminal</h1><p>%s</p>"""
+
+
+def welcome_page():
+    # The window opens before DuckDB is available.
+    page = (HERE / "static" / "welcome.html").read_text(encoding="utf-8")
+    try:
+        data = Path(os.environ.get("DESK_DATA", HERE / "data"))
+        greeting, name = json.loads((data / "welcome.json").read_text(encoding="utf-8"))
+        if isinstance(greeting, str) and isinstance(name, str):
+            title = html.escape(greeting.strip()[:48] or "Welcome")
+            person = html.escape(name.strip()[:32] or "Trader")
+            return page.replace("Welcome <strong>Trader</strong>", f"{title} <strong>{person}</strong>")
+    except (OSError, ValueError, TypeError):
+        pass
+    return page
 
 
 def listening():
@@ -100,8 +117,8 @@ def main():
     if not listening() and updater.at_start():
         return restart()
     import webview
-    window = webview.create_window(TITLE, html=PAGE % "Starting. The first time after an update takes a little longer.", width=1600, height=950,
-                                   min_size=(900, 600), maximized=True, background_color="#0a0a0b", text_select=True)
+    window = webview.create_window(TITLE, html=welcome_page(), width=1600, height=950,
+                                   min_size=(900, 600), maximized=True, background_color="#000000", text_select=True)
     webview.start(boot, window, private_mode=False, storage_path=str(BASE / "window"), icon=str(HERE / "desk.ico"))
     os._exit(0)  # closing the window stops everything
 

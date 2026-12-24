@@ -18,6 +18,43 @@ async function api(path, body) {
   return data;
 }
 
+// Each startup region follows its own data arrival. Repainting resumes the
+// existing sweep instead of replaying it on a live update or a later visit.
+const openingTimes = new Map();
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+function unveil(region, root, rows, parts) {
+  if (!root || !Element.prototype.animate) return;
+  const now = performance.now();
+  if (!openingTimes.has(region)) openingTimes.set(region, now);
+  const age = now - openingTimes.get(region);
+  if (age > 1600 || reducedMotion.matches || document.hidden) return;
+  const bounds = root.getBoundingClientRect();
+  const bottom = Math.min(innerHeight, bounds.bottom);
+  let index = 0;
+  const batches = [];
+  for (const row of root.querySelectorAll(rows)) {
+    const rect = row.getBoundingClientRect();
+    if (rect.top >= bottom && region !== 'page') break;
+    if (!rect.width || rect.top >= bottom || rect.bottom < bounds.top || rect.left >= innerWidth) continue;
+    const items = parts ? [...row.querySelectorAll(parts)] : [];
+    batches.push(items.length ? items : [row]);
+    if (batches.length >= 36) break;
+  }
+  for (const items of batches) {
+    const stagger = Math.min(index++ * 35, 510);
+    items.forEach((el, i) => {
+      const delay = stagger + Math.min(i * 70, 315) - age;
+      if (delay <= -760) return;
+      const mask = 'linear-gradient(108deg, black 32%, transparent 68%)';
+      const animation = el.animate([
+        {maskImage:mask, maskSize:'360% 100%',maskPosition:'100% 0',opacity:0.1},
+        {maskImage:mask, maskSize:'360% 100%',maskPosition:'0% 0',opacity:1}
+      ], {duration:760, delay, fill:'backwards', easing:'cubic-bezier(.36,.1,.32,1)'});
+      animation.id = 'startup-shadow';
+    });
+  }
+}
+
 // ---------- formatting
 const fmt = (v, d = 2) => v == null ? '–' : v.toLocaleString('en-GB', { minimumFractionDigits: d, maximumFractionDigits: d });
 const px = v => v == null ? '–' : fmt(v, Math.abs(v) < 10 ? (Math.abs(v) < 1 ? 4 : 3) : 2);
@@ -30,10 +67,23 @@ const tone = v => v > 0 ? 'up' : v < 0 ? 'down' : '';
 const day = s => s ? new Date(s + 'T12:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '–';
 const ago = t => { const m = Math.max(0, (Date.now() / 1000 - t) / 60); return m < 60 ? `${Math.round(m)} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`; };
 const num = s => { s = String(s).trim().replace(/[\s€$]/g, ''); if (!s) return null; const c = s.lastIndexOf(','), p = s.lastIndexOf('.'); return Number(c > p ? s.replace(/\./g, '').replace(',', '.') : s.replace(/,/g, '')); };
-function spark(a, up) {
+const miniStyles = [['line','Line'], ['area','Area'], ['bars','Bars'], ['step','Step line']];
+function spark(a, up, style) {
   if (!a || a.length < 2) return '<span></span>';
-  const lo = Math.min(...a), hi = Math.max(...a), w = 46, h = 16;
-  return `<svg class="spark" viewBox="0 0 ${w} ${h}" aria-hidden="true"><polyline fill="none" stroke="var(--${up ? 'up' : 'down'})" stroke-width="1.3" points="${a.map((v, i) => `${(i / (a.length - 1) * w).toFixed(1)},${(h - 1 - (v - lo) / (hi - lo || 1) * (h - 2)).toFixed(1)}`).join(' ')}"/></svg>`;
+  const lo = Math.min(...a), hi = Math.max(...a), colour = up ? 'var(--up)' : 'var(--down)';
+  const height = v => hi === lo ? 8 : +(1 + 14 * (v - lo) / (hi - lo)).toFixed(2);
+  const x = i => +(i * 46 / (a.length - 1)).toFixed(2);
+  const path = a.map((v, i) => (i === 0 ? 'M0 ' : style === 'step' ? 'H' + x(i) + 'V' : 'L' + x(i) + ' ') + (16 - height(v))).join('');
+  let shape = '<path d="' + path + '" fill="none" stroke="currentColor" stroke-width="1.3"/>';
+  if (style === 'area') shape = '<path d="' + path + 'V16H0Z" fill="currentColor" opacity=".29"/>' + shape;
+  if (style === 'bars') {
+    const n = Math.min(16, a.length), w = 46 / n;
+    shape = Array.from({length: n}, (_, i) => {
+      const h = height(a[Math.round(i * (a.length - 1) / (n - 1))]);
+      return '<rect x="' + i*w + '" y="' + (16-h) + '" width="' + (w-.8) + '" height="' + h + '" fill="currentColor"/>';
+    }).join('');
+  }
+  return '<svg class="spark" viewBox="0 0 46 16" aria-hidden="true" style="color:' + colour + '">' + shape + '</svg>';
 }
 const small = matchMedia('(max-width: 820px)');
 if (small.matches) $('#cmd').placeholder = 'Search a company';
@@ -69,8 +119,10 @@ const FN = {
 
 // ---------- preferences, shared by the computer and the phone
 const NEWYORK = 'America/New_York', HERE_TZ = Intl.DateTimeFormat().resolvedOptions().timeZone;
-const DEFAULTS = { home: 'PORT', tz: NEWYORK, clocks: [HERE_TZ], menu: [], menuOff: [], panels: [], panelsOff: [], rows: {}, rowsOff: [], tape: true, board: true, news: true, tabs: ['PORT', 'PIE', 'NEWS'], newsOff: [], newsSeen: [], newsPlan: 0,
-  panelsOn: [], swap: false, boardW: 318, newsW: 350, qname: 'name', qspark: true, qprice: true, qpct: true,
+const FAST = ['Commodity funds', 'US index ETFs'];
+const OPTIONAL = ['Futures', 'US indices', 'Europe & Asia', 'Rates & FX'];
+const DEFAULTS = { quoteLayout: 1, phonePrices: true, home: 'PORT', tz: NEWYORK, clocks: [HERE_TZ], menu: [], menuOff: [], panels: [...FAST], panelsOff: [...OPTIONAL], rows: {}, rowsOff: [], tape: true, board: true, news: true, tabs: ['PORT', 'PIE', 'NEWS'], newsOff: [], newsSeen: [], newsPlan: 0,
+  panelsOn: [], swap: false, boardW: 318, newsW: 350, greeting: 'Welcome', trader: 'Trader', boardPeriod: '1D', wallSymbols: [], wallCols: 'auto', mini: 'line', miniGroups: {}, qname: 'name', qspark: true, qprice: true, qpct: true,
   newsTopic: 'All', newsSource: true, newsTags: true, newsSize: 'normal',
   tapeMode: 'panels', tapeSets: [], tapeOff: [], tapeOwn: [], tapeSpeed: 'normal', tapePrice: true, tapePct: true };
 const MINE = 'My portfolio';  // a panel that stays off until it is switched on
@@ -79,7 +131,13 @@ const takePrefs = d => { const p = d.prefs || {}; for (const k in DEFAULTS) pref
   // Only the main news is on at the start. Sources that arrive later follow the same rule and never touch the choices already made.
   const fresh_ = sources.filter(x => !prefs.newsPlan || !prefs.newsSeen.includes(x.id));
   prefs.newsOff = [...new Set([...prefs.newsOff.filter(id => sources.some(x => x.id === id)), ...fresh_.filter(x => x.group !== 'main').map(x => x.id)])];
-  const save = !prefs.newsPlan || fresh_.length; prefs.newsPlan = 1; prefs.newsSeen = sources.map(x => x.id); if (save) savePrefs();
+  // Migrate once without changing watchlists, alerts or holdings.
+  const migrate = !p.quoteLayout;
+  if (migrate) {
+    prefs.panels = [...FAST, ...prefs.panels.filter(t => !FAST.includes(t))];
+    prefs.panelsOff = [...new Set([...prefs.panelsOff, ...OPTIONAL])];
+  }
+  const save = migrate || !prefs.newsPlan || fresh_.length; prefs.newsPlan = 1; prefs.newsSeen = sources.map(x => x.id); if (save) savePrefs();
   topics = d.topics; store.set('prefs', prefs); };
 let saving = Promise.resolve();
 function savePrefs() { store.set('prefs', prefs); const copy = structuredClone(prefs); return saving = saving.catch(() => 0).then(() => api('ui', copy)).catch(e => { $('#status').textContent = 'Not saved: ' + e.message; }); }
@@ -105,14 +163,23 @@ function paintColumns() {
   b.className = [!prefs.qspark && 'nospark', !prefs.qprice && 'noprice', !prefs.qpct && 'nopct'].filter(Boolean).join(' ');
   n.className = 'size-' + prefs.newsSize;
   if (phone) { grid.style.gridTemplateColumns = ''; return; }
-  const room = innerWidth - 420 - (showB ? 6 : 0) - (showN ? 6 : 0), fit = (w, other) => Math.round(Math.max(170, Math.min(w, room - other)));
-  const bw = showB ? fit(prefs.boardW, showN ? 170 : 0) : 0, nw = showN ? fit(prefs.newsW, bw) : 0;
+  const room = innerWidth - 400 - (showB ? 6 : 0) - (showN ? 6 : 0), fit = (w, other) => Math.round(Math.max(170, Math.min(w, room - other)));
+  const bw = showB ? fit(Math.max(boardMinimum(),prefs.boardW), showN ? 170 : 0) : 0, nw = showN ? fit(prefs.newsW, bw) : 0;
   const left = showB ? [`${bw}px`, '6px'] : [], right = showN ? ['6px', `${nw}px`] : [];
   grid.style.gridTemplateColumns = (prefs.swap ? [...right.reverse(), 'minmax(0,1fr)', ...left.reverse()] : [...left, 'minmax(0,1fr)', ...right]).join(' ');
   const order = prefs.swap ? { board: 5, bs: 4, view: 3, ns: 2, news: 1 } : { board: 1, bs: 2, view: 3, ns: 4, news: 5 };
   b.style.order = order.board; $('[data-split=board]').style.order = order.bs; view.style.order = order.view; $('[data-split=news]').style.order = order.ns; n.style.order = order.news;
 }
-function setWidth(which, w) { prefs[which + 'W'] = Math.round(Math.max(170, Math.min(900, w))); paintColumns(); }
+function boardMinimum() { return 94 + (prefs.qspark ? 53 : 0) + (prefs.qprice ? 81 : 0) + (prefs.qpct ? 69 : 0); }
+function clampWidth(which, w) {
+  const other = $('#' + (which === 'board' ? 'news' : 'board')).offsetWidth;
+  const max = innerWidth - 400 - other - (other ? 12 : 6);
+  return Math.round(Math.max(which === 'board' ? Math.max(170,boardMinimum()) : 190,Math.min(w,900,max)));
+}
+function setWidth(which, w) {
+  prefs[which + 'W'] = clampWidth(which,w);
+  paintColumns(); savePrefs();
+}
 addEventListener('resize', () => paintMenu());
 
 let state = store.get('state', { fn: 'PORT', symbol: 'NVDA' });
@@ -130,12 +197,21 @@ function paintTabs() {
 }
 async function render(quiet) {
   const my = ++turn, f = FN[state.fn];
+  const edit = state.fn === 'SET';
+  document.body.classList.toggle('editing',edit);
+  document.querySelectorAll('.split').forEach(bar => { bar.tabIndex = edit ? 0 : -1; bar.setAttribute('aria-disabled', String(!edit)); });
   $('#active').textContent = state.symbol;
   document.title = (f.sym ? state.symbol + ' ' : '') + f.name + ' | Desk Terminal';
   document.querySelectorAll('nav button, #gear').forEach(b => b.dataset.fn === state.fn ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
   paintTabs(); if (board) paintBoard();
-  if (!quiet) { dropChart(); dropWall(); folio = null; follow(f.sym ? [state.symbol] : []); view.innerHTML = wait(f.wait || 'Loading ' + f.name.toLowerCase()); view.scrollTop = 0; }
-  try { await f.run(() => my === turn, quiet); }
+  if (!quiet) { heatCells.clear(); dropChart(); dropWall(); folio = null; follow(f.sym ? [state.symbol] : []); view.innerHTML = wait(f.wait || 'Loading ' + f.name.toLowerCase()); view.scrollTop = 0; }
+  try {
+    await f.run(() => my === turn, quiet);
+    if (my === 1 && turn === my) {
+      unveil('page', view, '.top, tbody tr, .stories .story, #wall section>button, #heat button, #heat .sec',
+        ':scope > td:not(:has(button[data-edit])), :scope > b, :scope > i, :scope > span, :scope > div > h1, :scope > div > p, :scope > .price > *');
+    }
+  }
   catch (e) {
     if (my !== turn || quiet) return;
     dropChart();
@@ -147,8 +223,9 @@ async function render(quiet) {
 function dropChart() { active = null; if (chart) { chart.remove(); chart = null; } }
 
 async function heading(extra = '') {
-  const q = await api('quote/' + encodeURIComponent(state.symbol)).catch(() => null);
+  let q = await api('quote/' + encodeURIComponent(state.symbol)).catch(() => null);
   if (!q) return `<div class="top"><h1>${esc(state.symbol)}</h1>${extra}</div>`;
+  if (isNewer(live.get(q.symbol), q)) q = {...q, ...live.get(q.symbol)};
   const watched = board?.watchlist.some(r => r.symbol === q.symbol);
   return `<div class="top"><div><h1>${esc(q.name)}</h1><p>${esc(q.symbol)}, <span data-when="${esc(q.symbol)}">${when(q)}</span></p></div>
     <div class="price"><span data-px="${esc(q.symbol)}">${px(q.price)}</span> <small>${esc(q.currency || '')}</small><small data-chg="${esc(q.symbol)}" class="${tone(q.pct)}">${signed(q.change, Math.abs(q.price) < 10 ? 3 : 2)} (${pct(q.pct)})</small></div>
@@ -206,17 +283,50 @@ async function showChart(alive, quiet) {
 
 // ---------- live prices
 const live = new Map();
+let tapeFrame = 0;
+function isNewer(next, old) {
+  if (!next || next.price == null) return false;
+  if (!old || old.price == null) return true;
+  if ((next.time || 0) !== (old.time || 0)) return (next.time || 0) > (old.time || 0);
+  return next.how === 'stream' || old.how !== 'stream';
+}
+// Age uses the source timestamp, never packet arrival or the last screen refresh.
+function quoteAge(symbol, stamp) {
+  const lag = Date.now()/1000 - clockGap - Number(stamp);
+  const known = Number(stamp) > 0 && Number.isFinite(lag) && lag >= -3;
+  const seconds = Math.max(0, Math.floor(lag));
+  const age = !known ? '—' : seconds < 60 ? seconds + 's' : seconds < 3600 ? Math.floor(seconds/60) + 'm' : seconds < 86400 ? Math.floor(seconds/3600) + 'h' : Math.floor(seconds/86400) + 'd';
+  const deferred = symbol.endsWith('=F');
+  return {text: (deferred ? 'DLY ' : '') + age,
+    level: deferred ? 'late' : !known ? 'unknown' : seconds <= 10 ? 'fresh' : seconds < 60 ? 'aging' : 'old'};
+}
+function ageTag(row) {
+  const t = isNewer(live.get(row.symbol),row) ? live.get(row.symbol) : row;
+  const a = quoteAge(row.symbol, t.time);
+  return `<small data-age="${esc(row.symbol)}" data-stamp="${Number(t.time)||0}" data-level="${a.level}" title="Age of the last trade. DLY means delayed.">${a.text}</small>`;
+}
+function refreshAge(symbol) {
+  const selector = symbol ? `[data-age="${CSS.escape(symbol)}"]` : '[data-age]';
+  for (const e of document.querySelectorAll(selector)) {
+    const s = e.dataset.age, t = live.get(s);
+    if (t?.time > Number(e.dataset.stamp)) e.dataset.stamp = t.time;
+    const a = quoteAge(s, e.dataset.stamp);
+    if (e.textContent !== a.text) e.textContent = a.text;
+    if (e.dataset.level !== a.level) e.dataset.level = a.level;
+  }
+}
 let feed = null, feedKey = '', lastPush = 0, lastTick = 0, clockGap = 0, stamps = [], extra = [], focusSet = [];
 function follow(focus = [], more = []) { focusSet = focus; extra = more; connect(); }
 async function connect() {
-  const mine = [...new Set([...(board ? [...tapeRows(), ...shownPanels().flatMap(p => p.rows)].map(r => r.symbol) : []), ...extra])];
-  const focus = [...new Set(focusSet)], key = [...mine].sort() + '|' + [...focus].sort();
+  const tiles = state.fn === 'HEAT' ? extra : [];
+  const mine = [...new Set([...(board ? visibleSymbols() : []), ...(tiles.length ? [] : extra)])];
+  const focus = [...new Set(focusSet)], key = [...mine].sort() + '|' + [...focus].sort() + '|' + tiles.join();
   if (key === feedKey) return;
   feedKey = key; feed?.abort();
   const me = feed = new AbortController();
   while (me === feed) {
     try {
-      const r = await fetch(`/api/stream?symbols=${encodeURIComponent(mine.join())}&focus=${encodeURIComponent(focus.join())}`, { headers: { 'X-Desk': '1' }, signal: me.signal });
+      const r = await fetch(`/api/stream?symbols=${encodeURIComponent(mine.join())}&focus=${encodeURIComponent(focus.join())}&tiles=${encodeURIComponent(tiles.join())}`, { headers: { 'X-Desk': '1' }, signal: me.signal });
       const read = r.body.pipeThrough(new TextDecoderStream()).getReader();
       let rest = '';
       for (;;) {
@@ -231,23 +341,43 @@ async function connect() {
 }
 function onTick(t) {
   const old = live.get(t.symbol);
+  if (!isNewer(t, old)) return;
   live.set(t.symbol, t);
+  if (board && old?.price == null && !tapeFrame) {
+    tapeFrame = requestAnimationFrame(() => { tapeFrame = 0; paintTape(); });
+  }
+  refreshAge(t.symbol);
   if (old) { lastTick = Date.now(); stamps.push(lastTick); }
   const way = old && t.price !== old.price ? (t.price > old.price ? 'flash-up' : 'flash-down') : '';
   document.querySelectorAll(`[data-px="${CSS.escape(t.symbol)}"]`).forEach(e => { e.textContent = px(t.price); if (way) { e.classList.remove('flash-up', 'flash-down'); void e.offsetWidth; e.classList.add(way); } });
   document.querySelectorAll(`[data-pct="${CSS.escape(t.symbol)}"]`).forEach(e => { e.textContent = pct(t.pct); e.classList.remove('up', 'down'); if (tone(t.pct)) e.classList.add(tone(t.pct)); });
   document.querySelectorAll(`[data-chg="${CSS.escape(t.symbol)}"]`).forEach(e => { e.textContent = `${signed(t.change, Math.abs(t.price) < 10 ? 3 : 2)} (${pct(t.pct)})`; e.classList.remove('up', 'down'); if (tone(t.pct)) e.classList.add(tone(t.pct)); });
   document.querySelectorAll(`[data-when="${CSS.escape(t.symbol)}"]`).forEach(e => { e.textContent = when(t); });
+  if (state.fn === 'HEAT') updateCell(t);
+  const mini = document.querySelectorAll(`#board [data-px="${CSS.escape(t.symbol)}"]`);
+  for (const el of mini) {
+    const row = el.closest('.q'), svg = $('.spark',row);
+    if (!svg) continue;
+    const base = $('[data-base]', row)?.dataset.base;
+    if (prefs.boardPeriod === '1D' || base) svg.style.color = (base ? t.price - +base : t.pct) >= 0 ? 'var(--up)' : 'var(--down)';
+  }
+  if (prefs.boardPeriod !== '1D') {
+    for (const el of document.querySelectorAll(`[data-trailing="${CSS.escape(t.symbol)}"]`)) {
+      const percent = (t.price / +el.dataset.base - 1) * 100;
+      el.textContent = pct(percent); el.className = tone(percent);
+    }
+  }
   if (active && state.symbol === t.symbol) active.tick(t);
   walls.get(t.symbol)?.tick(t);
   if (folio) folioTick(t);
 }
-const when = t => t.time ? `${t.how === 'stream' ? 'live' : 'checked every few seconds'}, last trade ${at(t.time, { weekday: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit' })} ${city(prefs.tz)}${t.session && t.session !== 'regular' ? `, ${t.session}` : ''}` : '';
+const when = t => t.time ? `${t.symbol.endsWith('=F') ? 'delayed future' : t.how === 'stream' ? 'stream' : 'snapshot'}, last trade ${at(t.time, { weekday: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit' })} ${city(prefs.tz)}${t.session && t.session !== 'regular' ? `, ${t.session}` : ''}` : '';
 function pulse() {
+  if (!document.hidden) refreshAge();
   const now = Date.now(); stamps = stamps.filter(x => now - x < 60000);
   const quiet = lastPush ? now / 1000 - clockGap - lastPush : Infinity, on = quiet < 60;
   $('#live').className = on ? 'on' : '';
-  $('#live').innerHTML = on ? `<b>LIVE</b> ${stamps.length} updates in the last minute` : `<b>${lastPush ? 'QUIET' : 'CONNECTING'}</b> ${lastPush ? 'no market is sending prices' : 'waiting for prices'}`;
+  $('#live').innerHTML = on ? `<b>STREAM</b> ${stamps.length} updates in the last minute` : `<b>${lastPush ? 'QUIET' : 'CONNECTING'}</b> ${lastPush ? 'no recent stream messages' : 'waiting for prices'}`;
 }
 const pxs = (s, v) => `<span data-px="${esc(s)}">${px(live.get(s)?.price ?? v)}</span>`;
 const pcts = (s, v) => { const p = live.get(s)?.pct ?? v; return `<span data-pct="${esc(s)}" class="${tone(p)}">${pct(p)}</span>`; };
@@ -278,19 +408,44 @@ const candle = ([time, open, high, low, close]) => ({ time, open, high, low, clo
 const LOOK = { layout: { background: { color: '#0a0a0b' }, textColor: '#9c988f', fontFamily: 'Plex, sans-serif', fontSize: 13, attributionLogo: false }, grid: { vertLines: { color: '#18181b' }, horzLines: { color: '#18181b' } }, rightPriceScale: { borderColor: '#2b2b31' }, crosshair: { mode: 0 }, localization: { locale: 'en-GB' }, handleScroll: { vertTouchDrag: false } };
 
 // ---------- live wall
-let walls = new Map(), wallCharts = [], group = store.get('group', 'Watchlist');
-const dropWall = () => { wallCharts.forEach(c => c.remove()); wallCharts = []; walls = new Map(); };
+let walls = new Map(), wallCharts = [], group = store.get('group', 'Commodity funds');
+let wallObserver;
+const dropWall = () => { wallObserver?.disconnect(); wallCharts.forEach(c => c.remove()); wallCharts = []; walls = new Map(); };
 async function showWall(alive) {
-  if (!board) board = await api('board');
+  if (!board) board = await api('board?layout=true');
   if (!folio && !held.size) held = new Set((await api('portfolio')).rows.filter(r => !r.manual).map(r => r.symbol));
   const market = n => board.markets.find(g => g.title === n)?.rows.map(r => r.symbol) || [];
-  const groups = { Watchlist: board.watchlist.map(r => r.symbol), 'My portfolio': [...held].filter(s => !/^DE0|\.SG$/.test(s)), Indices: [...market('US indices'), ...market('Europe & Asia')], Futures: market('Futures'), 'FX & crypto': [...market('Crypto'), 'EURUSD=X', 'BTC-EUR', 'GBPUSD=X', 'USDJPY=X'] };
+  const groups = { ...Object.fromEntries(FAST.map(t => [t,market(t)])), 'My wall': prefs.wallSymbols, Watchlist: board.watchlist.map(r => r.symbol), 'My portfolio': [...held].filter(s => !/^DE0|\.SG$/.test(s)), Indices: [...market('US indices'), ...market('Europe & Asia')], Futures: market('Futures'), 'FX & crypto': [...market('Crypto'), 'EURUSD=X', 'BTC-EUR', 'GBPUSD=X', 'USDJPY=X'] };
   if (!groups[group]) group = 'Watchlist';
   const list = groups[group].slice(0, 12), d = await api('multi?symbols=' + encodeURIComponent(list.join()) + '&tz=' + encodeURIComponent(prefs.tz));
   if (!alive()) return;
   dropWall(); follow(list);
-  view.innerHTML = `<div class="top"><div><h1>Live wall</h1><p>One line per minute, moving with every trade. Green above the previous close, red below.</p></div></div><div class="bar">${Object.keys(groups).map(g => `<button class="btn" data-group="${esc(g)}" aria-pressed="${g === group}">${esc(g)}</button>`).join('')}</div>
-    <div id="wall">${d.map(s => `<section><button data-go="${esc(s.symbol)} GP"><b>${esc(s.name || s.symbol)}</b>${s.price != null ? `${pxs(s.symbol, s.price)}${pcts(s.symbol, s.pct)}` : ''}</button><div class="mini" data-mini="${esc(s.symbol)}">${s.bars.length ? '' : '<p class="empty">No minute data for this listing.</p>'}</div></section>`).join('')}</div>`;
+  view.innerHTML = `<div class="top"><div><h1>Live wall</h1><p>One-minute charts · Change from previous close · Age of last trade. Futures may be delayed.</p></div></div><div class="bar">${Object.keys(groups).map(g => `<button class="btn" data-group="${esc(g)}" aria-pressed="${g === group}">${esc(g)}</button>`).join('')}</div>
+    <form class="edit" id="wallForm"><label>My wall · up to 12 symbols<input id="wallSymbols" placeholder="NVDA, AMD, AAPL" value="${esc(prefs.wallSymbols.join(', '))}" size="32"></label><button class="btn go">Show side by side</button>
+    <label>Columns<select id="wallCols">${['auto','2','3','4'].map(n => `<option value="${n}" ${prefs.wallCols === n ? 'selected' : ''}>${n === 'auto' ? 'Auto' : n}</option>`).join('')}</select></label></form>
+    <p id="wallNote" class="note" role="status">${!list.length ? 'Enter symbols separated by commas, or choose another group.' : 'Each chart has its own price scale. Times in ' + esc(city(prefs.tz)) + '.'}</p>
+    <div id="wall">${d.map(s => `<section><button data-go="${esc(s.symbol)} GP"><b title="${esc(s.name)}">${esc(s.symbol)}</b>${ageTag(s)}${s.price != null ? `${pxs(s.symbol, s.price)}${pcts(s.symbol, s.pct)}` : ''}</button><div class="mini" data-mini="${esc(s.symbol)}">${s.bars.length ? '' : '<p class="empty">No minute data for this listing.</p>'}</div></section>`).join('')}</div>`;
+  const sizeWall = () => {
+    const width = $('#wall').clientWidth, pick = Number(prefs.wallCols);
+    const cols = small.matches ? 1 : Math.max(1, Math.min(d.length, Math.floor(width / 224), pick || Math.max(2,Math.floor(width/300))));
+    $('#wall').style.gridTemplateColumns = `repeat(${cols},minmax(0,1fr))`;
+  };
+  sizeWall();
+  wallObserver = new ResizeObserver(() => {
+    if (!$('#wall')) return;
+    sizeWall();
+    requestAnimationFrame(() => wallCharts.forEach(c => c.timeScale().fitContent()));
+  });
+  wallObserver.observe($('#wall'));
+  $('#wallCols').onchange = e => { prefs.wallCols = e.target.value; sizeWall(); savePrefs(); };
+  $('#wallForm').onsubmit = e => {
+    e.preventDefault();
+    const list = [...new Set($('#wallSymbols').value.trim().toUpperCase().split(/[\s,;]+/).filter(Boolean))];
+    if (!list.length || list.length > 12 || list.some(x => !/^[A-Z0-9^][A-Z0-9.\-=^]{0,19}$/.test(x))) {
+      $('#wallNote').textContent = 'Enter 1 to 12 valid symbols, separated by commas.'; return;
+    }
+    prefs.wallSymbols = list; group = 'My wall'; store.set('group', group); savePrefs(); render();
+  };
   for (const s of d) {
     if (!s.bars.length) continue;
     const c = LightweightCharts.createChart(view.querySelector(`[data-mini="${CSS.escape(s.symbol)}"]`), { ...LOOK, autoSize: true, layout: { ...LOOK.layout, fontSize: 12 }, timeScale: { borderColor: '#2b2b31', timeVisible: true, secondsVisible: false }, handleScroll: false, handleScale: false });
@@ -298,6 +453,7 @@ async function showWall(alive) {
     const line = c.addSeries(LightweightCharts.BaselineSeries, { baseValue: { type: 'price', price: s.prev }, topLineColor: '#3ecf7a', topFillColor1: '#3ecf7a44', topFillColor2: '#3ecf7a08', bottomLineColor: '#ff6257', bottomFillColor1: '#ff625708', bottomFillColor2: '#ff625744', lineWidth: 2, priceFormat: { type: 'price', precision: p, minMove: 10 ** -p } });
     line.setData(s.bars.map(([time, value]) => ({ time, value })));
     c.timeScale().fitContent();
+    c.timeScale().subscribeSizeChange(() => c.timeScale().fitContent());
     wallCharts.push(c);
     walls.set(s.symbol, mover(line, s.bars.map(b => [b[0], b[1], b[1], b[1], b[1]]), { intraday: true, range: 'LIVE', offset: s.offset, step: s.step }, b => ({ time: b[0], value: b[4] })));
     if (live.get(s.symbol)) walls.get(s.symbol).tick(live.get(s.symbol));
@@ -325,7 +481,10 @@ function noNews(t) {
   const able = sources.filter(x => x.topics.includes(t) || (t === 'World' && x.country !== 'United States')), off = able.filter(x => prefs.newsOff.includes(x.id));
   return off.length ? `<p class="empty">${off.length === able.length ? 'The sources on this topic are switched off.' : 'No headlines from the sources that are on.'}</p><div class="bar"><button class="btn go" data-srctopic="${esc(t)}">Switch on ${esc(off.slice(0, 3).map(x => x.name).join(', '))}</button></div>` : '<p class="empty">No headlines here right now. Wait a minute.</p>';
 }
-async function sourcesChanged() { await savePrefs(); known = null; loadNews(); if (['NEWS', 'SET'].includes(state.fn)) { const y = view.scrollTop; await render(true); view.scrollTop = y; } }
+async function sourcesChanged() {
+  ++newsRequest;
+  $('#news').innerHTML = wait('Updating sources');
+  await savePrefs(); known = null; loadNews(); if (['NEWS', 'SET'].includes(state.fn)) { const y = view.scrollTop; await render(true); view.scrollTop = y; } }
 let sec = { form: '', days: 365 };
 async function showSearch(alive) {
   const q = state.query || '';
@@ -389,14 +548,45 @@ function squarify(items, x, y, w, h) {
   }
   return out;
 }
+const heatCells = new Map();
+const shade = p => { const a = Math.min(1, Math.abs(p) / 4); return p >= 0 ? `rgb(${24 - 8 * a},${46 + 84 * a},${36 + 32 * a})` : `rgb(${54 + 126 * a},${34 + 4 * a},${34 + 4 * a})`; };
+function updateCell(t, previous) {
+  const cell = heatCells.get(t.symbol);
+  if (!cell || !Number.isFinite(t.pct)) return;
+  const {node, name} = cell, old = previous || cell;
+  if (old.time && t.time && t.time < old.time) return;
+  const delta = Number.isFinite(t.price) && Number.isFinite(old.price) ? t.price - old.price : t.pct - old.pct;
+  cell.pct = t.pct; cell.price = t.price; cell.time = t.time || old.time;
+  node.style.backgroundColor = shade(t.pct);
+  node.title = name + ' · ' + px(t.price) + ' · ' + pct(t.pct);
+  node.setAttribute('aria-label', t.symbol + ' ' + node.title);
+  const label = $('i', node);
+  if (label) label.textContent = pct(t.pct);
+  if (delta && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    const color = delta > 0 ? '#60ffa2' : '#ff766b';
+    cell.flash?.cancel();
+    cell.flash = node.animate([{boxShadow:'inset 0 0 0 2px '+color+', inset 0 0 26px '+color+'aa',filter:'brightness(1.55)'}, {boxShadow:'none',filter:'brightness(1)'}], {duration:640,easing:'ease-out'});
+  }
+}
 async function showHeat(alive) {
   const d = await api('heat');
   if (!alive()) return;
-  if (!$('#heat')) view.innerHTML = '<div class="top"><div><h1>Market map</h1><p>The largest US companies by sector. Size is market value, colour is the day. Click one to open it.</p></div></div><div id="heat"></div>';
+  if (!$('#heat')) view.innerHTML = '<div class="top"><div><h1>Market map</h1><p>Size reflects market value. Colour shows daily change. Green and red flashes mark price moves. Data may be delayed.</p></div></div><div id="heat"></div>';
   const box = $('#heat'), W = box.clientWidth, H = small.matches ? 1150 : Math.max(460, box.clientHeight);
-  const shade = p => { const a = Math.min(1, Math.abs(p) / 4); return p >= 0 ? `rgb(${24 - 8 * a},${46 + 84 * a},${36 + 32 * a})` : `rgb(${54 + 126 * a},${34 + 4 * a},${34 + 4 * a})`; };
+  const rows = d.flatMap(s => s.rows).sort((a,b) => b.cap - a.cap);
+  const previous = new Map(heatCells);
+  heatCells.clear();
+  follow([], rows.map(r => r.symbol));
   const secs = d.map(s => ({ ...s, size: s.rows.reduce((a, r) => a + r.cap ** .7, 0) })).sort((a, b) => b.size - a.size);
-  box.innerHTML = squarify(secs, 0, 0, W, H).map(s => `<div class="sec" style="left:${s.x}px;top:${s.y}px;width:${s.w}px;height:${s.h}px"><span>${esc(s.sector)}</span></div>` + squarify(s.rows.map(r => ({ ...r, size: r.cap ** .7 })), s.x + 1, s.y + 19, Math.max(1, s.w - 2), Math.max(1, s.h - 20)).map(r => `<button data-go="${esc(r.symbol)} GP" title="${esc(r.name)} ${pct(r.pct)}" style="left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px;background:${shade(r.pct)};font-size:${Math.max(11, Math.min(26, r.w / 4.2))}px">${r.w > 38 && r.h > 20 ? `<b>${esc(r.symbol)}</b>` : ''}${r.w > 46 && r.h > 42 ? `<i>${pct(r.pct)}</i>` : ''}</button>`).join('')).join('');
+  box.innerHTML = squarify(secs, 0, 0, W, H).map(s => `<div class="sec" style="left:${s.x}px;top:${s.y}px;width:${s.w}px;height:${s.h}px"><span>${esc(s.sector)}</span></div>` + squarify(s.rows.map(r => ({ ...r, size: r.cap ** .7 })), s.x + 1, s.y + 19, Math.max(1, s.w - 2), Math.max(1, s.h - 20)).map(r => `<button data-cell="${esc(r.symbol)}" data-go="${esc(r.symbol)} GP" title="${esc(r.name)} ${pct(r.pct)}" style="left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px;background:${shade(r.pct)};font-size:${Math.max(11, Math.min(26, r.w / 4.2))}px">${r.w > 38 && r.h > 20 ? `<b>${esc(r.symbol)}</b>` : ''}${r.w > 46 && r.h > 42 ? `<i>${pct(r.pct)}</i>` : ''}</button>`).join('')).join('');
+  const bySymbol = new Map(rows.map(r => [r.symbol,r]));
+  for (const node of box.querySelectorAll('[data-cell]')) {
+    const r = bySymbol.get(node.dataset.cell), t = live.get(r.symbol);
+    const recent = t && (r.time ? t.time >= r.time : Date.now()/1000 - clockGap - (t.seen || t.time) < 90);
+    const latest = recent && Number.isFinite(t.pct) ? t : r;
+    heatCells.set(r.symbol, {node, name:r.name});
+    updateCell(latest, previous.get(r.symbol));
+  }
 }
 
 // ---------- holders, comparison, calendar
@@ -664,50 +854,133 @@ function askContact(why) {
 }
 
 // ---------- side panels
-const qrow = r => `<button class="q" data-go="${esc(r.symbol)} GP" ${r.symbol === state.symbol && FN[state.fn].sym ? 'aria-current="true"' : ''} title="${esc(r.symbol)}"><span>${prefs.qname === 'symbol' ? `<b>${esc(r.symbol)}</b>` : prefs.qname === 'both' ? `<b>${esc(r.symbol)}</b> ${esc(r.label)}` : esc(r.label)}</span>${spark(r.spark, r.pct >= 0)}${pxs(r.symbol, r.price)}${pcts(r.symbol, r.pct)}</button>`;
+const periods = [['1D','Day'], ['1W','Week'], ['1M','Month']];
+const periodName = () => periods.find(([k]) => k === prefs.boardPeriod)?.[1] || 'Day';
+let trends = {}, trendRequest = 0, trendsPeriod = '';
+async function getTrends() {
+  const request = ++trendRequest, period = prefs.boardPeriod;
+  if (!board || period === '1D') return;
+  const symbols = [...new Set(shownPanels().flatMap(p => p.rows.map(r => r.symbol)).filter(s => !prefs.rowsOff.includes(s)))];
+  const result = {};
+  for (let i=0; i<symbols.length; i+=80) {
+    const data = await api(`trends?period=${period}&symbols=${encodeURIComponent(symbols.slice(i,i+80).join())}`).catch(() => ({}));
+    if (request !== trendRequest || period !== prefs.boardPeriod) return;
+    Object.assign(result,data);
+  }
+  trends = result; trendsPeriod = period; paintBoard();
+}
+const qrow = (r, group) => {
+  const fund = FAST.includes(group);
+  const day = prefs.boardPeriod === '1D', tick = live.get(r.symbol);
+  const recent = isNewer(tick, r) ? tick : r;
+  const trend = trendsPeriod === prefs.boardPeriod && trends[r.symbol];
+  const points = day ? r.spark : trend?.values?.slice();
+  if (!day && points?.length && recent.price != null) points[points.length-1] = recent.price;
+  const change = day ? recent.pct : points?.[0] && recent.price != null ? (recent.price / points[0] - 1) * 100 : null;
+  const percent = day ? pcts(r.symbol, r.pct) : change == null ? '<span class="missing" title="No historical reference">—</span>' :
+    `<span class="${tone(change)}" data-trailing="${esc(r.symbol)}" data-base="${points[0]}">${pct(change)}</span>`;
+  const ref = day ? 'Previous close · intraday chart' : trend ? 'Close on ' + trend.start + ' · daily chart' : 'History unavailable';
+  const name = prefs.qname === 'symbol' ? `<b>${esc(r.symbol)}</b>` : esc(r.label);
+  return `<button class="q" data-go="${esc(r.symbol)} GP" ${r.symbol === state.symbol && FN[state.fn].sym ? 'aria-current="true"' : ''} title="${esc(r.symbol)} · ${esc(r.currency || '')} · ${esc(ref)} · ${fund ? 'USD per fund share' : r.symbol.endsWith('=F') ? 'Delayed futures contract' : 'Check last trade age'}"><span class="instrument">${name}<small class="ageLine">${prefs.qname === 'symbol' || (!fund && prefs.qname === 'name' && !r.symbol.endsWith('=F')) ? '' : '<b>'+esc(r.symbol)+'</b>'}${ageTag(recent)}</small></span>${spark(points, change >= 0, prefs.miniGroups[group] || prefs.mini)}${pxs(r.symbol, recent.price)}${prefs.qpct ? percent : ''}</button>`;
+};
 function panels() {
   const all = [{ title: 'Watchlist', rows: board.watchlist }, ...board.markets, { title: MINE, rows: board.portfolio || [] }];
   return arrange(all.map(p => p.title), prefs.panels).map(t => all.find(p => p.title === t)).map(p => ({ title: p.title, rows: arrange(p.rows.map(r => r.symbol), prefs.rows[p.title] || []).map(s => p.rows.find(r => r.symbol === s)) }));
 }
 const panelOff = t => t === MINE ? !prefs.panelsOn.includes(MINE) : prefs.panelsOff.includes(t);
 const shownPanels = () => panels().filter(p => !panelOff(p.title));
+function feedButtons() {
+  return `<div class="feedPick"><span>Also show</span>${['Futures','US indices'].map(t => `<button data-optional="${t}" aria-pressed="${!panelOff(t)}">${t === 'Futures' ? 'Futures · DLY' : t}</button>`).join('')}</div>`;
+}
 function paintBoard() {
-  $('#board').innerHTML = shownPanels().map(p => `<h2>${esc(p.title)}</h2>${p.rows.filter(r => !prefs.rowsOff.includes(r.symbol)).map(qrow).join('') || `<p class="empty">${p.title === 'Watchlist' ? 'Open a chart and press Add to watchlist.' : 'Nothing to show here.'}</p>`}`).join('') + '<p class="empty"><button class="linkish" data-set-tab="prices">Change this column</button></p>';
+  const period = prefs.boardPeriod;
+  const header = `<div class="boardHead">${feedButtons()}<div class="boardTools"><button class="linkish" data-set-tab="prices">Charts</button><div>${periods.map(([k,label]) => `<button data-period="${k}" title="${label}" aria-pressed="${period === k}">${k}</button>`).join('')}</div></div>
+    <div class="quoteHead"><span>${prefs.qname === 'symbol' ? 'Symbol' : 'Name'}</span>${prefs.qspark ? `<span>${period} chart</span>` : ''}${prefs.qprice ? '<span>Last price</span>' : ''}${prefs.qpct ? `<span>${periodName()} %</span>` : ''}</div></div>`;
+  $('#board').innerHTML = header + shownPanels().map(p => `<h2 data-panel="${esc(p.title)}">${esc(p.title)}${FAST.includes(p.title) ? '<small>USD / share</small>' : p.title === 'Futures' ? '<small>Delayed</small>' : ''}</h2>${p.rows.filter(r => !prefs.rowsOff.includes(r.symbol)).map(r => qrow(r, p.title)).join('') || `<p class="empty">${p.title === 'Watchlist' ? 'Open a chart and press Add to watchlist.' : 'Nothing to show here.'}</p>`}`).join('') + '<p class="empty"><button class="linkish" data-set-tab="prices">Change this column</button></p>';
+  if ($('#board .q')) unveil('board', $('#board'), '.q, h2, .quoteHead', ':scope > *');
 }
 const SPEEDS = { slow: 7, normal: 4, fast: 2 };
 const tapeGroups = () => arrange([MINE, 'Watchlist', ...board.markets.map(g => g.title)], prefs.tapeSets);
-function tapeRows() {
+function tapeRows(all = false) {
   const rows = prefs.tapeMode === 'own'
     ? [...(board.own || []), ...tapeGroups().filter(t => prefs.tapeSets.includes(t) && !prefs.tapeOff.includes(t)).flatMap(t => panels().find(p => p.title === t).rows)]
     : shownPanels().flatMap(p => p.rows).filter(r => !prefs.rowsOff.includes(r.symbol));
-  return rows.filter((r, i) => r.price != null && rows.findIndex(x => x.symbol === r.symbol) === i);
+  return rows.filter((r, i) => (all || r.price != null || live.get(r.symbol)?.price != null) && rows.findIndex(x => x.symbol === r.symbol) === i);
+}
+function visibleSymbols() {
+  const rows = shownPanels().flatMap(p => p.rows).filter(r => !prefs.rowsOff.includes(r.symbol));
+  return [...new Set([...rows, ...(prefs.tape ? tapeRows(true) : [])].map(r => r.symbol))];
 }
 function paintTape() {
-  const l = tapeRows(), key = l.map(r => r.symbol).join() + prefs.tapeSpeed + prefs.tapePrice + prefs.tapePct;
+  const l = tapeRows(), key = JSON.stringify(l.map(r => [r.symbol,r.label])) + prefs.tapeSpeed + prefs.tapePrice + prefs.tapePct;
   if ($('#tape').dataset.key === key) return;
-  const strip = h => `<div ${h ? 'aria-hidden="true"' : ''}>${l.map(r => `<button data-go="${esc(r.symbol)} GP" ${h ? 'tabindex="-1"' : ''}><b>${esc(r.label)}</b>${prefs.tapePrice ? pxs(r.symbol, r.price) : ''}${prefs.tapePct ? pcts(r.symbol, r.pct) : ''}</button>`).join('')}</div>`;
+  const strip = h => `<div ${h ? 'aria-hidden="true"' : ''}>${l.map(r => `<button data-go="${esc(r.symbol)} GP" ${h ? 'tabindex="-1"' : ''}><b>${esc(r.symbol)}</b>${ageTag(r)}${prefs.tapePrice ? pxs(r.symbol, r.price) : ''}${prefs.tapePct ? pcts(r.symbol, r.pct) : ''}</button>`).join('')}</div>`;
   const run = $('#tape'); run.dataset.key = key;
   if (!l.length) { run.innerHTML = '<div><button data-set-tab="ticker">The ticker is empty. Choose what it shows.</button></div>'; return; }
   run.innerHTML = '<div class="run">' + strip(0) + '</div>';
   // Repeat a short list until it fills the screen, so that the movement has no gaps.
   const unit = Math.max(1, run.firstChild.scrollWidth), copies = Math.max(1, Math.ceil(innerWidth / unit));
   run.innerHTML = `<div class="run" style="animation-duration:${Math.max(8, l.length * copies * SPEEDS[prefs.tapeSpeed])}s">${strip(0)}${strip(1).repeat(copies * 2 - 1)}</div>`;
+  unveil('tape', run, 'button', ':scope > *');
+}
+let boardRequest = 0, quoteRequest = 0;
+const allBoardRows = () => [...board.markets.flatMap(g => g.rows),...board.watchlist,...board.portfolio,...board.own];
+async function fillBoard() {
+  const id = ++quoteRequest, list = visibleSymbols();
+  const batches = [];
+  for (let i=0; i<list.length;) {
+    const chunk = list.slice(i, i + (i ? 32 : 12)); i += chunk.length;
+    batches.push(api('board-quotes?symbols=' + encodeURIComponent(chunk.join())).then(book => {
+      if (id !== quoteRequest) return;
+      for (const r of allBoardRows()) {
+        const q = book[r.symbol];
+        if (!q) continue;
+        Object.assign(r, q);
+        if (isNewer(q,live.get(r.symbol))) {
+          live.set(r.symbol,q);
+          const cells = '#tape [data-px="' + CSS.escape(r.symbol) + '"]';
+          for (const cell of document.querySelectorAll(cells)) cell.textContent = px(q.price);
+          for (const cell of document.querySelectorAll(cells.replace('data-px','data-pct'))) {
+            cell.className = tone(q.pct);
+            cell.textContent = pct(q.pct);
+          }
+        }
+      }
+      paintBoard();
+      refreshAge();
+      paintTape();
+    }));
+  }
+  const results = await Promise.allSettled(batches);
+  if (id === quoteRequest) $('#status').textContent = results.some(x => x.status === 'rejected') ?
+    'Some requests failed. Check trade ages.' : 'Last trade age · s seconds / m minutes / h hours / d days · DLY delayed';
 }
 async function loadBoard() {
+  const id = ++boardRequest;
   try {
-    board = await api('board');
-    const top = $('#board').scrollTop; paintBoard(); $('#board').scrollTop = top; paintTape(); connect();
-    $('#status').textContent = 'Full refresh at ' + at(Date.now() / 1000, { timeStyle: 'medium' }) + ' ' + zoneName() + '. Prices move on their own in between.';
+    const layout = await api('board?layout=true');
+    if (id !== boardRequest) return;
+    const old = new Map((board ? allBoardRows() : []).map(r => [r.symbol, r]));
+    board = layout;
+    for (const r of allBoardRows()) {
+      if (old.has(r.symbol)) Object.assign(r,old.get(r.symbol),{label:r.label});
+    }
+    const top = $('#board').scrollTop; paintBoard(); $('#board').scrollTop = top;
+    connect(); paintTape(); getTrends(); await fillBoard();
   } catch (e) { $('#status').textContent = e.message; if (!board) $('#board').innerHTML = `<p class="empty">${esc(e.message)}</p>`; }
 }
+let newsRequest = 0;
 async function loadNews() {
+  const request = ++newsRequest;
   try {
     if (!held.size) held = new Set((await api('portfolio')).rows.map(r => r.symbol));
     const pickd = topics.includes(prefs.newsTopic) ? prefs.newsTopic : prefs.newsTopic === 'My shares' ? 'My shares' : 'All';
     const d = await api(pickd === 'All' ? 'news' : pickd === 'My shares' ? 'news/mine' : 'topic/' + pickd), top = $('#news').scrollTop, urls = d.items.map(n => n.url);
+    if (request !== newsRequest) return;
     fresh = new Set(known ? urls.filter(u => !known.has(u)) : []); known = new Set([...(known || []), ...urls]);
     $('#news').innerHTML = `<h2>News${pickd === 'All' ? '' : ': ' + esc(pickd)}<button class="linkish" data-set-tab="news">Change</button></h2>${d.items.map(n => story(n, true)).join('') || '<p class="empty">No headlines right now.</p>'}`; $('#news').scrollTop = top;
-  } catch (e) { if (!$('#news .story')) $('#news').innerHTML = `<h2>News</h2><p class="empty">${esc(e.message)}</p>`; }
+    if (d.items.length) unveil('headlines', $('#news'), 'h2, .story');
+  } catch (e) { if (request === newsRequest && !$('#news .story')) $('#news').innerHTML = `<h2>News</h2><p class="empty">${esc(e.message)}</p>`; }
 }
 // ---------- New York Stock Exchange
 let nyse = null;
@@ -771,34 +1044,57 @@ function layoutChanged(id) {
   savePrefs(); paintMenu(); if (board) { paintBoard(); paintTape(); connect(); } clocks(); paintTabs();
   document.querySelectorAll('nav button, #gear').forEach(b => b.dataset.fn === state.fn && b.setAttribute('aria-current', 'page'));
   const box = id && view.querySelector(`[data-list="${CSS.escape(id)}"]`); if (box) box.outerHTML = sorter(id);
+  if (board && (id === 'panels' || id?.startsWith('row:') || id === 'tape' || !id)) {
+    getTrends();
+    if (visibleSymbols().some(s => !live.has(s))) fillBoard();
+  }
   if (id === 'panels' && $('#rowlists')) $('#rowlists').innerHTML = rowLists();
 }
 const rowLists = () => panels().map(p => `<details><summary>${esc(p.title)}: order and hide its symbols</summary>${p.rows.length ? sorter('row:' + p.title) : '<p class="empty">Empty for now.</p>'}</details>`).join('');
 async function showCustomize(alive) {
-  if (!board) board = await api('board');
+  if (!board) board = await api('board?layout=true');
   const v = await api('version').catch(() => ({}));
   if (!alive()) return;
   const opts = (l, pick) => l.map(([k, t]) => `<option value="${esc(k)}" ${k === pick ? 'selected' : ''}>${esc(t)}</option>`).join('');
   const fnOpts = pick => opts(Object.entries(FN).map(([k, f]) => [k, f.name]), pick), zoneOpts = pick => opts(allZones().map(z => [z, z.replace(/_/g, ' ')]), pick);
   const tick = (k, t) => `<label class="tick"><input type="checkbox" data-pref="${k}" ${prefs[k] ? 'checked' : ''}> ${t}</label>`;
-  const width = (k, t) => `<label class="slide">${t}<input type="range" min="170" max="800" step="10" value="${prefs[k + 'W']}" data-width="${k}"></label>`;
+  const width = k => `<div class="widthHint">Drag the gold divider beside the column. Release to apply. <button class="linkish" data-reset-width="${k}">Reset width</button></div>`;
   const hint = t => `<p class="note" style="margin:0 0 8px">${t}</p>`;
+  const miniSelect = (title, key, values, current) => `<label>${esc(title)}<select ${key}>${opts(values, current)}</select></label>`;
   const tabs = {
-    general: ['General', () => `<h2>Start and time</h2><form class="edit"><label>First page when it opens<select data-pref="home"><option value="last" ${prefs.home === 'last' ? 'selected' : ''}>The last page I used</option>${fnOpts(prefs.home)}</select></label><label>Time used everywhere<select data-pref="tz">${zoneOpts(prefs.tz)}</select></label>${[0, 1, 2].map(i => `<label>Extra clock ${i + 1}<select data-clock="${i}"><option value="">None</option>${zoneOpts(prefs.clocks[i])}</select></label>`).join('')}</form>
-      <h2>Parts of the screen</h2><div class="ticks">${tick('board', 'Prices column')}${tick('news', 'News column')}${tick('tape', 'Moving ticker')}${tick('swap', 'Swap the two columns')}</div>
+    general: ['General', () => `<h2>Desktop welcome</h2><form class="edit" id="welcomeForm"><label>Opening phrase<input data-pref="greeting" maxlength="48" placeholder="Welcome" value="${esc(prefs.greeting)}"></label><label>Display name<input data-pref="trader" maxlength="32" placeholder="Trader" value="${esc(prefs.trader)}"></label><button class="btn" type="submit">Save greeting</button></form>
+      <p class="note" id="greetStatus" role="status">Shown next time you open the desktop app. Clear both fields to restore Welcome Trader.</p>
+      <h2>Start and time</h2><form class="edit"><label>First page when it opens<select data-pref="home"><option value="last" ${prefs.home === 'last' ? 'selected' : ''}>The last page I used</option>${fnOpts(prefs.home)}</select></label><label>Time used everywhere<select data-pref="tz">${zoneOpts(prefs.tz)}</select></label>${[0, 1, 2].map(i => `<label>Extra clock ${i + 1}<select data-clock="${i}"><option value="">None</option>${zoneOpts(prefs.clocks[i])}</select></label>`).join('')}</form>
+      <h2>Parts of the screen</h2><div class="ticks">${tick('board', 'Prices column')}${tick('news', 'News column')}${tick('tape', 'Moving ticker')}${tick('swap', 'Swap the two columns')}${tick('phonePrices', 'Open Prices first on phones')}</div>
       <h2>Buttons at the bottom of the phone</h2><form class="edit">${[0, 1, 2].map(i => `<label>Button ${i + 1}<select data-tabpick="${i}">${fnOpts(prefs.tabs[i])}</select></label>`).join('')}</form>
       <h2>Version</h2><p>Desk Terminal ${esc(v.version || '')}${v.new ? `. Version ${esc(v.new)} is ready.` : v.online ? ', up to date.' : '. GitHub is private or not reachable: new versions arrive directly in the program folder.'}</p>${v.note ? `<p class="note">${esc(v.note)}</p>` : ''}${v.new ? `<p style="padding-top:8px">${v.can_restart ? '<button class="btn go" data-update="1">Update and reopen</button>' : 'Close and reopen Desk Terminal to install it.'}</p>` : ''}<p class="note">An update never changes your portfolio or what you choose here.</p>
       <p style="padding-top:14px"><button class="btn" data-defaults="1">Back to the original layout</button></p>`],
     menu: ['Menu', () => `<h2>Pages in the menu</h2>${hint('Drag, or use the arrows. You can also drag the buttons in the menu itself. A hidden page still opens by typing its code.')}${sorter('menu')}`],
-    prices: ['Prices column', () => `<h2>What each line shows</h2><form class="edit"><label>Name<select data-pref="qname">${opts([['name', 'Name'], ['symbol', 'Symbol'], ['both', 'Symbol and name']], prefs.qname)}</select></label></form><div class="ticks" style="padding-top:10px">${tick('qspark', 'Small chart')}${tick('qprice', 'Price')}${tick('qpct', 'Change of the day')}</div>${small.matches ? '' : `<h2>Width</h2>${width('board', 'You can also drag the edge of the column')}`}
+    prices: ['Prices column', () => `<h2>Quote timing</h2>
+      <p class="note">US funds show dollars per share. Their returns can differ from spot prices and futures. UNG tracks US natural gas. DBA covers a basket of crops. For contracts, turn on Futures below.</p>
+      <p class="note">Time since last trade: green up to 10 seconds, white under a minute, amber from one minute, — unknown. DLY means delayed. A quiet or closed market can show an old trade even when connected. STREAM is the connection status.</p><h2>Small charts</h2><form class="edit">${miniSelect('Default style', 'data-pref="mini"', miniStyles, prefs.mini)}${miniSelect('Chart and change period', 'data-pref="boardPeriod"',periods.map(([k,label]) => [k,k + ' · ' + label]),prefs.boardPeriod)}</form>
+      <p class="note">1D shows the latest session and change from the previous close. 1W and 1M use daily prices and compare with the close on or before the same date a week or month ago. Hover a row for its reference.</p>
+      <div class="samples">${miniStyles.map(([key, name]) => `<button type="button" class="btn" data-mini="${key}" aria-pressed="${key === prefs.mini}">${spark([1,4,3,7,6,9,5,4,6,9,8,11],true,key)}${name}</button>`).join('')}</div>
+      <form class="edit">${panels().map(p => miniSelect(p.title, `data-group-chart="${esc(p.title)}"`, [['','Use default'], ...miniStyles], prefs.miniGroups[p.title] || '')).join('')}</form>
+      <h2>What each line shows</h2><form class="edit"><label>Name<select data-pref="qname">${opts([['name', 'Name'], ['symbol', 'Symbol'], ['both', 'Symbol and name']], prefs.qname)}</select></label></form><div class="ticks" style="padding-top:10px">${tick('qspark', 'Small chart')}${tick('qprice', 'Price')}${tick('qpct', 'Period change (%)')}</div>${small.matches ? '' : `<h2>Width</h2>${width('board')}`}
       <h2>Groups</h2>${sorter('panels')}<h2>Symbols inside each group</h2><div id="rowlists">${rowLists()}</div>`],
-    news: ['News column', () => `<h2>What it shows</h2><form class="edit"><label>Headlines<select data-pref="newsTopic">${opts([['All', 'All topics'], ['My shares', 'Only my shares'], ...topics.map(t => [t, t])], prefs.newsTopic)}</select></label><label>Text<select data-pref="newsSize">${opts([['small', 'Small'], ['normal', 'Normal'], ['large', 'Large']], prefs.newsSize)}</select></label></form><div class="ticks" style="padding-top:10px">${tick('newsSource', 'Publisher and time')}${tick('newsTags', 'Symbols of the shares named')}</div>${small.matches ? '<p class="note">This column appears on the computer. On the phone use the NEWS page.</p>' : `<h2>Width</h2>${width('news', 'You can also drag the edge of the column')}${wide() ? '' : '<p class="note">The window is too narrow for this column now. Make it wider to see it.</p>'}`}
+    news: ['News column', () => `<h2>What it shows</h2><form class="edit"><label>Headlines<select data-pref="newsTopic">${opts([['All', 'All topics'], ['My shares', 'Only my shares'], ...topics.map(t => [t, t])], prefs.newsTopic)}</select></label><label>Text<select data-pref="newsSize">${opts([['small', 'Small'], ['normal', 'Normal'], ['large', 'Large']], prefs.newsSize)}</select></label></form><div class="ticks" style="padding-top:10px">${tick('newsSource', 'Publisher and time')}${tick('newsTags', 'Symbols of the shares named')}</div>${small.matches ? '<p class="note">This column appears on the computer. On the phone use the NEWS page.</p>' : `<h2>Width</h2>${width('news')}${wide() ? '' : '<p class="note">The window is too narrow for this column now. Make it wider to see it.</p>'}`}
       <h2>Sources: ${sources.length - prefs.newsOff.length} of ${sources.length} on</h2>${sourceList()}`],
     ticker: ['Ticker', () => `<div class="ticks" style="padding-top:14px">${tick('tape', 'Show the ticker')}${tick('tapePrice', 'Price')}${tick('tapePct', 'Change of the day')}</div><form class="edit" style="padding-top:12px"><label>What runs in it<select data-pref="tapeMode">${opts([['panels', 'The same as the prices column'], ['own', 'What I choose here']], prefs.tapeMode)}</select></label><label>Speed<select data-pref="tapeSpeed">${opts([['slow', 'Slow'], ['normal', 'Normal'], ['fast', 'Fast']], prefs.tapeSpeed)}</select></label></form>
       ${prefs.tapeMode === 'own' ? `<h2>Groups</h2>${sorter('tape')}<h2>Single shares, indices, funds or coins</h2>${hint('They run before the groups.')}<form class="edit" id="tapeadd"><label>Company, index or symbol<input name="q" required size="26" autocomplete="off" placeholder="Apple, FTSE MIB, BTC-EUR"></label><button class="btn go">Add</button></form><p class="note" id="tapemsg" role="status"></p>${prefs.tapeOwn.length ? sorter('own') : ''}` : ''}`],
   };
   if (!tabs[setTab]) setTab = 'general';
   view.innerHTML = `<div class="top"><div><h1>Customize</h1><p>Saved by itself, and the same on the computer and on the phone</p></div></div><div class="bar" role="group" aria-label="What to customize">${Object.entries(tabs).map(([k, t]) => `<button class="btn" data-set-tab="${k}" aria-pressed="${k === setTab}">${t[0]}</button>`).join('')}</div><div id="setbody">${tabs[setTab][1]()}</div>`;
+  if ($('#welcomeForm')) $('#welcomeForm').onsubmit = async e => {
+    e.preventDefault();
+    const status = $('#greetStatus');
+    for (const key of ['greeting','trader']) {
+      const el = $('#welcomeForm [data-pref=' + key + ']');
+      prefs[key] = el.value = el.value.trim() || DEFAULTS[key];
+    }
+    const ok = await savePrefs();
+    status.textContent = ok ? 'Saved for next launch: ' + prefs.greeting + ' ' + prefs.trader : 'Saving failed. Please try again.';
+  };
   if ($('#tapeadd')) $('#tapeadd').onsubmit = async e => {
     e.preventDefault(); const q = e.target.q.value.trim(), say = t => { if ($('#tapemsg')) $('#tapemsg').textContent = t; };
     try {
@@ -811,18 +1107,36 @@ async function showCustomize(alive) {
   };
 }
 let setTab = 'general';
-document.addEventListener('input', e => { const k = e.target.dataset?.width; if (k) setWidth(k, +e.target.value); });
-document.addEventListener('change', e => { if (e.target.dataset?.width) savePrefs(); });
 document.querySelectorAll('.split').forEach(bar => {
   const which = bar.dataset.split, sign = () => (which === 'board') !== prefs.swap ? 1 : -1;
   bar.onpointerdown = e => {
-    e.preventDefault(); bar.setPointerCapture(e.pointerId); bar.classList.add('on'); document.body.classList.add('resizing');
-    const x = e.clientX, w = $('#' + which).offsetWidth;
-    bar.onpointermove = m => setWidth(which, w + (m.clientX - x) * sign());
-    bar.onpointerup = bar.onpointercancel = () => { bar.onpointermove = bar.onpointerup = bar.onpointercancel = null; bar.classList.remove('on'); document.body.classList.remove('resizing'); prefs[which + 'W'] = $('#' + which).offsetWidth; savePrefs(); };
+    if (state.fn !== 'SET' || e.button !== 0 || !e.isPrimary) return;
+    e.preventDefault(); bar.setPointerCapture(e.pointerId);
+    const x = e.clientX, w = $('#' + which).offsetWidth, rect = bar.getBoundingClientRect();
+    const guide = document.createElement('div');
+    guide.className = 'resizeGuide';
+    guide.style.top = rect.top + 'px'; guide.style.height = rect.height + 'px';
+    document.body.append(guide); document.body.classList.add('resizing');
+    let next = w;
+    const move = m => {
+      next = clampWidth(which, w + (m.clientX - x) * sign());
+      guide.style.left = rect.left + rect.width/2 + (next - w) * sign() + 'px';
+      guide.dataset.size = next + ' px';
+    };
+    const stop = m => {
+      if (m.type === 'pointerup') move(m);
+      bar.onpointermove = bar.onpointerup = bar.onpointercancel = bar.onlostpointercapture = null;
+      guide.remove(); document.body.classList.remove('resizing');
+      if (m.type === 'pointerup' && state.fn === 'SET' && next !== w) setWidth(which,next);
+    };
+    bar.onpointermove = move; bar.onpointerup = bar.onpointercancel = bar.onlostpointercapture = stop; move(e);
   };
-  bar.ondblclick = () => { setWidth(which, DEFAULTS[which + 'W']); savePrefs(); };
-  bar.onkeydown = e => { if (['ArrowLeft', 'ArrowRight'].includes(e.key)) { e.preventDefault(); setWidth(which, $('#' + which).offsetWidth + (e.key === 'ArrowRight' ? 20 : -20) * sign()); savePrefs(); } };
+  bar.ondblclick = () => { if (state.fn === 'SET') setWidth(which, DEFAULTS[which + 'W']); };
+  bar.onkeydown = e => {
+    if (state.fn === 'SET' && ['ArrowLeft','ArrowRight'].includes(e.key)) {
+      e.preventDefault(); setWidth(which, $('#' + which).offsetWidth + (e.key === 'ArrowRight' ? 10 : -10) * sign());
+    }
+  };
 });
 let dragged = null;
 document.addEventListener('dragstart', e => { const li = e.target.closest?.('[data-drag]'); if (li) { dragged = { id: li.dataset.drag, key: li.dataset.key }; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', li.dataset.key); } });
@@ -887,6 +1201,22 @@ $('#command').onsubmit = e => { e.preventDefault(); asked++; clearTimeout(timer)
 document.addEventListener('keydown', e => { if (e.key === '/' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); cmd.focus(); } });
 document.addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
+  if (d.resetWidth && state.fn === 'SET') { setWidth(d.resetWidth, DEFAULTS[d.resetWidth+'W']); return; }
+  if (d.optional) {
+    flip(prefs.panelsOff,d.optional);
+    layoutChanged('panels');
+    const box = $('#board'), h = box.querySelector(`[data-panel="${CSS.escape(d.optional)}"]`);
+    box.scrollTop = h ? h.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - $('.boardHead', box).offsetHeight : 0;
+    return;
+  }
+  if (d.period) {
+    if (d.period === prefs.boardPeriod) return;
+    prefs.boardPeriod = d.period;
+    paintBoard(); savePrefs(); getTrends();
+    const field = $('[data-pref=boardPeriod]'); if (field) field.value = d.period;
+    return;
+  }
+  if (d.mini && b.closest('.samples')) { const field = $('[data-pref=mini]'); field.value = d.mini; field.dispatchEvent(new Event('change', {bubbles:true})); return; }
   if (d.tab) { if (['board', 'menu'].includes(d.tab)) { pane = pane === d.tab ? '' : d.tab; paintTabs(); scrollTo(0, 0); } else go(d.tab); }
   else if (d.wide) { store.set('wide', !store.get('wide', false)); render(); }
   else if (d.fn) go(d.fn);
@@ -942,10 +1272,20 @@ document.addEventListener('change', e => { const k = e.target.dataset?.sec; if (
 document.addEventListener('change', async e => {
   const el = e.target, d = el.dataset || {};
   if (d.src) { prefs.newsOff = el.checked ? prefs.newsOff.filter(x => x !== d.src) : [...prefs.newsOff, d.src]; return sourcesChanged(); }
+  if (d.groupChart) {
+    prefs.miniGroups[d.groupChart] = el.value;
+    if (el.value) prefs.qspark = $('[data-pref=qspark]').checked = true;
+    return layoutChanged();
+  }
   if (d.pref) {
+    if (d.pref === 'boardPeriod') getTrends();
+    if (d.pref === 'mini') {
+      prefs.qspark = $('[data-pref=qspark]').checked = true;
+      view.querySelectorAll('[data-mini]').forEach(b => b.setAttribute('aria-pressed', b.dataset.mini === el.value));
+    }
     prefs[d.pref] = el.type === 'checkbox' ? el.checked : el.value;
     if (d.pref === 'tapeMode' && el.value === 'own' && !prefs.tapeSets.length) prefs.tapeSets = [MINE];
-    if (d.pref.startsWith('news')) { known = null; layoutChanged(); return loadNews(); }
+    if (d.pref.startsWith('news')) { if (d.pref === 'newsTopic') $('#news').innerHTML = wait('Updating headlines'); known = null; layoutChanged(); return loadNews(); }
     if (d.pref === 'tapeMode') { layoutChanged(); return render(true); }
   }
   else if (d.clock) { const c = [0, 1, 2].map(i => $(`[data-clock="${i}"]`).value).filter(Boolean); prefs.clocks = [...new Set(c)]; }
@@ -954,11 +1294,28 @@ document.addEventListener('change', async e => {
   layoutChanged();
 });
 
+$('#refresh').onclick = async function () {
+  this.disabled = true;
+  this.setAttribute('aria-busy','true');
+  try {
+    await saving;
+    await api('refresh', {});
+    known = null;
+    feedKey = ''; connect();
+    const y = view.scrollTop;
+    const here = state.fn;
+    await Promise.all([loadBoard(), loadNews(), render(), loadNyse()]);
+    if (state.fn === here) view.scrollTop = y;
+  } catch (e) { $('#status').textContent = e.message; }
+  finally { this.disabled = false; this.removeAttribute('aria-busy'); }
+};
+
 // ---------- start
 paintMenu(); clocks(); setInterval(clocks, 10000); setInterval(pulse, 1000);
 (async () => {
   try { takePrefs(await api('ui')); } catch { /* the pages below say what is wrong */ }
   if (prefs.home !== 'last' && FN[prefs.home]) state = { ...state, fn: prefs.home, query: '' };
+  if (small.matches && prefs.phonePrices) pane = 'board';
   paintMenu(); render(); loadBoard(); loadNews(); loadNyse(); setTimeout(checkVersion, 8000);
 })();
 setInterval(loadNyse, 36e5); setInterval(checkVersion, 36e5);
