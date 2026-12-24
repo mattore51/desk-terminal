@@ -35,10 +35,10 @@ app.py (window) -> updater.py (new version?) -> server.py (API) -> static/ (page
 
 ## Portfolio import and examples
 
-- `POST /api/import/read` understands a file and returns a preview. `POST /api/import/apply` saves it, after a backup. Files stay in memory, never on disk.
+- `POST /api/import/read` understands a file and returns a preview. `POST /api/import/preview` shows the result without writing. `POST /api/import/apply` saves it, after a backup, in one transaction. Files stay in memory, never on disk.
 - Columns are recognised by name in several languages (`FIELDS` in `importer.py`). To support a new broker, add its column names there and a test with invented data.
-- An operation already saved with the same platform, symbol, date, side and quantity is skipped, so a file can be read twice. Identical rows inside one file are all kept.
-- Two operations that match on all of those but come from different files are taken as one.
+- Saved operations are paired with those of a file when broker, symbol, date, side and quantity match, one to one. `importer.compare` then uses the execution ID (or order reference), account, time, total and fees. Different IDs or accounts mean different operations, one order ID can cover several fills, and doubtful pairs are listed in the preview with a suggestion the user can change. Identical rows inside one file are all kept.
+- Writing inside `atomic()` updates positions in place: DuckDB cannot delete and insert the same primary key in one transaction.
 - An example lives in `example_positions`, and the `example` setting says which one is on screen. Pages read the table given by `shown()`; everything that writes uses `positions` and closes the example.
 - Candle sizes: `CANDLES` in `server.py` and `FITS` in `static/app.js` must stay the same.
 

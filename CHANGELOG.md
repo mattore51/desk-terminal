@@ -8,6 +8,16 @@ Newest first. The version number lives in `VERSION` and must be `MAJOR.MINOR.PAT
 - `SINC`, Since last visit: the three positions that added and took away the most, in euro, the effect of exchange rates, and your own purchases and sales apart. A purchase is never counted as a gain, and positions without a quote are named.
 - Customize > General sets after how long away a new visit starts (30 minutes at first). It can also be chosen as the first page. The first page you already have is not changed.
 
+## 2.4.1 - 2026-12-24
+
+### Fixed
+- A purchase was left out when another export already held one with the same broker, symbol, day, side and quantity. Execution ID or order reference, account, time, total and fees now tell them apart.
+- An import is saved as a whole or not at all.
+
+### Changed
+- Importing a file takes two steps: **Check the result** shows the quantity and cost of each instrument before and after, and the operations that may already be saved, each with a reason and the choice Keep both or Skip.
+- Operations saved by earlier versions have no reference, so reading an old file again lists them as possibly saved, with Skip suggested.
+
 ## 2.4.0 - 2026-12-24
 
 ### Added

@@ -3,11 +3,14 @@
 Last updated: 2026-12-24, by Claude.
 
 ## Status
-Branch `claude/project-thread-med117` holds 2.5.0 (Since last visit, `SINC`), not merged. **Merge it after 2.4.1** (import fix, another branch): if 2.5.0 reaches `main` first, a lower 2.4.1 is never installed. Keep 2.5.0 as the `VERSION` when resolving.
-Tested on Linux: unit tests, desktop and phone width, update from 2.4.0 with positions and preferences kept, rollback. Not tested: Windows, the phone through Tailscale, a real overnight gap (the earlier visit was aged by hand).
+Branch `claude/project-thread-med117` (pull request 1) holds 2.5.0, Since last visit (`SINC`), with `main` including 2.4.1 merged in. Not merged.
+Tested on Linux: unit tests, desktop and phone width, update from 2.4.1 with positions and preferences kept, rollback. Not tested: Windows, the phone through Tailscale, a real overnight gap (the earlier visit was aged by hand).
 
 Version 2.4.0 is merged into `main` (pull request 3, approved by the owner), so installed copies update to it.
 No GitHub Release exists yet: GitHub refused it from Claude's session, so the owner publishes it by hand. Until then the download link in `README.md` does not work.
+
+## 2.4.1
+The owner approved it on 2026-12-24 (pull request 2), so installed copies update to it. It fixes purchases left out when broker exports overlap. Tested on Linux, not on Windows or with real overlapping exports. No GitHub Release for 2.4.1 yet. The 2.5.0 pull request also changes `server.py`, `VERSION` and `CHANGELOG.md`: merge `main` into it first.
 
 ## Done in this session
 - File import, example portfolios and candle size. See `CHANGELOG.md` and the import section of `ARCHITECTURE.md`.

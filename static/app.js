@@ -835,7 +835,7 @@ function showImport() {
     <div class="scroll"><table class="imp"><thead><tr><th>Add</th><th>In the file</th><th>Symbol for live prices</th><th class="n">${d.kind === 'holdings' ? 'Quantity' : 'Held at the end'}</th>${d.kind === 'holdings' ? '' : '<th class="n">Purchases</th><th class="n">Sales</th>'}</tr></thead><tbody>${d.assets.map((a, i) => `<tr><td><input type="checkbox" data-imp="${i}" checked aria-label="Add ${esc(a.name)}"></td><td>${esc(a.name)}${a.isin && a.isin !== a.name ? ` <span class="dim">${esc(a.isin)}</span>` : ''}${a.guessed ? ' <span class="chip">cost missing, today\'s value used</span>' : ''}</td><td><input class="field" data-impsym="${i}" value="${esc(a.symbol || '')}" size="12" placeholder="none" aria-label="Symbol of ${esc(a.name)}"> <span class="dim">${a.symbol ? esc(a.found || '') : 'not found: the last price in the file is used'}</span>${a.symbol && !a.sure ? ' <span class="chip">check this one</span>' : ''}</td><td class="n ${a.quantity < 0 ? 'down' : ''}">${a.quantity.toLocaleString('en-GB', { maximumFractionDigits: 6 })}</td>${d.kind === 'holdings' ? '' : `<td class="n">${a.buys}</td><td class="n">${a.sells}</td>`}</tr>`).join('')}</tbody></table></div>
     ${d.assets.some(a => a.quantity < 0) ? '<p class="note down">Some shares were sold without their purchase in the file, so those sales are left out. Export a longer period if you can.</p>' : ''}`}
     ${d.skipped.length ? `<p class="note">Left out: ${d.skipped.map(([t, n]) => `${esc(t.toLowerCase())} (${n})`).join('; ')}.</p>` : ''}
-    <div class="bar">${none ? '' : '<button class="btn go" data-impapply="1">Add to my portfolio</button>'}<button class="btn" data-impcancel="1">Cancel</button></div><p class="note" id="folmsg" role="status"></p>
+    <div class="bar">${none ? '' : '<button class="btn go" data-impcheck="1">Check the result</button>'}<button class="btn" data-impcancel="1">Cancel</button></div><p class="note" id="folmsg" role="status"></p><div id="impresult"></div>
     <details ${none || need ? 'open' : ''}><summary>Something looks wrong? Say what each column is</summary><form class="edit" id="impcols">${Object.entries(d.labels).map(([f, n]) => `<label>${n}<select name="${f}">${cols(f)}</select></label>`).join('')}<label>Dates like 03/04<select name="month_first"><option value="">Day first</option><option value="1" ${d.month_first ? 'selected' : ''}>Month first</option></select></label><button class="btn go">Read again</button></form>
     <div class="scroll"><table><thead><tr>${d.headers.map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${d.sample.map(r => `<tr>${d.headers.map((_, i) => `<td class="nw">${esc(r[i] || '')}</td>`).join('')}</tr>`).join('')}</tbody></table></div></details>`;
   $('#impcols').onsubmit = async e => {
@@ -844,16 +844,49 @@ function showImport() {
     $('#folmsg').textContent = 'Reading the file again';
     try { imported = { ...await api('import/read', { id: d.id, columns, month_first }), file: d.file, platform }; await render(); } catch (x) { $('#folmsg').textContent = x.message; $('#folmsg').className = 'note down'; }
   };
-  if ($('#imp')) $('#imp').onsubmit = e => { e.preventDefault(); applyImport($('[data-impapply]')); };
+  if ($('#imp')) $('#imp').onsubmit = e => { e.preventDefault(); checkImport($('[data-impcheck]')); };
+  // A result on screen is only good for the choices it was made with.
+  const forget = e => { if (e.target.closest('#imp, .imp')) { imported.seen = null; imported.decisions = {}; $('#impresult').innerHTML = ''; } };
+  view.oninput = view.onchange = forget;
+}
+function importChoices() {
+  const f = $('#imp'), symbols = {};
+  imported.assets.forEach((a, i) => { if ($(`[data-imp="${i}"]`).checked) symbols[a.key] = $(`[data-impsym="${i}"]`).value.trim().toUpperCase(); });
+  return { id: imported.id, platform: f.platform.value, mode: f.mode.value, symbols, decisions: imported.decisions || {} };
+}
+async function checkImport(b) {
+  const f = $('#imp'), m = $('#folmsg'), file = imported; if (!f.reportValidity()) return;
+  if (b) b.disabled = true;
+  m.className = 'note'; m.textContent = 'Working out the result';
+  const sent = importChoices(), asked = file.asked = (file.asked || 0) + 1;
+  try {
+    const r = await api('import/preview', sent);
+    if (file !== imported || asked !== file.asked || !m.isConnected) return;
+    file.seen = { stamp: r.stamp, sent: JSON.stringify(sent) }; m.textContent = '';
+    showResult(r);
+  } catch (x) { if (asked === file.asked) { m.textContent = x.message; m.className = 'note down'; } }
+  finally { if (b) b.disabled = false; }
+}
+function showResult(r) {
+  const qty = q => q.toLocaleString('en-GB', { maximumFractionDigits: 6 }), maybe = r.matches.filter(x => x.state === 'maybe'), sure = r.matches.filter(x => x.state === 'same');
+  const money = x => `${fmt(x.amount)} ${esc(x.currency)}${x.time ? ` at ${esc(x.time)}` : ''}`;
+  const list = rows => rows.map(x => `<div class="match"><p><b>${x.side === 'buy' ? 'Purchase' : 'Sale'} of ${qty(x.quantity)} ${esc(x.name)}</b>, ${day(x.date)}</p><p>In the file: ${money(x)}. Already saved: ${money(x.saved)}.</p><p class="dim">${esc(x.reason)}</p><select class="field" data-impdecide="${x.i}" aria-label="Choice for ${esc(x.name)}"><option value="keep" ${x.choice === 'keep' ? 'selected' : ''}>Keep both</option><option value="skip" ${x.choice === 'skip' ? 'selected' : ''}>Skip</option></select></div>`).join('');
+  const left = Object.entries(r.notes).filter(([k]) => k !== 'operations' && k !== 'positions').map(([k, n]) => `${n} ${esc(k)}`).join(', ');
+  $('#impresult').innerHTML = `${maybe.length ? `<h2>Check these: they may already be saved</h2><p class="note">Keep both adds the operation of the file. Skip leaves it out.</p>${list(maybe)}` : ''}
+    ${sure.length ? `<details ${sure.some(x => x.choice === 'keep') ? 'open' : ''}><summary>Already saved (${sure.length})</summary>${list(sure)}</details>` : ''}
+    <h2>Result for ${esc($('#imp').platform.value.trim())}</h2><p class="note">Compare these with a statement from your broker before adding.${left ? ` Not added: ${left}.` : ''}</p>
+    <div class="scroll"><table><thead><tr><th>Instrument</th><th class="n">Quantity now</th><th class="n">Quantity after</th><th class="n">Cost now</th><th class="n">Cost after</th></tr></thead><tbody>${r.result.map(x => `<tr><td>${esc(x.name)} <span class="dim">${esc(x.symbol)}</span></td><td class="n">${qty(x.qty_before)}</td><td class="n">${qty(x.qty)}</td><td class="n">${eur(x.cost_before)}</td><td class="n">${eur(x.cost)}</td></tr>`).join('')}</tbody></table></div>
+    <div class="bar"><button class="btn go" data-impapply="1">Add to my portfolio</button></div>`;
+  $('#impresult').querySelectorAll('[data-impdecide]').forEach(el => el.onchange = () => { (imported.decisions ||= {})[el.dataset.impdecide] = el.value; checkImport(); });
 }
 async function applyImport(b) {
   const f = $('#imp'), m = $('#folmsg'); if (!f.reportValidity()) return;
-  const symbols = {};
-  imported.assets.forEach((a, i) => { if ($(`[data-imp="${i}"]`).checked) symbols[a.key] = $(`[data-impsym="${i}"]`).value.trim().toUpperCase(); });
+  const sent = importChoices();
+  if (imported.seen?.sent !== JSON.stringify(sent)) return checkImport();
   if (f.mode.value === 'replace' && !confirm(`Remove everything under ${f.platform.value.trim()} and put this file in its place? A copy is kept.`)) return;
   b.disabled = true; m.className = 'note'; m.textContent = 'Adding';
   try {
-    const { notes } = await api('import/apply', { id: imported.id, platform: f.platform.value, mode: f.mode.value, symbols });
+    const { notes } = await api('import/apply', { ...sent, stamp: imported.seen.stamp });
     imported = null; await changedFolio();
     const t = Object.entries(notes).map(([k, n]) => `${n} ${k}`).join(', ');
     if ($('#folmsg')) { $('#folmsg').textContent = `Done: ${t}. A copy of the portfolio as it was before is at the bottom of this page.`; $('#folmsg').className = 'note up'; $('#folmsg').scrollIntoView({ block: 'center' }); }
@@ -1359,6 +1392,7 @@ document.addEventListener('click', async e => {
   else if (d.example !== undefined) { const m = $('#folmsg'); b.disabled = true; if (m && d.example) m.textContent = 'Reading the prices of a year ago'; try { await api('example', { id: d.example }); await changedFolio(); if (d.example && state.fn !== 'PORT') go('PORT'); } catch (x) { (m || $('#status')).textContent = x.message; b.disabled = false; } }
   else if (d.pickfile) $('#file').click();
   else if (d.impcancel) { imported = null; render(); }
+  else if (d.impcheck) checkImport(b);
   else if (d.impapply) applyImport(b);
   else if (d.xplat !== undefined) { xrPlat = d.xplat; xrPick = null; render(); }
   else if (d.xpick) { xrPick = d.xpick.split('|'); xrShow = 100; paintHoldings(); $('#xall').scrollIntoView({ block: 'start' }); }
