@@ -2,6 +2,12 @@
 
 Newest first. The version number lives in `VERSION` and must be `MAJOR.MINOR.PATCH`.
 
+## 2.6.0 - 2026-12-24
+
+### Added
+- Events on the chart: your own trades, earnings results, SEC filings and company news as marks in `GP`. All off until you switch them on, above the chart or in Customize > General. Press a mark to read what happened, when, and from which source.
+- An event after the close keeps its own place at its real time. A record with only a date, such as a trade, is never given a time: candles shorter than a day list it under the chart.
+
 ## 2.5.0 - 2026-12-24
 
 ### Added

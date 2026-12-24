@@ -3,10 +3,10 @@
 Last updated: 2026-12-24, by Claude.
 
 ## Status
-`main` holds 2.5.0, approved by the owner on 2026-12-24: the import fix (2.4.1, pull request 2) and Since last visit, `SINC` (pull request 1). Installed copies update to it at their next start.
-Tested on Linux: unit tests, desktop and phone width, update from 2.4.1 with positions and preferences kept, rollback. Not tested: Windows, the phone through Tailscale, real overlapping broker exports, a real overnight gap between two visits.
+`main` holds 2.5.0. Version 2.6.0, events on the chart, is in an open pull request: **the owner wants to try 2.5.0 on Windows first, so do not merge it without their approval.**
+Tested on Linux: unit tests, desktop and phone width, update from 2.5.0 with positions and preferences kept, rollback. Not tested: Windows, the phone through Tailscale, SEC filing marks against the live SEC (no contact email; only a stand-in).
 
-The latest GitHub Release is still `v2.4.0`; a new installation from it updates itself at its first start. Claude sessions get error 403 on releases, so the owner (or ChatGPT) publishes `v2.5.0` on the merge commit `4d28b9b` with `DeskTerminal-2.5.0-Windows.zip`.
+The latest GitHub Release is still not `v2.5.0`: Claude sessions get error 403 on releases, so the owner (or ChatGPT) publishes it on the merge commit `4d28b9b` with `DeskTerminal-2.5.0-Windows.zip`.
 
 ## Done in this session
 - File import, example portfolios and candle size. See `CHANGELOG.md` and the import section of `ARCHITECTURE.md`.

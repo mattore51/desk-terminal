@@ -53,6 +53,7 @@ from fastapi.staticfiles import StaticFiles
 from openbb import obb
 
 import english
+import marks
 import examples
 import importer
 import nyse
@@ -1028,6 +1029,58 @@ def news_for(s: str):
         return {"failed": 0, "items": cached(("n", s), 180, lambda: merge_news(in_english(company_news([s], 40))))}
     except Exception:
         raise HTTPException(404, f"No recent headlines for {s}.")
+
+
+def exchange_zone(s):
+    def run():
+        t = yf.Ticker(s)
+        t.history(period="5d")
+        return t.get_history_metadata()["exchangeTimezoneName"]
+    try:
+        return ZoneInfo(cached(("tz", s), 86400, run))
+    except Exception:
+        return ZoneInfo("America/New_York")
+
+
+def filing_marks(s, zone):
+    """The latest reports and announcements, at the moment the SEC accepted them."""
+    c = sec_company(s)
+
+    def run():
+        out = []
+        for f in [f for f in c.get_filings().head(80) if f.form.replace("/A", "") in marks.FILING_FORMS][:24]:
+            items = [ITEMS[i] for i in re.split(r"[,\s]+", str(getattr(f, "items", "") or "")) if i in ITEMS]
+            title = f"{f.form}: {', '.join(items) or FORMS.get(f.form.replace('/A', ''), 'Other document')}"
+            try:
+                out.append(marks.timed("filings", f.accepted_at, zone, title, "SEC EDGAR", url=f.homepage_url))
+            except Exception:
+                out.append(marks.dated("filings", f.filing_date, title, "SEC EDGAR", url=f.homepage_url))
+        return out
+    return cached(("ev-f", s), 900, run)
+
+
+@app.get("/api/events/{s}")
+def events(s: str, kinds: str = ""):
+    """What happened around a price: only the kinds asked for, each with its own source."""
+    s, kinds = sym(s), marks.wanted(kinds)
+    zone = exchange_zone(s) if kinds else None
+    items, notes = [], []
+    for kind in kinds:
+        try:
+            if kind == "trades":
+                items += marks.trades(sql("select date, side, quantity, amount_eur, platform, at_time from trades where symbol=? order by date", [s]))
+            elif kind == "earnings":
+                items += cached(("ev-e", s), 21600, lambda: marks.earnings(yf.Ticker(s).get_earnings_dates(limit=24), zone, time.time()))
+            elif kind == "filings":
+                items += filing_marks(s, zone)
+            else:
+                items += marks.news(cached(("n", s), 180, lambda: merge_news(in_english(company_news([s], 40))))[:40], zone)
+                notes.append("News covers only the latest headlines, so older candles have none.")
+        except HTTPException as e:
+            notes.append("Filings need a contact email: open the CF page once and give it." if e.status_code == 428 else f"Filings: {e.detail}")
+        except Exception:
+            notes.append(f"{kind.capitalize()} could not be loaded for {s}.")
+    return {"items": items, "notes": notes}
 
 
 # ---------------------------------------------------------------- screens
