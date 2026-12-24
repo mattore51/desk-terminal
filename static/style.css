@@ -171,6 +171,13 @@ nav button.over{box-shadow:inset 3px 0 var(--amber)}
 .srcs.main{border:1px solid var(--amber);padding:0 12px 10px;margin-bottom:6px}.srcs.main legend{border:0;margin:0}
 .srcs label{display:flex;gap:9px;align-items:center;padding:4px 2px;cursor:pointer}.srcs label:hover{background:var(--raise)}.srcs span{flex:1}.srcs small{color:var(--dim);font-size:13px}
 input[type=checkbox]{width:17px;height:17px;accent-color:var(--amber);flex:none}
+#demo{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:6px 14px;border-bottom:1px solid var(--amber);color:var(--amber)}#demo[hidden]{display:none}#demo span{flex:1}
+#drop{border:1px dashed #6a6a75;padding:16px 18px;max-width:85ch;margin-top:14px}#drop.over{border-color:var(--amber);background:var(--panel)}#drop p{color:var(--dim);margin:6px 0 12px}
+.examples{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:14px;margin-top:12px}
+.examples article{border:1px solid #2b2b31;padding:14px;display:flex;flex-direction:column;gap:10px}.examples h3{font-size:17px;font-weight:600}.examples p{color:var(--dim)}
+.examples ul{list-style:none;padding:0;margin:0;flex:1}.examples li{display:flex;align-items:center;gap:8px;padding:2px 0}.examples li b{margin-left:auto}.examples li i{width:10px;height:10px;flex:none}
+.mix{display:flex;gap:2px;height:12px}.m0{background:#ffa028}.m1{background:#7ab8ff}.m2{background:#3ecf7a}.m3{background:#c792ea}.m4{background:#e6d36a}
+#imp{margin:14px 0 10px}.note+.bar{margin-top:12px}.sizes{margin-top:-2px}.sizes .far{color:var(--dim)}.imp .field{width:9em}details summary{cursor:pointer;padding:10px 0;color:var(--amber)}details{margin-top:12px}
 .ticks{display:flex;gap:8px 26px;flex-wrap:wrap}.tick{display:inline-flex;gap:8px;align-items:center;cursor:pointer}
 .sorter{list-style:none;padding:0;border-top:1px solid var(--line);max-width:560px}
 .sorter li{display:flex;gap:6px;align-items:center;padding:4px 2px;border-bottom:1px solid #1d1d21;cursor:grab}.sorter li.over{box-shadow:inset 0 2px var(--amber)}
@@ -212,7 +219,8 @@ h1{font-size:22px}td,th{padding:9px 7px}
 #view table{display:block;overflow-x:auto}#view table:not(.slim) td:first-child{white-space:nowrap}#view table.slim{display:table}
 .slim tr:not(.sum):not(.head)>:is(:nth-child(2),:nth-child(3),:nth-child(5),:nth-child(7),:nth-child(8),:nth-child(10)),.slim .sum>:is(:nth-child(4),:nth-child(5),:nth-child(7)){display:none}
 .slim .sum>:nth-child(3){text-align:right}
-.cols,.pies,.cards{grid-template-columns:minmax(0,1fr)}
+.sizes{flex-wrap:nowrap;overflow-x:auto}.sizes .btn{flex:none}
+.cols,.pies,.cards,.examples{grid-template-columns:minmax(0,1fr)}
 .pie>div{grid-template-columns:minmax(0,1fr);justify-items:center}.pie svg{width:230px;height:230px}.pie ul{width:100%}
 .pie li>*{grid-template-columns:13px minmax(0,1fr) 54px 88px;padding:8px 2px;font-size:16px}
 .stories{columns:1}.story{font-size:16px;padding:12px 2px}
