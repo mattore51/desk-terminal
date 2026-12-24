@@ -17,7 +17,8 @@ SET (Customize): order and hide the menu, the price panels and the ticker, choos
 NEWS, Sources: switch each news source on or off.
 
 UPDATES
-Each time it opens, Desk Terminal looks for a new version on GitHub and installs it by itself. Your data stays.
+If its GitHub repository is public, Desk Terminal installs new versions by itself each time it opens.
+If the repository is private, new files are copied into this folder: a yellow bar then offers to reopen. Your data stays.
 If a new version does not start, the previous one comes back at the next opening.
 
 ON THE PHONE

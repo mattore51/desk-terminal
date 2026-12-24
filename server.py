@@ -271,6 +271,7 @@ async def on_error(request, exc):
     return JSONResponse({"detail": "The data source did not answer. Try again in a minute."}, 502)
 
 
+STARTED = updater.current()  # the version now running; the folder may already hold a newer one
 RESTART = None  # set by app.py: closes the program and opens it again
 
 
@@ -302,7 +303,9 @@ def version():
         except Exception:
             return {"new": None, "online": False}
     note = updater.state().get("note")
-    return {"version": updater.current(), "note": note, "can_restart": RESTART is not None, **cached("version", 900, run)}
+    found = cached("version", 900, run)
+    ready = updater.current()
+    return {"version": STARTED, "note": note, "can_restart": RESTART is not None, "online": found["online"], "new": found["new"] or (ready if ready != STARTED else None)}
 
 
 @app.post("/api/update")
