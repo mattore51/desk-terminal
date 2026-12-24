@@ -125,7 +125,7 @@ const OPTIONAL = ['Futures', 'US indices', 'Europe & Asia', 'Rates & FX'];
 const DEFAULTS = { quoteLayout: 1, phonePrices: true, home: 'PORT', tz: NEWYORK, clocks: [HERE_TZ], menu: [], menuOff: [], panels: [...FAST], panelsOff: [...OPTIONAL], rows: {}, rowsOff: [], tape: true, board: true, news: true, tabs: ['PORT', 'PIE', 'NEWS'], newsOff: [], newsSeen: [], newsPlan: 0,
   panelsOn: [], swap: false, boardW: 318, newsW: 350, greeting: 'Welcome', trader: 'Trader', boardPeriod: '1D', wallSymbols: [], wallCols: 'auto', mini: 'line', miniGroups: {}, qname: 'name', qspark: true, qprice: true, qpct: true,
   newsTopic: 'All', newsSource: true, newsTags: true, newsSize: 'normal',
-  tapeMode: 'panels', tapeSets: [], tapeOff: [], tapeOwn: [], tapeSpeed: 'normal', tapePrice: true, tapePct: true, awayAfter: '30' };
+  tapeMode: 'panels', tapeSets: [], tapeOff: [], tapeOwn: [], tapeSpeed: 'normal', tapePrice: true, tapePct: true, awayAfter: '30', marks: [] };
 const MINE = 'My portfolio';  // a panel that stays off until it is switched on
 let prefs = { ...DEFAULTS, ...store.get('prefs', {}) }, sources = [], sourceGroups = {}, topics = ['Markets'];
 const takePrefs = d => { const p = d.prefs || {}; for (const k in DEFAULTS) prefs[k] = p[k] != null && typeof p[k] === typeof DEFAULTS[k] && Array.isArray(p[k]) === Array.isArray(DEFAULTS[k]) ? p[k] : structuredClone(DEFAULTS[k]); try { new Date().toLocaleString('en-GB', { timeZone: prefs.tz }); } catch { prefs.tz = NEWYORK; } sources = d.sources; sourceGroups = d.groups;
@@ -242,6 +242,83 @@ async function heading(extra = '', period = null) {
     <button class="btn" data-watch="${esc(q.symbol)}" data-remove="${watched ? 1 : ''}">${watched ? 'Remove from watchlist' : 'Add to watchlist'}</button><button class="btn" data-bell="${esc(q.symbol)}">Set an alert</button>${extra}</div>`;
 }
 
+// ---------- events on the chart
+const MARKS = { trades: ['My trades', 'T', '#ffa028'], earnings: ['Earnings', 'E', '#c792ea'], filings: ['Filings', 'F', '#7ab8ff'], news: ['News', 'N', '#e8e4da'] };
+const markButtons = () => Object.entries(MARKS).map(([k, [n]]) => `<button class="btn" data-mark="${k}" aria-pressed="${prefs.marks.includes(k)}">${n}</button>`).join('');
+const stampOf = (t, zone) => new Date(t * 1000).toLocaleString('en-GB', { timeZone: zone, weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+
+// The candle an event belongs to. Outside trading hours it keeps a slot of its own at its real time.
+function slotOf(e, d) {
+  if (!d.intraday) {
+    if (d.size === '1mo') return e.day.slice(0, 8) + '01';
+    if (d.size === '1w') { const w = new Date(e.day); w.setUTCDate(w.getUTCDate() - (w.getUTCDay() + 6) % 7); return w.toISOString().slice(0, 10); }
+    return e.day;
+  }
+  if (e.at == null) return null;  // a date without a time is never given one
+  const now = e.at + d.offset, b = d.bars;
+  if (now < b[0][0] - 43200) return null;  // before the period shown
+  let lo = 0, hi = b.length;
+  while (lo < hi) { const m = (lo + hi) >> 1; if (b[m][0] <= now) lo = m + 1; else hi = m; }
+  const at = b[lo - 1]?.[0], slot = Math.floor(now / d.step) * d.step;
+  if (at != null && now < at + d.step) return at;
+  return at == null ? slot : Math.max(slot, at + d.step);
+}
+
+// Markers sit on a line of their own under the candles, so an event after the close widens the time axis.
+function eventLayer(d, box) {
+  const L = LightweightCharts, on = chart;
+  const rail = on.addSeries(L.LineSeries, { priceScaleId: 'events', lineVisible: false, lastValueVisible: false, priceLineVisible: false, crosshairMarkerVisible: false });
+  rail.priceScale().applyOptions({ scaleMargins: { top: .76, bottom: .2 } });
+  const markers = L.createSeriesMarkers(rail, []);
+  let found = { items: [], notes: [] }, slots = new Map(), undated = [], picked = null, extra = [];
+  const first = () => d.intraday ? new Date(d.bars[0][0] * 1000).toISOString().slice(0, 10) : d.bars[0][0];
+  const line = e => `<li><span class="kind" style="color:${MARKS[e.kind][2]}">${MARKS[e.kind][0]}</span><time>${e.at == null ? `${day(e.day)}, no time recorded` : `${stampOf(e.at, prefs.tz)} ${esc(zoneName())}`}</time><p>${e.url ? `<a href="${link(e.url)}" target="_blank" rel="noopener noreferrer">${esc(e.title)}</a>` : esc(e.title)}<small>Source: ${e.kind === 'trades' ? `your entries, ${esc(e.source)}` : esc(e.source)}${e.detail ? `. ${esc(e.detail)}` : ''}</small></p></li>`;
+  const panel = () => {
+    const list = picked == null ? [] : slots.get(picked) || [];
+    box.innerHTML = found.notes.map(n => `<p class="note">${esc(n)}</p>`).join('')
+      + (list.length ? `<div class="bar"><b>${list.length === 1 ? '1 event' : list.length + ' events'} on this candle</b><button class="btn" data-marks-close="1">Close</button></div><ul class="events">${list.map(line).join('')}</ul>`
+        : `<p class="note">${slots.size ? 'Press a marker to see what happened and where it comes from. T trade, E earnings, F filing, N news.' : 'No marked events in this period.'}</p>`)
+      + (undated.length ? `<details><summary>${undated.length} with a date and no time, not placed on these candles</summary><ul class="events">${undated.map(line).join('')}</ul></details>` : '');
+  };
+  const draw = () => {
+    slots = new Map(); undated = [];
+    for (const e of found.items) {
+      const k = slotOf(e, d);
+      if (k == null) { if (e.at == null && e.day >= first()) undated.push(e); }
+      else if (d.intraday || k >= d.bars[0][0]) slots.set(k, [...(slots.get(k) || []), e]);
+    }
+    const keys = [...slots.keys()].sort((a, b) => a < b ? -1 : 1), have = new Set(d.bars.map(b => b[0]));
+    // Keep the same candles on screen while slots are added to the time axis.
+    const view = on.timeScale().getVisibleLogicalRange(), times = [...new Set([...d.bars.map(b => b[0]), ...extra])].sort((a, b) => a < b ? -1 : 1);
+    const from = view && times[Math.max(0, Math.ceil(view.from))], to = view && (view.to < times.length - 1 ? times[Math.floor(view.to)] : null);
+    const added = keys.filter(k => !have.has(k) && !extra.includes(k));
+    rail.setData(keys.map(time => ({ time, value: 0 })));
+    markers.setMarkers(keys.map(time => {
+      const kinds = [...new Set(slots.get(time).map(e => e.kind))];
+      return { time, position: 'inBar', shape: 'circle', color: MARKS[kinds[0]][2], text: kinds.map(k => MARKS[k][1]).join('') };
+    }));
+    extra = keys.filter(k => !have.has(k));
+    if (view && added.length) {
+      const before = added.filter(k => k < from).length, inside = added.filter(k => k >= from && (to == null || k <= to)).length;
+      on.timeScale().setVisibleLogicalRange({ from: view.from + before, to: view.to + before + inside });
+    }
+    panel();
+  };
+  on.subscribeClick(p => {
+    if (!p.point) return;
+    const x = on.timeScale();
+    let best = null, gap = 14;  // a finger does not need to hit the exact column
+    for (const k of slots.keys()) { const at = x.timeToCoordinate(k); if (at != null && Math.abs(at - p.point.x) < gap) { best = k; gap = Math.abs(at - p.point.x); } }
+    if (best != null) { picked = best; panel(); box.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
+  });
+  box.onclick = e => { if (e.target.closest('[data-marks-close]')) { picked = null; panel(); } };
+  box.innerHTML = '<p class="note">Loading events…</p>';
+  api(`events/${encodeURIComponent(state.symbol)}?kinds=${prefs.marks.join(',')}`)
+    .then(x => { if (chart !== on) return; found = x; draw(); })
+    .catch(e => { if (chart === on) box.innerHTML = `<p class="note">Events: ${esc(e.message)}</p>`; });
+  return bars => { d.bars = bars; if (found.items.length) draw(); };
+}
+
 // ---------- chart
 let range = store.get('range2', 'LIVE');
 let size = store.get('candle', 'auto');  // the length of one candle, chosen by hand or by the terminal
@@ -271,9 +348,10 @@ async function showChart(alive, quiet) {
   dropChart(); refill = null;
   const unit = { '1w': 'week', '1mo': 'month' }[d.size] || 'day';
   const bar = `<div class="bar" role="group" aria-label="Time range">${Object.keys(RANGES).map(r => `<button class="btn" data-range="${r}" aria-pressed="${r === range}">${r}</button>`).join('')}</div>
-    <div class="bar sizes" role="group" aria-label="Candle size"><span class="dim">Candle</span>${Object.entries(SIZES).map(([k, n]) => `<button class="btn ${k === 'auto' || FITS[range].includes(k) ? '' : 'far'}" data-size="${k}" aria-pressed="${k === size}"${k === 'auto' || FITS[range].includes(k) ? '' : ' title="Changes the period too"'}>${n}</button>`).join('')}</div>`;
+    <div class="bar sizes" role="group" aria-label="Candle size"><span class="dim">Candle</span>${Object.entries(SIZES).map(([k, n]) => `<button class="btn ${k === 'auto' || FITS[range].includes(k) ? '' : 'far'}" data-size="${k}" aria-pressed="${k === size}"${k === 'auto' || FITS[range].includes(k) ? '' : ' title="Changes the period too"'}>${n}</button>`).join('')}</div>
+    <div class="bar sizes" role="group" aria-label="Events on the chart"><span class="dim">Events</span>${markButtons()}</div>`;
   if (d instanceof Error) { view.innerHTML = head + bar + `<p class="empty">${esc(d.message)}</p>`; return; }
-  view.innerHTML = head + bar + '<div id="chart"></div>' + (d.intraday ? `<p class="note">One candle is ${SIZES[size === 'auto' ? NORMAL[range] : size]}. ${range === 'LIVE' ? 'Includes trading before and after hours. The last candle moves with every price. ' : ''}Times are ${zoneName()}.</p>`
+  view.innerHTML = head + bar + '<div id="chart"></div>' + (prefs.marks.length ? '<div id="events"></div>' : '') + (d.intraday ? `<p class="note">One candle is ${SIZES[size === 'auto' ? NORMAL[range] : size]}. ${range === 'LIVE' ? 'Includes trading before and after hours. The last candle moves with every price. ' : ''}Times are ${zoneName()}.</p>`
     : `<p class="note"><span style="color:var(--blue)">Blue: 50-${unit} average.</span> <span style="color:#c792ea">Violet: 200-${unit} average.</span> All-time high ${px(d.ath)} on ${day(d.ath_date)}. The −60% level is ${px(d.ath * .4)}.</p>`);
   const L = LightweightCharts;
   chart = L.createChart($('#chart'), {
@@ -291,10 +369,11 @@ async function showChart(alive, quiet) {
   const wire = x => { active = mover(c, x.bars, { ...x, range }, candle); const t = live.get(state.symbol); if (t) active.tick(t); };
   wire(d);
   const mine = turn;
+  let place = null;
   if (d.intraday) refill = async () => {  // volumes and any missed minute, without losing the zoom
     const x = await api(chartUrl()).catch(() => null);
     if (!x || !chart || !x.intraday || state.fn !== 'GP' || turn < mine) return;
-    c.setData(x.bars.map(candle)); v.setData(x.bars.map(vol)); wire(x);
+    c.setData(x.bars.map(candle)); v.setData(x.bars.map(vol)); wire(x); place?.(x.bars);
   };
   if (!d.intraday) {
     for (const [n, color] of [[50, '#7ab8ff'], [200, '#c792ea']]) {
@@ -309,6 +388,7 @@ async function showChart(alive, quiet) {
     if (i > 0) chart.timeScale().setVisibleLogicalRange({ from: i, to: d.bars.length + 2 }); else chart.timeScale().fitContent();
   } else if (range === 'LIVE' && d.step <= 120) chart.timeScale().setVisibleLogicalRange({ from: d.bars.length - 120, to: d.bars.length + 4 });
   else chart.timeScale().fitContent();
+  if (prefs.marks.length) place = eventLayer({ ...d }, $('#events'));
 }
 
 // ---------- live prices
@@ -1004,7 +1084,7 @@ async function showSql() {
   };
 }
 async function showHelp() {
-  const what = { PORT: 'All your positions, with totals. Bring in a file from your bank, add purchases by hand, or try a famous example', SINC: 'What moved your portfolio while you were away, with currency effects and your own purchases and sales apart', SET: 'Order, hide, first page, time zone, clocks and version', HOUR: 'When the New York Stock Exchange is open or closed, day by day', PIE: 'Your whole portfolio in pie charts, with every company inside your funds', MON: 'Up to 12 charts moving at once', NEWS: 'News by topic, with search and a switch for every source', SRCH: 'Search companies, news and SEC documents for any words', HEAT: 'The US market at a glance', RULE: 'How far each share is from 60% below its all-time high', GP: 'Price chart, with candles from 1 minute to 1 month', DES: 'What the company does and its key numbers', FA: 'Income, balance sheet and cash flow', CF: 'Official documents filed with the SEC', INS: 'Managers buying or selling their own shares', CN: 'Latest headlines about one company', MOV: 'Biggest rises and falls in the latest US session', SCR: 'Find shares by size, price, fall, growth and more', COMP: 'Several companies on one chart, side by side', HOLD: 'What Berkshire and others own, and what they bought or sold', ECO: 'Coming results and economic data', ALRT: 'A sound and a notification when a price is reached', SQL: 'Query the saved data' };
+  const what = { PORT: 'All your positions, with totals. Bring in a file from your bank, add purchases by hand, or try a famous example', SINC: 'What moved your portfolio while you were away, with currency effects and your own purchases and sales apart', SET: 'Order, hide, first page, time zone, clocks and version', HOUR: 'When the New York Stock Exchange is open or closed, day by day', PIE: 'Your whole portfolio in pie charts, with every company inside your funds', MON: 'Up to 12 charts moving at once', NEWS: 'News by topic, with search and a switch for every source', SRCH: 'Search companies, news and SEC documents for any words', HEAT: 'The US market at a glance', RULE: 'How far each share is from 60% below its all-time high', GP: 'Price chart, with candles from 1 minute to 1 month and optional marks for trades, earnings, filings and news', DES: 'What the company does and its key numbers', FA: 'Income, balance sheet and cash flow', CF: 'Official documents filed with the SEC', INS: 'Managers buying or selling their own shares', CN: 'Latest headlines about one company', MOV: 'Biggest rises and falls in the latest US session', SCR: 'Find shares by size, price, fall, growth and more', COMP: 'Several companies on one chart, side by side', HOLD: 'What Berkshire and others own, and what they bought or sold', ECO: 'Coming results and economic data', ALRT: 'A sound and a notification when a price is reached', SQL: 'Query the saved data' };
   view.innerHTML = `<h1>How to use it</h1><p class="text" style="margin:8px 0 14px">Press / to jump to the command line. Type a company name and choose it, or type a symbol and a function together, such as <b>IONQ INS</b>. For a search, start with the function: <b>SRCH solid state battery</b> or <b>COMP NVDA INTC</b>. Click any symbol to open its chart.</p>
     <table><thead><tr><th>Function</th><th>What it shows</th><th>Try it</th></tr></thead><tbody>${Object.entries(what).map(([k, t]) => `<tr><td><b>${k}</b></td><td>${t}</td><td><button class="linkish" data-go="${FN[k].sym ? 'NVDA ' : ''}${k}">${FN[k].sym ? 'NVDA ' : ''}${k}</button></td></tr>`).join('')}</tbody></table>`;
 }
@@ -1225,6 +1305,7 @@ async function showCustomize(alive) {
     general: ['General', () => `<h2>Desktop welcome</h2><form class="edit" id="welcomeForm"><label>Opening phrase<input data-pref="greeting" maxlength="48" placeholder="Welcome" value="${esc(prefs.greeting)}"></label><label>Display name<input data-pref="trader" maxlength="32" placeholder="Trader" value="${esc(prefs.trader)}"></label><button class="btn" type="submit">Save greeting</button></form>
       <p class="note" id="greetStatus" role="status">Shown next time you open the desktop app. Clear both fields to restore Welcome Trader.</p>
       <h2>Start and time</h2><form class="edit"><label>First page when it opens<select data-pref="home"><option value="last" ${prefs.home === 'last' ? 'selected' : ''}>The last page I used</option>${fnOpts(prefs.home)}</select></label><label>A new visit starts after<select data-pref="awayAfter">${opts(AWAY.map(([k, t]) => [k, t + ' away']), prefs.awayAfter)}</select></label><label>Time used everywhere<select data-pref="tz">${zoneOpts(prefs.tz)}</select></label>${[0, 1, 2].map(i => `<label>Extra clock ${i + 1}<select data-clock="${i}"><option value="">None</option>${zoneOpts(prefs.clocks[i])}</select></label>`).join('')}</form>
+      <h2>Events on the price chart</h2><div class="bar">${markButtons()}</div><p class="note">Marks on GP for your trades, earnings results, SEC filings and news. All off at first. Filings cover US companies and need a contact email.</p>
       <h2>Parts of the screen</h2><div class="ticks">${tick('board', 'Prices column')}${tick('news', 'News column')}${tick('tape', 'Moving ticker')}${tick('swap', 'Swap the two columns')}${tick('phonePrices', 'Open Prices first on phones')}</div>
       <h2>Buttons at the bottom of the phone</h2><form class="edit">${[0, 1, 2].map(i => `<label>Button ${i + 1}<select data-tabpick="${i}">${fnOpts(prefs.tabs[i])}</select></label>`).join('')}</form>
       <h2>Version</h2><p>Desk Terminal ${esc(v.version || '')}${v.new ? `. Version ${esc(v.new)} is ready.` : v.online ? ', up to date.' : '. GitHub is private or not reachable: new versions arrive directly in the program folder.'}</p>${v.note ? `<p class="note">${esc(v.note)}</p>` : ''}${v.new ? `<p style="padding-top:8px">${v.can_restart ? '<button class="btn go" data-update="1">Update and reopen</button>' : 'Close and reopen Desk Terminal to install it.'}</p>` : ''}<p class="note">An update never changes your portfolio or what you choose here.</p>
@@ -1362,6 +1443,7 @@ document.addEventListener('keydown', e => { if (e.key === '/' && !/INPUT|TEXTARE
 document.addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
   if (d.resetWidth && state.fn === 'SET') { setWidth(d.resetWidth, DEFAULTS[d.resetWidth+'W']); return; }
+  if (d.mark) { flip(prefs.marks, d.mark); savePrefs(); const y = view.scrollTop; await render(state.fn !== 'GP'); view.scrollTop = y; return; }
   if (d.optional) {
     flip(prefs.panelsOff,d.optional);
     layoutChanged('panels');

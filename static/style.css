@@ -278,3 +278,4 @@ h1{font-size:22px}td,th{padding:9px 7px}
 .feedPick button:hover{background:#29292f}
 .feedPick button[aria-pressed=true]{color:#ffc266;background:#352813;border-color:#956a30}
 @media(max-width:820px){.feedPick button{min-height:36px}.ageLine,.ageLine [data-age]{font-size:12px}}
+#events{max-width:85ch}#events .bar{margin:10px 0 0}.events{list-style:none}.events li{border-top:1px solid #2b2b31;padding:8px 0}.events .kind{font-weight:600;margin-right:10px}.events time{color:var(--dim)}.events p{margin-top:2px;overflow-wrap:anywhere}.events small{display:block;color:var(--dim)}.bar [data-mark][aria-pressed=false]{color:var(--dim)}

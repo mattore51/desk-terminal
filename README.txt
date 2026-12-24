@@ -78,6 +78,7 @@ To uninstall, delete that folder and this one.
 GOOD TO KNOW
 - Prices stream from Yahoo Finance. Some exchanges send them 15 minutes late or more. Do not use them to place orders.
 - The portfolio does not update from your brokers. Read a new file when you buy or sell.
+- In GP, Events adds marks for your trades, earnings, filings and news. Press a mark to see its source.
 - In GP choose the period and the size of each candle, from 1 minute to 1 month. Yahoo keeps 1-minute candles for a few days only.
 - Totals are in euro.
 - PIE opens many popular UCITS funds completely. For the others Yahoo gives the ten largest holdings and the sectors, or nothing.

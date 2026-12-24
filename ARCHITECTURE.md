@@ -22,6 +22,7 @@ app.py (window) -> updater.py (new version?) -> server.py (API) -> static/ (page
 | `importer.py` | Reads bank and broker files (CSV, text, xlsx, HTML tables). No network, no database |
 | `examples.py` | The model portfolios and their funds |
 | `since.py` | What changed between two snapshots of the portfolio. No network, no database |
+| `marks.py` | Events drawn on the price chart. No network, no database |
 | `tests/` | `python -m unittest discover tests` |
 | `live.py` | `Hub`: one Yahoo stream shared by every open page, plus fallback polling |
 | `research.py` | News sources, screener, market map, large holders |
@@ -41,6 +42,12 @@ app.py (window) -> updater.py (new version?) -> server.py (API) -> static/ (page
 - Writing inside `atomic()` updates positions in place: DuckDB cannot delete and insert the same primary key in one transaction.
 - An example lives in `example_positions`, and the `example` setting says which one is on screen. Pages read the table given by `shown()`; everything that writes uses `positions` and closes the example.
 - Candle sizes: `CANDLES` in `server.py` and `FITS` in `static/app.js` must stay the same.
+
+## Events on the chart
+
+- `GET /api/events/{symbol}?kinds=` reads only the kinds that are switched on (`prefs.marks`). An event has a `day` in the exchange time zone and `at` only when the source gives a time.
+- Markers sit on a hidden line series, so an event outside trading hours adds its own slot to the time axis instead of moving onto a candle.
+- Yahoo gives earnings times by the hour, and only the latest headlines. SEC times come from each filing's header, so the first load is slow. Broker files state no time zone, so trades stay date only.
 
 ## Since the last visit
 
