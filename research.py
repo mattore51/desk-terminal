@@ -194,7 +194,7 @@ def with_retry(fn, tries=3):
 
 def pick(q):
     drop = q.get("fiftyTwoWeekHighChangePercent")
-    return {"symbol": q["symbol"], "name": q.get("shortName") or q.get("longName") or "", "price": q.get("regularMarketPrice"), "currency": q.get("currency"),
+    return {"symbol": q["symbol"], "name": q.get("shortName") or q.get("longName") or "", "price": q.get("regularMarketPrice"), "time": q.get("regularMarketTime"), "currency": q.get("currency"),
             "pct": q.get("regularMarketChangePercent"), "cap": q.get("marketCap"), "pe": q.get("trailingPE"),
             "from_high": drop * 100 if drop is not None else None, "volume": q.get("regularMarketVolume")}
 

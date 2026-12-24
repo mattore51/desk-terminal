@@ -14,10 +14,11 @@ MAX_SYMBOLS = 220
 
 
 class Hub:
-    def __init__(self, fetch_quote):
+    def __init__(self, fetch_quote, priority=()):
+        self.priority = frozenset(priority)
         self.fetch_quote = fetch_quote
         self.ticks, self.seq = {}, 0
-        self.wanted, self.focus = Counter(), Counter()
+        self.wanted, self.focus, self.tiles = Counter(), Counter(), Counter()
         self.last_push, self.pushes = 0.0, 0
         self.polled = {}
         self.lock = threading.Lock()
@@ -26,24 +27,27 @@ class Hub:
         threading.Thread(target=lambda: asyncio.run(self._stream()), daemon=True).start()
         threading.Thread(target=self._poll, daemon=True).start()
 
-    def add(self, symbols, focus):
+    def add(self, symbols, focus, tiles=()):
         with self.lock:
             self.wanted.update(symbols)
             self.focus.update(focus)
+            self.tiles.update(tiles)
 
-    def drop(self, symbols, focus):
+    def drop(self, symbols, focus, tiles=()):
         with self.lock:
             self.wanted.subtract(symbols)
             self.focus.subtract(focus)
+            self.tiles.subtract(tiles)
+            self.tiles += Counter()
             self.wanted += Counter()
             self.focus += Counter()
 
     def put(self, symbol, tick):
         with self.lock:
             old = self.ticks.get(symbol)
-            if old and old["time"] and tick["time"] and tick["time"] < old["time"]:
+            if old and old["time"] and (tick["time"] or 0) < old["time"]:
                 return
-            if old and old["price"] == tick["price"] and tick["how"] == "poll":
+            if old and old["price"] == tick["price"] and old["time"] == tick["time"] and tick["how"] == "poll":
                 return
             self.seq += 1
             self.ticks[symbol] = {**tick, "symbol": symbol, "seq": self.seq, "seen": time.time()}
@@ -65,7 +69,15 @@ class Hub:
             sent, listener = set(), None
             try:
                 while True:
-                    new = set(list(self.wanted)[:MAX_SYMBOLS]) - sent
+                    with self.lock:
+                        # Map-only symbols use sector snapshots for fallback and never fill the polling queue.
+                        fast = [s for s in self.wanted if s in self.priority]
+                        target = set(list(dict.fromkeys([*self.focus, *fast, *self.wanted, *self.tiles]))[:MAX_SYMBOLS])
+                    removed = sent - target
+                    if removed:
+                        await ws.unsubscribe(sorted(removed))
+                        sent -= removed
+                    new = target - sent
                     if new:
                         await ws.subscribe(sorted(new))
                         sent |= new
@@ -73,12 +85,16 @@ class Hub:
                         listener = asyncio.create_task(ws.listen(self._on_message))
                     if listener and listener.done():
                         break
-                    await asyncio.sleep(0.5)
+                    await asyncio.sleep(0.2)
             except Exception as e:
                 print(f"[live] stream interrupted: {type(e).__name__}", flush=True)
             if listener:
                 listener.cancel()
-            await asyncio.sleep(5)
+            try:
+                await ws.close()
+            except Exception:
+                pass
+            await asyncio.sleep(3)
 
     def _poll(self):
         """Refresh what the stream leaves silent: often on screen, rarely if closed."""
@@ -86,16 +102,19 @@ class Hub:
             time.sleep(1)
             now = time.time()
             due = []
-            for s in list(self.wanted):
+            with self.lock:
+                wanted, focus = list(self.wanted), set(self.focus)
+            for s in wanted:
                 tick = self.ticks.get(s)
-                if tick and tick["how"] == "stream" and now - tick["seen"] < 45:
+                fast = s in focus or s in self.priority
+                if tick and tick["how"] == "stream" and now - (tick["time"] or 0) < (12 if fast else 45):
                     continue
                 at, stamp = self.polled.get(s, (0, now))
                 asleep = stamp and now - stamp > 3600
-                gap = 180 if asleep else 10 if s in self.focus else 30
+                gap = 180 if asleep else 10 if fast else 30
                 if now - at >= gap:
-                    due.append((at, s))
-            for _, s in sorted(due)[:3]:  # at most three requests a second
+                    due.append((at, not fast, s))
+            for _, _, s in sorted(due)[:3]:  # at most three requests a second
                 stamp = now
                 try:
                     q = self.fetch_quote(s)

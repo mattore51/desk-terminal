@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Desk Terminal</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;overflow:hidden;background:#000;color:#fff9ed;font-family:"Segoe UI",sans-serif;height:100vh;display:grid;place-items:center}
+.bars{position:absolute;inset:0;display:flex;align-items:end;gap:.32vw;mask-image:linear-gradient(to top,transparent,#000 22%,#000 85%);opacity:.48}
+.bars span{flex:1;background:linear-gradient(#ffce51,#b67b0b 30%,#513401);border-top:2px solid #ffdf85;transform-origin:bottom;animation:levels ease-in-out infinite alternate}
+@keyframes levels{from{transform:scaleY(.41)}to{transform:scaleY(1)}}
+main{text-align:center;position:relative;width:100%;padding:12vh 5vw;background:radial-gradient(ellipse closest-side,#000 26%,#000b 66%,transparent);text-shadow:0 2px 12px black}
+.brand{font:600 13px "Segoe UI",sans-serif;letter-spacing:.3em;text-transform:uppercase;color:#ffce55;display:flex;align-items:center;justify-content:center;gap:14px}
+.brand:before,.brand:after{content:"";height:1px;width:50px;background:#a58032}
+h1{font-size:clamp(34px,5.4vw,86px);font-weight:600;line-height:1.13;margin:20px auto 24px;letter-spacing:-.043em;max-width:90vw;overflow-wrap:anywhere}
+strong{color:#ffd05a;font-weight:inherit}
+p{display:flex;align-items:center;justify-content:center;gap:12px;color:#ebdbba;font:16px Consolas,monospace;margin:0}
+.gears{width:45px;height:34px;color:#ffca44;position:relative}
+svg{position:absolute;top:7px;left:0;width:27px;height:27px;animation:turn 5s linear infinite}
+svg+svg{top:0;left:24px;width:20px;height:20px;animation:turn 3.75s linear infinite reverse}
+@keyframes turn{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.bars span,svg{animation:none}}
+</style>
+<div class="bars" aria-hidden="true"></div>
+<main>
+<div class="brand">Desk Terminal</div>
+<h1>Welcome <strong>Trader</strong></h1>
+<p role="status"><span class="gears" aria-hidden="true"></span>Database loading...</p>
+</main>
+<script>
+const bank=document.querySelector('.bars');
+for(let i=0;i<100;i++){
+  const bar=document.createElement('span');
+  const peak=31+26*Math.abs(Math.cos(i*.066))+14*Math.sin(i*.22)+22*Math.random();
+  bar.style.cssText='height:'+peak+'%;animation-duration:'+(1.05+Math.random()*1.85)+'s;animation-delay:-'+Math.random()*6+'s';
+  bank.append(bar);
+}
+for(const teeth of [12,9]){
+  let shape='';
+  for(let i=0;i<teeth;i++)shape+='<rect x="17.5" y="0" width="5" height="8" rx="1" transform="rotate('+i*360/teeth+' 20 20)"/>';
+  document.querySelector('.gears').insertAdjacentHTML('beforeend','<svg viewBox="0 0 40 40" fill="currentColor">'+shape+'<circle cx="20" cy="20" r="11.5" stroke="currentColor" stroke-width="9" fill="none"/></svg>');
+}
+</script>
+</html>

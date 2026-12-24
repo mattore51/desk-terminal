@@ -128,13 +128,20 @@ _cache, _locks, _guard = {}, {}, threading.Lock()
 pool = ThreadPoolExecutor(10)
 
 
+refresh_time = 0.0
+refresh_keys = set()
+
+
 def cached(key, ttl, fn, stale=True):
     """Return a cached value; on failure fall back to the last good one."""
     with _guard:
         lock = _locks.setdefault(key, threading.Lock())
     with lock:
         hit = _cache.get(key)
-        if hit and time.time() - hit[0] < ttl:
+        with _guard:
+            refresh = key in refresh_keys
+            refresh_keys.discard(key)
+        if hit and not refresh and time.time() - hit[0] < ttl:
             return hit[1]
         try:
             value = fn()
@@ -179,9 +186,21 @@ def ui_settings():
 
 # ---------------------------------------------------------------- quotes
 
+# US-listed shares for monitoring. Keep their price units separate from futures.
+US_FUNDS = [
+    ("Commodity funds", [("UNG", "US nat. gas"), ("USO", "WTI oil"), ("BNO", "Brent oil"),
+                         ("GLD", "Gold"), ("SLV", "Silver"), ("CPER", "Copper"),
+                         ("PPLT", "Platinum"), ("DBA", "Agriculture")]),
+    ("US index ETFs", [("SPY", "S&P 500"), ("QQQ", "Nasdaq 100"), ("DIA", "Dow Jones"), ("IWM", "Russell 2000")]),
+]
+PRIORITY = frozenset(s for _, rows in US_FUNDS for s, _ in rows)
 MARKETS = [
+    *US_FUNDS,
     ("US indices", [("^GSPC", "S&P 500"), ("^NDX", "Nasdaq 100"), ("^DJI", "Dow Jones"), ("^RUT", "Russell 2000"), ("^VIX", "VIX volatility")]),
-    ("Futures", [("ES=F", "S&P 500 fut"), ("NQ=F", "Nasdaq 100 fut"), ("CL=F", "Crude oil"), ("GC=F", "Gold"), ("SI=F", "Silver"), ("HG=F", "Copper")]),
+    ("Futures", [("NG=F", "US nat. gas"), ("CL=F", "WTI oil"), ("BZ=F", "Brent oil"),
+                 ("GC=F", "Gold"), ("SI=F", "Silver"), ("HG=F", "Copper"), ("PL=F", "Platinum"),
+                 ("ZC=F", "Corn"), ("ZW=F", "Wheat"), ("ZS=F", "Soybeans"),
+                 ("ES=F", "S&P 500 fut"), ("NQ=F", "Nasdaq 100 fut")]),
     ("Europe & Asia", [("FTSEMIB.MI", "FTSE MIB"), ("^GDAXI", "DAX"), ("^STOXX50E", "Euro Stoxx 50"), ("^N225", "Nikkei 225"), ("^HSI", "Hang Seng")]),
     ("Rates & FX", [("^TNX", "US 10Y yield %"), ("^FVX", "US 5Y yield %"), ("EURUSD=X", "EUR/USD"), ("DX-Y.NYB", "Dollar index")]),
     ("Crypto", [("BTC-USD", "Bitcoin"), ("ETH-USD", "Ethereum"), ("XRP-USD", "XRP")]),
@@ -212,12 +231,17 @@ def fetch_quote(s):
     }
 
 
-hub = Hub(fetch_quote)
+def snapshot(s):
+    # Share requests between the board and fallback polling.
+    return cached(("q", s), 9 if s in PRIORITY else 25, lambda: fetch_quote(s))
+
+
+hub = Hub(snapshot, PRIORITY)
 
 
 def quote(s):
     """Latest snapshot, overlaid with the live tick when that is newer."""
-    q = cached(("q", s), 25, lambda: fetch_quote(s))
+    q = snapshot(s)
     t = hub.ticks.get(s)
     if t and t["time"] and t["time"] >= (q["time"] or 0):
         q = {**q, "price": t["price"], "change": t["change"], "pct": t["pct"], "time": t["time"], "session": t["session"], "how": t["how"]}
@@ -278,6 +302,21 @@ STARTED = updater.current()  # the version now running; the folder may already h
 RESTART = None  # set by app.py: closes the program and opens it again
 
 
+@app.post("/api/refresh")
+def refresh_data():
+    """Let the next fetch revalidate market data without dropping fallback values."""
+    global refresh_time
+    with _guard:
+        now = time.monotonic()
+        if not refresh_time or now - refresh_time >= 20:
+            refresh_time = now
+            for key in _locks:
+                family = key[0] if isinstance(key, tuple) else key
+                if family in {"heat", "feed", "mine", "ns", "n", "q", "trend", "i"}:
+                    refresh_keys.add(key)
+    return {"ok": True}
+
+
 @app.get("/api/ui")
 def get_ui():
     """Layout and preferences, shared by the computer and the phone."""
@@ -294,6 +333,15 @@ def put_ui(body: dict = Body()):
     text = json.dumps({**ui_settings(), **body})  # a page still open on an older version must not erase newer choices
     if len(text) > 30000:
         raise HTTPException(400, "Too many settings.")
+    if "greeting" in body or "trader" in body:
+        prefs = json.loads(text)
+        pair = [prefs.get("greeting", "Welcome"), prefs.get("trader", "Trader")]
+        if not all(isinstance(s, str) for s in pair):
+            raise HTTPException(400, "Invalid greeting.")
+        with db_lock:
+            temp = DATA / "welcome.tmp"
+            temp.write_text(json.dumps(pair), encoding="utf-8")
+            temp.replace(DATA / "welcome.json")
     put_setting("ui", text)
     return {"ok": True}
 
@@ -331,13 +379,46 @@ def nyse_calendar():
     return nyse.calendar(found)
 
 
+def trailing_closes(s):
+    """Daily prices in the same quote units as the board."""
+    t = yf.Ticker(s)
+    h = t.history(period="3mo", interval="1d", auto_adjust=False)["Close"].dropna()
+    scale = 0.01 if (t.history_metadata or {}).get("currency") == "GBp" else 1
+    return h * scale
+
+
+def trend_values(closes, period):
+    if closes.empty:
+        return None
+    cutoff = closes.index[-1] - (pd.DateOffset(months=1) if period == "1M" else pd.DateOffset(days=7))
+    base = closes.loc[:cutoff]
+    if base.empty or base.iloc[-1] <= 0 or (cutoff - base.index[-1]).days > 7:
+        return None
+    return {"start": str(base.index[-1].date()), "values": [float(x) for x in closes.loc[base.index[-1]:]]}
+
+
+@app.get("/api/trends")
+def board_trends(symbols: str, period: str):
+    if period not in ("1W", "1M"):
+        raise HTTPException(400, "Invalid period.")
+
+    def one(s):
+        try:
+            return s, trend_values(cached(("trend", s), 900, lambda: trailing_closes(s)), period)
+        except Exception:
+            return s, None
+
+    want = [x for x in dict.fromkeys(symbols.split(",")) if SYMBOL.match(x)][:80]
+    return dict(pool.map(one, want))
+
+
 @app.get("/api/board")
-def board():
+def board(layout: bool = False):
     watch = sql("select symbol, name from watchlist order by pos, symbol")
     mine = sql("select symbol, any_value(name) from positions where manual_price_eur is null group by symbol order by sum(cost_eur) desc")
     own = ui_settings().get("tapeOwn")
     own = [(x[0], str(x[1])[:60]) for x in own if isinstance(x, list) and len(x) == 2 and isinstance(x[0], str) and SYMBOL.match(x[0])][:40] if isinstance(own, list) else []
-    book = quotes([s for _, g in MARKETS for s, _ in g] + [s for s, _ in watch + mine + own])
+    book = {} if layout else quotes([s for _, g in MARKETS for s, _ in g] + [s for s, _ in watch + mine + own])
     row = lambda s, n: {**(book.get(s) or {"symbol": s, "price": None}), "label": n}
     return {
         "markets": [{"title": t, "rows": [row(s, n) for s, n in g]} for t, g in MARKETS],
@@ -347,15 +428,23 @@ def board():
     }
 
 
+@app.get("/api/board-quotes")
+def board_quotes(symbols: str):
+    # Load charts independently of subscriptions so a slow market cannot block the board.
+    return quotes([s for s in dict.fromkeys(symbols.split(",")) if SYMBOL.match(s)][:40])
+
+
 @app.get("/api/stream")
-async def stream(request: Request, symbols: str = "", focus: str = ""):
+async def stream(request: Request, symbols: str = "", focus: str = "", tiles: str = ""):
     """Push every price change to the page, one JSON object per line."""
     want = [x for x in dict.fromkeys(symbols.split(",")) if SYMBOL.match(x)][:200]
     near = [x for x in dict.fromkeys(focus.split(",")) if SYMBOL.match(x)][:30]
-    every = list(dict.fromkeys(near + want))
+    primary = list(dict.fromkeys(near + want))
+    background = [x for x in dict.fromkeys(tiles.split(",")) if SYMBOL.match(x) and x not in primary][:250]
+    every = primary + background
 
     async def lines():
-        hub.add(every, near)
+        hub.add(primary, near, background)
         try:
             last, beat, told = 0, 0.0, set()
             while not await request.is_disconnected():
@@ -367,9 +456,9 @@ async def stream(request: Request, symbols: str = "", focus: str = ""):
                 if ticks or ringing or time.time() - beat > 5:
                     beat = time.time()
                     yield json.dumps({"alerts": ringing, "ticks": ticks, "push": hub.last_push, "now": beat}) + "\n"
-                await asyncio.sleep(0.25)
+                await asyncio.sleep(0.10)
         finally:
-            hub.drop(every, near)
+            hub.drop(primary, near, background)
     return StreamingResponse(lines(), media_type="application/x-ndjson")
 
 
@@ -850,6 +939,8 @@ def news():
     mine = pool.submit(my_news)
     items, late = headlines()
     mine = mine.result()
+    if not items and not mine and not set(research.SOURCES).difference(switched_off()):
+        return {"late": late, "items": []}
     if not items and not mine:
         raise HTTPException(502, "No news arrived. Check the connection, or switch on some sources on the NEWS page.")
     recent, seen, out = time.time() - 5 * 86400, {}, []
@@ -967,7 +1058,7 @@ def multi(symbols: str, tz: str = "America/New_York"):
             d = chart(s, "LIVE", tz)
             q = quote(s)
             return {"symbol": s, "name": q["name"], "price": q["price"], "pct": q["pct"], "prev": q["price"] - (q["change"] or 0), "currency": q["currency"],
-                    "offset": d["offset"], "step": d["step"], "bars": [[b[0], b[4]] for b in d["bars"]]}
+                    "time": q.get("time"), "how": q.get("how"), "offset": d["offset"], "step": d["step"], "bars": [[b[0], b[4]] for b in d["bars"]]}
         except Exception:
             return {"symbol": s, "bars": []}
     want = [x for x in dict.fromkeys(symbols.upper().split(",")) if SYMBOL.match(x)][:12]

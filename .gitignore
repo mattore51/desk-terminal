@@ -5,3 +5,7 @@ data/
 *.duckdb
 *.log
 phone.json
+welcome.json
+*.duckdb.wal
+.env*
+.venv/
