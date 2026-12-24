@@ -3,8 +3,7 @@
 Last updated: 2026-12-24, by Claude.
 
 ## Status
-`main` holds 2.3.0 (merge commit `9bb2f97`), which installed copies already receive.
-2.4.0 is ready on the branch `claude/import-examples-candles` and **waits for the owner's approval**. Merging it into `main` sends it to every installed copy.
+Version 2.4.0 is merged into `main` (pull request 3, approved by the owner), so installed copies update to it.
 No GitHub Release exists yet: GitHub refused it from Claude's session, so the owner publishes it by hand. Until then the download link in `README.md` does not work.
 
 ## Done in this session
@@ -32,5 +31,5 @@ No GitHub Release exists yet: GitHub refused it from Claude's session, so the ow
 - There is no license.
 
 ## Next steps
-1. After the owner's approval, merge 2.4.0, build the Windows package and let the owner publish the release.
+1. The owner publishes the release `v2.4.0` with `DeskTerminal-2.4.0-Windows.zip`. Then remove the note above.
 2. The owner opens the app on Windows and checks the window, the import and the phone.
