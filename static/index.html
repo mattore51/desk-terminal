@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Desk Terminal</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%23ffa028'/%3E%3Cpath d='M3 11l3-4 3 2 4-6' fill='none' stroke='%23000' stroke-width='2'/%3E%3C/svg%3E">
+<link rel="manifest" href="manifest.webmanifest" crossorigin="use-credentials">
+<link rel="apple-touch-icon" href="icon-apple.png">
+<meta name="theme-color" content="#0a0a0b">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <form id="command" autocomplete="off" role="search">
+    <label for="cmd" id="active">NVDA</label>
+    <input id="cmd" spellcheck="false" placeholder="Type a company, a symbol or a function, then Enter" aria-controls="suggest" aria-expanded="false" role="combobox" aria-autocomplete="list">
+    <kbd>/</kbd>
+    <ul id="suggest" role="listbox" hidden></ul>
+  </form>
+  <div id="live" role="status"><b>CONNECTING</b></div>
+  <div id="clocks" aria-label="Exchange hours and clocks"></div>
+</header>
+<div id="bells"></div>
+<nav id="functions" aria-label="Functions"></nav>
+<div id="tape" aria-label="Ticker tape"></div>
+<div id="grid">
+  <aside id="board" aria-label="Markets"><p class="wait">Loading prices</p></aside>
+  <main id="view" tabindex="-1"></main>
+  <aside id="news" aria-label="News"><p class="wait">Loading headlines</p></aside>
+</div>
+<footer><span id="status" role="status">Connecting</span><span>Some exchanges send prices with a delay of 15 minutes or more. Not for placing orders.</span></footer>
+<div id="tabs" role="navigation" aria-label="Main pages"></div>
+<script src="lightweight-charts.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

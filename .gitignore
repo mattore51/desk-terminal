@@ -1,0 +1,7 @@
+seed.json
+__pycache__/
+.ruff_cache/
+data/
+*.duckdb
+*.log
+phone.json

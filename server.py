@@ -1,0 +1,1445 @@
+"""Desk Terminal: a personal market terminal that runs only on this computer.
+
+Data: OpenBB + Yahoo Finance (prices, profiles, news), edgartools (SEC filings),
+DuckDB (local storage), public RSS feeds (headlines).
+"""
+import asyncio
+import json
+import logging
+import math
+import os
+import re
+import socket
+import sys
+import threading
+import time
+import webbrowser
+from concurrent.futures import ThreadPoolExecutor, wait
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+HERE = Path(__file__).resolve().parent
+DATA = Path(os.environ.get("DESK_DATA", HERE / "data"))
+PORT = int(os.environ.get("DESK_PORT", "8765"))
+URL = f"http://127.0.0.1:{PORT}"
+DATA.mkdir(parents=True, exist_ok=True)
+
+
+def already_running():
+    with socket.socket() as s:
+        s.settimeout(0.5)
+        return s.connect_ex(("127.0.0.1", PORT)) == 0
+
+
+if __name__ == "__main__" and already_running():
+    webbrowser.open(URL)
+    sys.exit(0)
+
+print("Loading data libraries (the first start takes longer)...", flush=True)
+import duckdb
+import pandas as pd
+import uvicorn
+import yfinance as yf
+from fastapi import Body, FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
+from openbb import obb
+
+import nyse
+import research
+import updater
+import xray
+from live import Hub
+
+for name in ("yfinance", "edgar", "httpx"):
+    logging.getLogger(name).setLevel(logging.CRITICAL)
+
+# ---------------------------------------------------------------- storage
+
+db = duckdb.connect(str(DATA / "desk.duckdb"), config={"enable_external_access": "false"})
+db_lock = threading.Lock()
+
+
+def sql(query, args=None):
+    with db_lock:
+        cur = db.execute(query, args or [])
+        return cur.fetchall() if cur.description else []
+
+
+sql("""create table if not exists positions(
+    platform varchar, symbol varchar, name varchar, quantity double, cost_eur double,
+    manual_price_eur double, manual_date date, primary key(platform, symbol))""")
+for column in ("turbo_symbol varchar", "turbo_side integer", "turbo_ratio double", "turbo_start double"):
+    sql(f"alter table positions add column if not exists {column}")
+sql("create table if not exists funds(symbol varchar primary key, saved double, data varchar)")
+sql("create sequence if not exists alert_id")
+sql("""create table if not exists alerts(id integer default nextval('alert_id'), symbol varchar, name varchar, kind varchar,
+    level double, note varchar, fired double, fired_price double, seen boolean default false)""")
+sql("create table if not exists watchlist(symbol varchar primary key, name varchar, pos integer)")
+sql("create table if not exists settings(key varchar primary key, value varchar)")
+sql("""create table if not exists prices(
+    symbol varchar, date date, open double, high double, low double, close double, volume double,
+    primary key(symbol, date))""")
+sql("""create table if not exists insider_trades(
+    accession varchar, line integer, symbol varchar, date date, insider varchar, position varchar,
+    code varchar, description varchar, shares double, price double, value double, url varchar,
+    primary key(accession, line))""")
+
+
+def setting(key):
+    rows = sql("select value from settings where key=?", [key])
+    return rows[0][0] if rows else None
+
+
+def put_setting(key, value):
+    sql("insert or replace into settings values(?,?)", [key, value])
+
+
+sql("create sequence if not exists trade_id")
+sql("""create table if not exists trades(id integer default nextval('trade_id'), platform varchar, symbol varchar, name varchar, date date, side varchar,
+    quantity double, amount_eur double, cost_eur double, currency varchar, amount double)""")
+sql("create table if not exists backups(saved double primary key, data varchar)")
+
+seed_file = HERE / "seed.json"
+seed = json.loads(seed_file.read_text(encoding="utf-8")) if seed_file.exists() else {"positions": [], "watchlist": [["SPY", "S&P 500 (SPY)"], ["AAPL", "Apple"], ["MSFT", "Microsoft"], ["NVDA", "NVIDIA"], ["AMZN", "Amazon"], ["GOOGL", "Alphabet"]], "revision": 0, "replace": []}
+ADD = "insert or replace into positions(platform, symbol, name, quantity, cost_eur, manual_price_eur, manual_date) values(?,?,?,?,?,?,?)"
+if setting("seeded") and not setting("own") and int(setting("revision") or 1) < seed["revision"]:
+    # A newer list of positions came with the update: replace only the platforms it covers.
+    for platform in seed["replace"]:
+        sql("delete from positions where platform=?", [platform])
+        for p in seed["positions"]:
+            if p[0] == platform:
+                sql(ADD, p)
+put_setting("revision", str(max(seed["revision"], int(setting("revision") or 1))))
+if not setting("seeded"):
+    for p in seed["positions"]:
+        sql(ADD, p)
+    for i, (s, n) in enumerate(seed["watchlist"]):
+        sql("insert or replace into watchlist values(?,?,?)", [s, n, i])
+    put_setting("seeded", "1")
+
+# ---------------------------------------------------------------- helpers
+
+_cache, _locks, _guard = {}, {}, threading.Lock()
+pool = ThreadPoolExecutor(10)
+
+
+def cached(key, ttl, fn, stale=True):
+    """Return a cached value; on failure fall back to the last good one."""
+    with _guard:
+        lock = _locks.setdefault(key, threading.Lock())
+    with lock:
+        hit = _cache.get(key)
+        if hit and time.time() - hit[0] < ttl:
+            return hit[1]
+        try:
+            value = fn()
+        except Exception:
+            if hit and stale:
+                return hit[1]
+            raise
+        _cache[key] = (time.time(), value)
+        return value
+
+
+def clean(v):
+    """Make a value JSON-safe."""
+    if v is None or v is pd.NaT:
+        return None
+    if hasattr(v, "item"):
+        v = v.item()
+    if isinstance(v, float) and not math.isfinite(v):
+        return None
+    if isinstance(v, (datetime, date, pd.Timestamp)):
+        return v.isoformat()[:19]
+    return v
+
+
+SYMBOL = re.compile(r"^[A-Z0-9^][A-Z0-9.\-=^]{0,19}$")
+
+
+def sym(s):
+    s = (s or "").strip().upper()
+    if not SYMBOL.match(s):
+        raise HTTPException(400, "That does not look like a valid symbol.")
+    return s
+
+
+def ui_settings():
+    try:
+        d = json.loads(setting("ui") or "{}")
+        return d if isinstance(d, dict) else {}
+    except ValueError:
+        return {}
+
+
+# ---------------------------------------------------------------- quotes
+
+MARKETS = [
+    ("US indices", [("^GSPC", "S&P 500"), ("^NDX", "Nasdaq 100"), ("^DJI", "Dow Jones"), ("^RUT", "Russell 2000"), ("^VIX", "VIX volatility")]),
+    ("Futures", [("ES=F", "S&P 500 fut"), ("NQ=F", "Nasdaq 100 fut"), ("CL=F", "Crude oil"), ("GC=F", "Gold"), ("SI=F", "Silver"), ("HG=F", "Copper")]),
+    ("Europe & Asia", [("FTSEMIB.MI", "FTSE MIB"), ("^GDAXI", "DAX"), ("^STOXX50E", "Euro Stoxx 50"), ("^N225", "Nikkei 225"), ("^HSI", "Hang Seng")]),
+    ("Rates & FX", [("^TNX", "US 10Y yield %"), ("^FVX", "US 5Y yield %"), ("EURUSD=X", "EUR/USD"), ("DX-Y.NYB", "Dollar index")]),
+    ("Crypto", [("BTC-USD", "Bitcoin"), ("ETH-USD", "Ethereum"), ("XRP-USD", "XRP")]),
+]
+
+
+def fetch_quote(s):
+    t = yf.Ticker(s)
+    h = t.history(period="1d", interval="5m", auto_adjust=False)
+    m = t.history_metadata or {}
+    price, prev = m.get("regularMarketPrice"), m.get("chartPreviousClose")
+    if price is None:
+        raise ValueError(f"No price for {s}")
+    ts = m.get("regularMarketTime")
+    if isinstance(ts, (int, float)):
+        ts = datetime.fromtimestamp(ts, timezone.utc)
+    cur = m.get("currency")
+    if cur == "GBp":  # London quotes many shares in pence
+        cur, price, prev = "GBP", price / 100, prev / 100 if prev else prev
+    spark = [round(float(x), 6) for x in h["Close"].dropna().tolist()] if len(h) else []
+    return {
+        "symbol": s, "name": m.get("shortName") or m.get("longName") or s, "price": clean(price),
+        "prev": clean(prev), "change": clean(price - prev) if prev else None,
+        "pct": clean((price / prev - 1) * 100) if prev else None, "currency": cur,
+        "time": ts.timestamp() if ts is not None else None, "spark": spark[::max(1, len(spark) // 40)],
+        "high52": clean(m.get("fiftyTwoWeekHigh")), "low52": clean(m.get("fiftyTwoWeekLow")),
+        "volume": clean(m.get("regularMarketVolume")),
+    }
+
+
+hub = Hub(fetch_quote)
+
+
+def quote(s):
+    """Latest snapshot, overlaid with the live tick when that is newer."""
+    q = cached(("q", s), 25, lambda: fetch_quote(s))
+    t = hub.ticks.get(s)
+    if t and t["time"] and t["time"] >= (q["time"] or 0):
+        q = {**q, "price": t["price"], "change": t["change"], "pct": t["pct"], "time": t["time"], "session": t["session"], "how": t["how"]}
+    return q
+
+
+def quotes(symbols):
+    def safe(s):
+        try:
+            return s, quote(s)
+        except Exception:
+            return s, None
+    return dict(pool.map(safe, dict.fromkeys(symbols)))
+
+
+def fx_to_eur(currency, book):
+    if currency == "EUR":
+        return 1.0
+    q = book.get(f"EUR{currency}=X")
+    return 1 / q["price"] if q and q["price"] else None
+
+
+# ---------------------------------------------------------------- app
+
+app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+
+
+def phone_allowed(request):
+    """The phone comes in through Tailscale, which adds the name of the signed-in owner."""
+    try:
+        mine = json.loads((DATA / "phone.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return (request.headers.get("host", "").lower() == mine["host"]
+            and request.headers.get("tailscale-user-login", "").lower() == mine["login"])
+
+
+@app.middleware("http")
+async def local_only(request: Request, call_next):
+    # Only this page may talk to the server: blocks other sites and DNS tricks.
+    if request.headers.get("host") not in (f"127.0.0.1:{PORT}", f"localhost:{PORT}") and not phone_allowed(request):
+        return JSONResponse({"detail": "Local access only."}, 403)
+    if request.url.path.startswith("/api/") and request.headers.get("x-desk") != "1":
+        return JSONResponse({"detail": "Local access only."}, 403)
+    response = await call_next(request)
+    response.headers["Cache-Control"] = "no-store" if request.url.path.startswith("/api/") else "no-cache"
+    response.headers["Content-Security-Policy"] = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'"
+    return response
+
+
+@app.exception_handler(Exception)
+async def on_error(request, exc):
+    print(f"[{request.url.path}] {type(exc).__name__}: {exc}", flush=True)
+    return JSONResponse({"detail": "The data source did not answer. Try again in a minute."}, 502)
+
+
+RESTART = None  # set by app.py: closes the program and opens it again
+
+
+@app.get("/api/ui")
+def get_ui():
+    """Layout and preferences, shared by the computer and the phone."""
+    sources = []
+    for sid, (name, group, feeds) in research.SOURCES.items():
+        states = [FEED_STATE[u] for _, u in feeds if u in FEED_STATE]
+        bad = bool(states) and all(x["error"] for x in states)
+        sources.append({"id": sid, "name": name, "group": group, "topics": list(dict.fromkeys(t for t, _ in feeds)), "bad": bad, "count": sum(x["count"] for x in states)})
+    return {"prefs": ui_settings(), "sources": sources, "groups": research.GROUPS, "topics": research.TOPICS}
+
+
+@app.post("/api/ui")
+def put_ui(body: dict = Body()):
+    text = json.dumps(body)
+    if len(text) > 30000:
+        raise HTTPException(400, "Too many settings.")
+    put_setting("ui", text)
+    return {"ok": True}
+
+
+@app.get("/api/version")
+def version():
+    def run():
+        try:
+            return {"new": updater.available(), "online": True}
+        except Exception:
+            return {"new": None, "online": False}
+    note = updater.state().get("note")
+    return {"version": updater.current(), "note": note, "can_restart": RESTART is not None, **cached("version", 900, run)}
+
+
+@app.post("/api/update")
+def update_now():
+    if RESTART is None:
+        raise HTTPException(400, "Close Desk Terminal and open it again: the update installs itself at the start.")
+    threading.Timer(0.8, RESTART).start()
+    return {"ok": True}
+
+
+@app.get("/api/nyse")
+def nyse_calendar():
+    def official():
+        return nyse.fetch()
+    try:
+        found = cached("nyse", 86400, official)
+    except Exception:
+        found = None
+        _cache["nyse"] = (time.time() - 86400 + 1800, None)  # ask again in half an hour
+    return nyse.calendar(found)
+
+
+@app.get("/api/board")
+def board():
+    watch = sql("select symbol, name from watchlist order by pos, symbol")
+    book = quotes([s for _, g in MARKETS for s, _ in g] + [s for s, _ in watch])
+    row = lambda s, n: {**(book.get(s) or {"symbol": s, "price": None}), "label": n}
+    return {
+        "markets": [{"title": t, "rows": [row(s, n) for s, n in g]} for t, g in MARKETS],
+        "watchlist": [row(s, n) for s, n in watch],
+    }
+
+
+@app.get("/api/stream")
+async def stream(request: Request, symbols: str = "", focus: str = ""):
+    """Push every price change to the page, one JSON object per line."""
+    want = [x for x in dict.fromkeys(symbols.split(",")) if SYMBOL.match(x)][:200]
+    near = [x for x in dict.fromkeys(focus.split(",")) if SYMBOL.match(x)][:30]
+    every = list(dict.fromkeys(near + want))
+
+    async def lines():
+        hub.add(every, near)
+        try:
+            last, beat, told = 0, 0.0, set()
+            while not await request.is_disconnected():
+                ticks = [t for t in (hub.ticks.get(x) for x in every) if t and t["seq"] > last]
+                ringing = [a for a in RINGING if a["id"] not in told]
+                told.update(a["id"] for a in ringing)
+                if ticks:
+                    last = max(t["seq"] for t in ticks)
+                if ticks or ringing or time.time() - beat > 5:
+                    beat = time.time()
+                    yield json.dumps({"alerts": ringing, "ticks": ticks, "push": hub.last_push, "now": beat}) + "\n"
+                await asyncio.sleep(0.25)
+        finally:
+            hub.drop(every, near)
+    return StreamingResponse(lines(), media_type="application/x-ndjson")
+
+
+@app.post("/api/watch")
+def watch_edit(body: dict = Body()):
+    s = sym(body.get("symbol"))
+    if body.get("remove"):
+        sql("delete from watchlist where symbol=?", [s])
+        return {"ok": True}
+    try:
+        q = quote(s)
+    except Exception:
+        raise HTTPException(404, f"{s} was not found on Yahoo Finance.")
+    sql("insert or ignore into watchlist select ?, ?, coalesce(max(pos),0)+1 from watchlist", [s, q["name"]])
+    return {"ok": True, "name": q["name"]}
+
+
+@app.get("/api/quote/{s}")
+def one_quote(s: str):
+    try:
+        return quote(sym(s))
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(404, f"No price found for {s}. Search by company name to find the right symbol.")
+
+
+@app.get("/api/search")
+def search(q: str):
+    q = q.strip()[:60]
+    if not q:
+        return []
+
+    def run():
+        found = yf.Search(q, max_results=8, news_count=0).quotes
+        return [{"symbol": x["symbol"], "name": x.get("longname") or x.get("shortname") or "",
+                 "exchange": x.get("exchDisp") or "", "type": x.get("typeDisp") or ""} for x in found if x.get("symbol")]
+    return cached(("s", q.lower()), 3600, run)
+
+
+# ---------------------------------------------------------------- charts
+
+def yf_currency(s):
+    """London shares are charted in pence but shown in pounds."""
+    return "GBp" if s.endswith(".L") and quote(s)["currency"] == "GBP" else None
+
+
+def daily(s):
+    """Full daily history through OpenBB, mirrored into DuckDB."""
+    def run():
+        df = obb.equity.price.historical(s, provider="yfinance", start_date="1980-01-01").to_df()
+        df = df[["open", "high", "low", "close", "volume"]].copy()
+        if yf_currency(s) == "GBp" and df["close"].dropna().iloc[-1] > quote(s)["price"] * 20:
+            df[["open", "high", "low", "close"]] /= 100
+        if pd.isna(df["close"].iloc[-1]):
+            # Yahoo leaves the last close empty for a while after the bell.
+            df.iloc[-1, df.columns.get_loc("close")] = quote(s)["price"]
+        df = df.dropna(subset=["open", "high", "low", "close"])
+        df.index = pd.to_datetime(df.index).date
+        df = df[~df.index.duplicated(keep="last")]
+        rows = df.reset_index(names="date")
+        rows.insert(0, "symbol", s)
+        with db_lock:
+            db.register("incoming", rows)
+            db.execute("delete from prices where symbol=?", [s])
+            db.execute("insert into prices select symbol, date, open, high, low, close, volume from incoming")
+            db.unregister("incoming")
+        return df
+    return cached(("d", s), 900, run)
+
+
+def time_zone(name):
+    try:
+        return ZoneInfo(name)
+    except Exception:
+        raise HTTPException(400, "Unknown time zone.")
+
+
+INTRADAY = {"LIVE": ("1d", "1m", 60), "1D": ("1d", "5m", 300), "5D": ("5d", "15m", 900), "1M": ("1mo", "1h", 3600)}
+
+
+@app.get("/api/chart/{s}")
+def chart(s: str, range: str = "1Y", tz: str = "America/New_York"):
+    s, zone = sym(s), time_zone(tz)
+    try:
+        if range in INTRADAY:
+            period, step, seconds = INTRADAY[range]
+
+            def run():
+                h = yf.Ticker(s).history(period=period, interval=step, auto_adjust=False, prepost=range == "LIVE").dropna(subset=["Close"])
+                if not len(h) and range in ("LIVE", "1D"):  # market not open yet: show the last session
+                    h = yf.Ticker(s).history(period="5d", interval=step, auto_adjust=False).dropna(subset=["Close"])
+                    h = h[h.index.date == h.index[-1].date()] if len(h) else h
+                if not len(h):
+                    raise ValueError("empty")
+                # The chart library prints UTC, so shift the bars to the chosen time zone.
+                offset = int(h.index[-1].to_pydatetime().astimezone(zone).utcoffset().total_seconds())
+                scale = 0.01 if yf_currency(s) == "GBp" else 1
+                bars = [[int(i.timestamp()) + offset, clean(r.Open * scale), clean(r.High * scale), clean(r.Low * scale), clean(r.Close * scale), clean(r.Volume)]
+                        for i, r in zip(h.index, h.itertuples())]
+                return {"intraday": True, "offset": offset, "step": seconds, "bars": bars}
+            return cached(("i", s, range, tz), 20, run)
+        df = daily(s)
+    except Exception:
+        raise HTTPException(404, "No price history is available for this listing. The latest price still works.")
+    ath = float(df["high"].max())
+    return {"intraday": False, "ath": ath, "ath_date": str(df["high"].idxmax()),
+            "bars": [[str(i), clean(r.open), clean(r.high), clean(r.low), clean(r.close), clean(r.volume)]
+                     for i, r in zip(df.index, df.itertuples())]}
+
+
+# ---------------------------------------------------------------- company pages
+
+@app.get("/api/profile/{s}")
+def profile(s: str):
+    s = sym(s)
+
+    def run():
+        out = {}
+        for fn in (obb.equity.profile, obb.equity.fundamental.metrics):
+            try:
+                out.update({k: clean(v) for k, v in fn(s, provider="yfinance").to_df().iloc[0].to_dict().items()
+                            if isinstance(clean(v), (str, int, float))})
+            except Exception:
+                pass
+        try:
+            t = yf.Ticker(s)
+            goal = {k: clean(v) for k, v in (t.analyst_price_targets or {}).items()}
+            if goal.get("mean"):
+                out["targets"] = goal
+            big = t.institutional_holders
+            if big is not None and len(big):
+                out["holders"] = [{"name": x["Holder"], "pct": clean(x["pctHeld"] * 100), "value": clean(x["Value"])} for x in big.head(8).to_dict("records")]
+        except Exception:
+            pass
+        if not out:
+            raise HTTPException(404, "No company profile for this symbol. ETFs, indices and currencies often have none.")
+        return out
+    out = cached(("p", s), 3600, run)
+    if not out.get("market_cap"):  # Yahoo sent only a part: ask again in a minute
+        _cache[("p", s)] = (time.time() - 3540, out)
+    return out
+
+
+_edgar_ready = None
+
+
+def sec_company(s):
+    global _edgar_ready
+    contact = setting("sec_contact")
+    if not contact:
+        raise HTTPException(428, "The SEC asks every program that reads its archive to give a contact email.")
+    import edgar
+    if _edgar_ready != contact:
+        edgar.set_identity(f"Desk Terminal {contact}")
+        _edgar_ready = contact
+
+    def run():
+        try:
+            c = edgar.Company(s)
+            return None if getattr(c, "not_found", False) else c
+        except edgar.CompanyNotFoundError if hasattr(edgar, "CompanyNotFoundError") else LookupError:
+            return None
+    c = cached(("c", s), 86400, run) if not re.search(r"[.=^-]", s) else None
+    if c is None:
+        raise HTTPException(404, f"{s} does not file with the SEC. Only companies listed in the US do; ETFs, crypto and European listings are not covered.")
+    return c
+
+
+@app.post("/api/contact")
+def contact(body: dict = Body()):
+    email = str(body.get("email", "")).strip()
+    if not re.fullmatch(r"[^@\s]{1,64}@[^@\s]+\.[A-Za-z]{2,}", email):
+        raise HTTPException(400, "That does not look like an email address.")
+    put_setting("sec_contact", email)
+    return {"ok": True}
+
+
+FORMS = {
+    "10-K": "Annual report", "10-Q": "Quarterly report", "8-K": "Company event", "4": "Insider trade",
+    "3": "New insider", "144": "Planned insider sale", "20-F": "Annual report (foreign)", "6-K": "Company update (foreign)",
+    "40-F": "Annual report (Canada)", "DEF 14A": "Shareholder meeting", "S-1": "New share offering", "S-3": "Share offering registration",
+    "424B5": "Share offering terms", "424B3": "Prospectus update", "424B2": "Prospectus update", "SCHEDULE 13G": "Large shareholder",
+    "SCHEDULE 13D": "Activist shareholder", "SC 13G": "Large shareholder", "SC 13D": "Activist shareholder", "11-K": "Employee plan report",
+}
+ITEMS = {
+    "1.01": "Major contract signed", "1.02": "Major contract ended", "1.03": "Bankruptcy", "1.05": "Cybersecurity incident",
+    "2.01": "Acquisition or sale completed", "2.02": "Earnings results", "2.03": "New debt", "2.05": "Restructuring costs", "2.06": "Asset write-down",
+    "3.01": "Delisting notice", "3.02": "New shares sold privately", "3.03": "Shareholder rights changed", "4.01": "Auditor changed",
+    "4.02": "Past accounts not reliable", "5.01": "Change of control", "5.02": "Executive or director change", "5.03": "Bylaws changed",
+    "5.07": "Shareholder vote", "7.01": "Investor disclosure", "8.01": "Other event",
+}
+
+
+@app.get("/api/filings/{s}")
+def filings(s: str):
+    s = sym(s)
+    c = sec_company(s)
+
+    def run():
+        out = []
+        for f in c.get_filings().head(80):
+            base = f.form.replace("/A", "")
+            items = [ITEMS[i] for i in re.split(r"[,\s]+", str(getattr(f, "items", "") or "")) if i in ITEMS]
+            out.append({"form": f.form, "date": str(f.filing_date), "url": f.homepage_url,
+                        "what": ", ".join(items) or FORMS.get(base, "Other document")})
+        return out
+    return {"company": c.name, "rows": cached(("f", s), 600, run)}
+
+
+@app.get("/api/insiders/{s}")
+def insiders(s: str):
+    s = sym(s)
+    c = sec_company(s)
+
+    def run():
+        failed = 0
+        for f in c.get_filings(form="4").head(20):
+            if sql("select 1 from insider_trades where accession=? limit 1", [f.accession_no]):
+                continue
+            try:
+                d = f.obj().to_dataframe()
+            except Exception:
+                failed += 1
+                continue
+            for n, r in enumerate(d.to_dict("records")):
+                num = lambda k: (lambda x: None if pd.isna(x) else float(x))(pd.to_numeric(r.get(k), errors="coerce"))
+                day = pd.to_datetime(r.get("Date"), errors="coerce")
+                sql("insert or ignore into insider_trades values(?,?,?,?,?,?,?,?,?,?,?,?)",
+                    [f.accession_no, n, s, None if pd.isna(day) else day.date(), r.get("Insider"), r.get("Position"), r.get("Code"),
+                     r.get("Description"), num("Shares"), num("Price"), num("Value"), f.homepage_url])
+        return failed
+    failed = cached(("in", s), 900, run)
+    rows = sql("""select date, insider, any_value(position), code, any_value(description), sum(shares),
+                  sum(value)/nullif(sum(case when value is not null then shares end),0), sum(value), any_value(url)
+                  from insider_trades where symbol=? group by accession, date, insider, code
+                  order by date desc nulls last limit 60""", [s])
+    keys = ("date", "insider", "position", "code", "what", "shares", "price", "value", "url")
+    return {"company": c.name, "failed": failed, "rows": [dict(zip(keys, map(clean, r))) for r in rows]}
+
+
+STATEMENTS = {"income": "income_statement", "balance": "balance_sheet", "cash": "cashflow_statement"}
+
+
+@app.get("/api/financials/{s}")
+def financials(s: str, kind: str = "income"):
+    s = sym(s)
+    if kind not in STATEMENTS:
+        raise HTTPException(400, "Unknown statement.")
+
+    def from_sec():
+        fin = sec_company(s).get_financials()
+        d = getattr(fin, STATEMENTS[kind])().to_dataframe()
+        d = d[~d["dimension"].astype(bool)]
+        cols = [x for x in d.columns if re.match(r"\d{4}-\d\d-\d\d", str(x))][:4]
+        rows = [{"label": r["label"], "level": int(r["level"] or 0), "head": bool(r["abstract"]),
+                 "values": [clean(pd.to_numeric(r[x], errors="coerce")) for x in cols]} for _, r in d.iterrows()]
+        rows = [r for r in rows if r["head"] or any(v is not None for v in r["values"])]
+        if not cols or not any(not r["head"] for r in rows):
+            raise ValueError("empty statement")
+        return {"source": "SEC filing via edgartools", "cols": [x[:10] for x in cols], "rows": rows}
+
+    def from_yahoo():
+        fn = {"income": obb.equity.fundamental.income, "balance": obb.equity.fundamental.balance, "cash": obb.equity.fundamental.cash}[kind]
+        d = fn(s, provider="yfinance", limit=4).to_df()
+        cols = [str(x)[:10] for x in d.pop("period_ending")]
+        rows = [{"label": k.replace("_", " ").capitalize(), "level": 0, "head": False, "values": [clean(v) for v in d[k]]}
+                for k in d.columns if pd.api.types.is_numeric_dtype(d[k])]
+        return {"source": "Yahoo Finance via OpenBB", "cols": cols, "rows": [r for r in rows if any(v is not None for v in r["values"])]}
+
+    def run():
+        try:
+            return from_sec()
+        except Exception:
+            try:
+                return from_yahoo()
+            except Exception:
+                raise HTTPException(404, "No financial statements for this symbol. ETFs, indices and crypto have none.")
+    return cached(("fa", s, kind, bool(setting("sec_contact"))), 21600, run)
+
+
+# ---------------------------------------------------------------- news
+
+def company_news(symbols, limit):
+    d = obb.news.company(",".join(symbols), provider="yfinance", limit=limit).to_df().reset_index()
+    return [{"title": r["title"], "url": r["url"], "source": r.get("source") or "Yahoo Finance",
+             "time": pd.Timestamp(r["date"]).timestamp(), "symbols": [x for x in str(r.get("symbol") or "").split(",") if x]}
+            for r in d.to_dict("records")]
+
+
+def plain(name):
+    return re.sub(r"^the ", "", re.sub(r"\s*\(.*?\)", "", name).lower()).strip()
+
+
+def merge_news(items):
+    """Newest first, without doubles and without publishers that are switched off, however they arrive."""
+    off = {plain(research.SOURCES[x][0]) for x in switched_off() if x in research.SOURCES}
+    seen = {}
+    for n in sorted(items, key=lambda x: -x["time"]):
+        if plain(n["source"]) in off and n.get("sid") != "yahoo" or n.get("sid") == "yahoo" and plain(n["source"]) in off - {"yahoo finance"}:
+            continue
+        key = re.sub(r"\W+", "", n["title"].lower())
+        if key in seen:
+            seen[key]["symbols"] = sorted({*seen[key]["symbols"], *n["symbols"]})
+        else:
+            seen[key] = n
+    return list(seen.values())
+
+
+feed_pool = ThreadPoolExecutor(12)
+FEED_STATE = {}  # source id: what happened the last time it was read
+
+
+def switched_off():
+    off = ui_settings().get("newsOff")
+    return {x for x in off if isinstance(x, str)} if isinstance(off, list) else set()
+
+
+def read_source(sid, url):
+    """One feed, at most every 90 seconds (5 minutes for the less urgent ones, or after a failure)."""
+    name, group, _ = research.SOURCES[sid]
+    broken = FEED_STATE.get(url)
+    if broken and broken["error"] and time.time() - broken["time"] < 300:
+        hit = _cache.get(("feed", url))
+        return hit[1] if hit else []
+
+    def run():
+        items = [{**n, "sid": sid} for n in research.read_feed(name, url)]
+        items = sorted((n for n in items if n["time"] < time.time() + 600), key=lambda n: -n["time"])[:40]
+        FEED_STATE[url] = {"time": time.time(), "error": None, "count": len(items)}
+        return items
+    try:
+        return cached(("feed", url), 90 if group == "major" and "news.google.com" not in url else 300, run, stale=False)
+    except Exception as e:
+        print(f"[feed] {name}: {type(e).__name__}", flush=True)
+        FEED_STATE[url] = {"time": time.time(), "error": type(e).__name__, "count": 0}
+        hit = _cache.get(("feed", url))
+        return hit[1] if hit else []
+
+
+def headlines(topic=None):
+    """Headlines of every source that is switched on. Slow ones are left for the next refresh."""
+    off = switched_off()
+    feeds = [(sid, url) for sid, (_, _, l) in research.SOURCES.items() if sid not in off for t, url in l if topic in (None, t)]
+    jobs = [feed_pool.submit(read_source, *f) for f in feeds]
+    done, _ = wait(jobs, timeout=14)
+    return tag([dict(n) for j in jobs if j in done for n in j.result()]), len(jobs) - len(done)
+
+
+AMBIGUOUS = {"target", "block", "gap", "unity", "snap", "match", "visa", "shell", "ball", "best", "key", "next", "progressive", "global", "energy", "gold", "silver", "copper", "general", "american", "united", "first", "national", "x"}
+
+
+def nickname(name):
+    """The words by which headlines call a company: 'NVIDIA Corporation' is 'NVIDIA'."""
+    words = re.sub(r"[,.()]", " ", name).split()
+    while len(words) > 1 and (words[-1].lower() in xray.TAIL or len(words[-1]) == 1):
+        words.pop()
+    return " ".join(words)
+
+
+def followed():
+    """Everything in the portfolio and in the watchlist, whoever it belongs to."""
+    return dict(sql("select symbol, name from watchlist")) | dict(sql("select symbol, name from positions where manual_price_eur is null"))
+
+
+def tag(items):
+    """Mark the headlines that name a company of the portfolio or of the watchlist."""
+    names = []
+    for s, n in followed().items():
+        if re.search(r"[=^]", s) or xray.asset(s, n) and not s.endswith(("-EUR", "-USD")) or re.search(r"\b(ucits|etf|etp|etc|fund|index)\b", n.lower()):
+            continue
+        nick = nickname(re.sub(r"\s+(EUR|USD)$", "", n))
+        if len(nick) >= 3 and nick.lower() not in AMBIGUOUS:
+            names.append((s, nick, re.compile(rf"(?<![\w-]){re.escape(nick)}(?!\w)", re.I if len(nick) > 4 else 0)))
+    for n in items:
+        hits = {s for s, nick, rx in names if (m := rx.search(n["title"])) and m.group()[0].isupper()}
+        if hits:
+            n["symbols"] = sorted({*n["symbols"], *hits})
+    return items
+
+
+@app.get("/api/topic/{name}")
+def topic_news(name: str):
+    if name not in research.TOPICS:
+        raise HTTPException(404, "Unknown topic.")
+    items, late = headlines(name)
+    return {"items": merge_news(items)[:150], "late": late}
+
+
+@app.get("/api/newsearch")
+def newsearch(q: str, days: int = 30):
+    q = q.strip()[:120]
+    if not q:
+        raise HTTPException(400, "Write what you are looking for.")
+    days = min(max(days, 1), 365)
+    return {"items": cached(("ns", q.lower(), days), 300, lambda: merge_news(research.search_news(q, days)))[:80]}
+
+
+@app.get("/api/secsearch")
+def secsearch(q: str, form: str = "", days: int = 365):
+    q = q.strip()[:120]
+    if not q:
+        raise HTTPException(400, "Write what you are looking for.")
+    if form not in ("", "8-K", "10-K", "10-Q", "S-1", "20-F", "6-K"):
+        raise HTTPException(400, "Unknown document type.")
+    contact = setting("sec_contact")
+    if not contact:
+        raise HTTPException(428, "The SEC asks every program that reads its archive to give a contact email.")
+    try:
+        return cached(("sec", q.lower(), form, days), 900, lambda: research.search_sec(q, form, min(max(days, 0), 9000), contact))
+    except Exception:
+        raise HTTPException(502, "The SEC search did not answer. It fails now and then: try again in a moment.")
+
+
+def my_news():
+    """Yahoo's headlines on each share of the portfolio and of the watchlist."""
+    if "yahoo" in switched_off():
+        return []
+    want = []
+    for s, n in followed().items():
+        if re.search(r"[=^]|\.SG$", s) or s in xray.FUNDS or xray.asset(s, n) and not s.endswith(("-EUR", "-USD")):
+            continue
+        want.append(re.sub(r"-EUR$", "-USD", s))
+    want = tuple(dict.fromkeys(want))[:60]
+
+    def one(s):
+        def run():
+            return [{**x, "symbols": sorted({*x["symbols"], s}), "sid": "yahoo"} for x in company_news([s], 6)]
+        try:
+            return cached(("mine", s), 240, run)
+        except Exception:
+            return []
+    done, _ = wait([feed_pool.submit(one, s) for s in want], timeout=25)
+    back = {s: s2 for s2 in followed() for s in [re.sub(r"-EUR$", "-USD", s2)]}
+    out = []
+    for j in done:
+        out += [{**x, "symbols": [back.get(y, y) for y in x["symbols"]]} for x in j.result()]
+    return out
+
+
+@app.get("/api/news")
+def news():
+    """Everything at once, for the side panel."""
+    mine = pool.submit(my_news)
+    items, late = headlines()
+    mine = mine.result()
+    if not items and not mine:
+        raise HTTPException(502, "No news arrived. Check the connection, or switch on some sources on the NEWS page.")
+    recent, seen, out = time.time() - 5 * 86400, {}, []
+    for n in merge_news(mine + items):
+        seen[n["source"]] = seen.get(n["source"], 0) + 1
+        if recent < n["time"] < time.time() + 600 and (seen[n["source"]] <= 15 or n["symbols"]):  # no single source may fill the list
+            out.append(n)
+    return {"late": late, "items": out[:220]}
+
+
+@app.get("/api/news/mine")
+def news_mine():
+    """Only headlines about the portfolio and the watchlist."""
+    mine = pool.submit(my_news)
+    ours = set(followed())
+    items = [n for n in headlines()[0] if n["symbols"]] + mine.result()
+    return {"items": [n for n in merge_news(items) if ours & set(n["symbols"])][:200]}
+
+
+@app.get("/api/news/{s}")
+def news_for(s: str):
+    s = sym(s)
+    try:
+        return {"failed": 0, "items": cached(("n", s), 180, lambda: merge_news(company_news([s], 40)))}
+    except Exception:
+        raise HTTPException(404, f"No recent headlines for {s}.")
+
+
+# ---------------------------------------------------------------- screens
+
+@app.get("/api/movers")
+def movers():
+    def one(key):
+        rows = yf.screen(key, count=20)["quotes"]
+        return [{"symbol": q["symbol"], "name": q.get("shortName") or "", "price": q.get("regularMarketPrice"),
+                 "pct": q.get("regularMarketChangePercent"), "volume": q.get("regularMarketVolume"), "cap": q.get("marketCap")} for q in rows]
+
+    def run():
+        keys = {"Gainers": "day_gainers", "Losers": "day_losers", "Most active": "most_actives", "Small-cap gainers": "small_cap_gainers"}
+        return [{"title": t, "rows": one(k)} for t, k in keys.items()]
+    return cached("movers", 120, run)
+
+
+@app.get("/api/rule")
+def rule():
+    """Distance of every followed share from 60% below its all-time high."""
+    names = dict(sql("select symbol, name from positions where manual_price_eur is null")) | dict(sql("select symbol, name from watchlist"))
+    held = {r[0] for r in sql("select symbol from positions")}
+
+    def one(s):
+        try:
+            d, q = daily(s), quote(s)
+            ath = max(float(d["high"].max()), q["price"])
+            return {"symbol": s, "name": names[s], "price": q["price"], "currency": q["currency"], "ath": ath, "ath_date": str(d["high"].idxmax()),
+                    "down": (q["price"] / ath - 1) * 100, "target": ath * 0.4, "gap": (ath * 0.4 / q["price"] - 1) * 100, "held": s in held}
+        except Exception:
+            return {"symbol": s, "name": names[s], "price": None, "held": s in held}
+    rows = list(pool.map(one, names))
+    return sorted(rows, key=lambda r: r.get("down", 999))
+
+
+YAHOO_BUSY = "Yahoo Finance refused this request for now. Wait a minute and try again."
+
+
+@app.post("/api/screener")
+def screener(body: dict = Body()):
+    f = {"region": body.get("region", "us"), "sector": body.get("sector") or ""}
+    if f["region"] not in research.REGIONS or (f["sector"] and f["sector"] not in research.SECTORS):
+        raise HTTPException(400, "Unknown region or sector.")
+    for k in ("cap_min", "cap_max", "price_max", "pe_max", "growth_min", "short_min", "drop_min"):
+        v = body.get(k)
+        if v is not None:
+            if not isinstance(v, (int, float)) or not math.isfinite(v):
+                raise HTTPException(400, "Filters must be numbers.")
+            f[k] = v
+    try:
+        return cached(("scr", json.dumps(f, sort_keys=True)), 300, lambda: research.screener(f))
+    except Exception:
+        raise HTTPException(502, YAHOO_BUSY)
+
+
+@app.get("/api/heat")
+def heat():
+    def run():
+        out = []
+        for j in [pool.submit(research.heat_sector, x) for x in research.SECTORS]:
+            try:
+                out.append(j.result(timeout=60))
+            except Exception:
+                pass
+        if len(out) < 6:
+            raise HTTPException(502, YAHOO_BUSY)
+        return out
+    return cached("heat", 90, run)
+
+
+@app.get("/api/holders")
+def holders():
+    return [{"title": t, "rows": [{"name": n, "cik": c} for n, c in g]} for t, g in research.HOLDERS]
+
+
+@app.get("/api/holdings/{cik}")
+def holdings(cik: str):
+    if cik not in {c for _, g in research.HOLDERS for _, c in g}:
+        raise HTTPException(404, "Unknown holder.")
+    sec_company("AAPL")  # makes sure the SEC contact is set
+    return cached(("13f", cik), 43200, lambda: research.holdings(cik))
+
+
+@app.get("/api/multi")
+def multi(symbols: str, tz: str = "America/New_York"):
+    """Today's minute line for several symbols."""
+    def one(s):
+        try:
+            d = chart(s, "LIVE", tz)
+            q = quote(s)
+            return {"symbol": s, "name": q["name"], "price": q["price"], "pct": q["pct"], "prev": q["price"] - (q["change"] or 0), "currency": q["currency"],
+                    "offset": d["offset"], "step": d["step"], "bars": [[b[0], b[4]] for b in d["bars"]]}
+        except Exception:
+            return {"symbol": s, "bars": []}
+    want = [x for x in dict.fromkeys(symbols.upper().split(",")) if SYMBOL.match(x)][:12]
+    return list(pool.map(one, want))
+
+
+@app.get("/api/compare")
+def compare(symbols: str):
+    want = [x for x in dict.fromkeys(symbols.upper().replace(" ", ",").split(",")) if SYMBOL.match(x)][:8]
+    if not want:
+        raise HTTPException(400, "Write at least one symbol.")
+
+    def one(s):
+        try:
+            df = daily(s)
+            q = quote(s)
+            try:
+                p = profile(s)
+            except Exception:
+                p = {}
+            keys = ("market_cap", "pe_ratio", "forward_pe", "revenue_growth", "gross_margin", "profit_margin", "return_on_equity", "debt_to_equity", "dividend_yield")
+            return {"symbol": s, "name": q["name"], "price": q["price"], "pct": q["pct"], "currency": q["currency"],
+                    "bars": [[str(i), float(v)] for i, v in df["close"].tail(1300).items()], **{k: p.get(k) for k in keys}}
+        except Exception:
+            return {"symbol": s, "bars": []}
+    return list(pool.map(one, want))
+
+
+@app.get("/api/calendar")
+def calendar():
+    def mine():
+        out = []
+        names = dict(sql("select symbol, name from positions where manual_price_eur is null")) | dict(sql("select symbol, name from watchlist"))
+        shares = {s: n for s, n in names.items() if not re.search(r"[=^-]|\.SG$|\.DE$", s)}
+
+        def one(s):
+            try:
+                c = yf.Ticker(s).calendar or {}
+                days = [d for d in c.get("Earnings Date") or [] if d >= date.today()]
+                return {"symbol": s, "name": shares[s], "date": str(days[0]), "eps": clean(c.get("Earnings Average")), "revenue": clean(c.get("Revenue Average"))} if days else None
+            except Exception:
+                return None
+        out = [x for x in pool.map(one, shares) if x]
+        return sorted(out, key=lambda x: x["date"])
+    try:
+        events = cached("eco", 1800, research.economic_calendar)
+    except Exception:
+        events = None
+    return {"events": events, "earnings": cached("earnings", 3600, mine)}
+
+
+# ---------------------------------------------------------------- portfolio
+
+@app.get("/api/portfolio")
+def portfolio():
+    rows = sql("""select platform, symbol, name, quantity, cost_eur, manual_price_eur, manual_date, turbo_symbol, turbo_side, turbo_ratio, turbo_start
+                  from positions order by platform, symbol""")
+    book = quotes([r[1] for r in rows if r[5] is None] + [r[7] for r in rows if r[7]])
+    need = {q["currency"] for q in book.values() if q and q["currency"] not in (None, "EUR")}
+    book |= quotes([f"EUR{c}=X" for c in need])
+    out = []
+    for platform, s, name, qty, cost, manual, manual_date, under, side, ratio, start in rows:
+        r = {"platform": platform, "symbol": s, "name": name, "quantity": qty, "cost": cost, "manual": manual is not None,
+             "manual_date": clean(manual_date), "manual_price": manual, "price": None, "currency": "EUR", "value": None, "day": None, "pct": None, "rate": 1}
+        q = book.get(s)
+        if manual is not None:
+            r |= {"price": manual, "value": qty * manual}
+            u = book.get(under) if under else None
+            rate = fx_to_eur(u["currency"], book) if u else None
+            if rate:  # follow the underlying from the price typed by hand
+                r["turbo"] = {"symbol": under, "side": side, "ratio": ratio, "start": start, "rate": rate}
+                r["price"] = max(0.0, manual + side * (u["price"] - start) * ratio * rate)
+                r["value"] = qty * r["price"]
+        elif q:
+            rate = fx_to_eur(q["currency"], book)
+            r |= {"price": q["price"], "currency": q["currency"], "pct": q["pct"]}
+            if rate:
+                r["rate"] = rate
+                r["value"] = qty * q["price"] * rate
+                r["day"] = qty * q["change"] * rate if q["change"] is not None else None
+        out.append(r)
+    return {"rows": out}
+
+
+@app.post("/api/position")
+def position(body: dict = Body()):
+    platform = str(body.get("platform", "")).strip()[:40]
+    s = sym(body.get("symbol"))
+    if not platform:
+        raise HTTPException(400, "Choose the platform.")
+    if body.get("remove"):
+        sql("delete from positions where platform=? and symbol=?", [platform, s])
+        return {"ok": True}
+    try:
+        qty, cost = float(body["quantity"]), float(body["cost"])
+        manual = float(body["manual"]) if body.get("manual") not in (None, "") else None
+        if not all(math.isfinite(x) for x in (qty, cost, manual or 0)) or qty <= 0 or cost < 0 or (manual or 0) < 0:
+            raise ValueError
+    except (KeyError, TypeError, ValueError):
+        raise HTTPException(400, "Quantity and total cost must be numbers, and quantity must be above zero.")
+    name = str(body.get("name") or "").strip()[:80]
+    if manual is None:
+        try:
+            name = name or quote(s)["name"]
+        except Exception:
+            raise HTTPException(404, f"{s} has no price on Yahoo Finance. Fill in the manual price to add it anyway.")
+    turbo = [None, None, None, None]
+    if manual is not None and body.get("under"):
+        under, side, ratio = sym(body["under"]), body.get("side"), body.get("ratio")
+        if side not in (1, -1) or not isinstance(ratio, (int, float)) or not 0 < ratio <= 100:
+            raise HTTPException(400, "For a turbo choose long or short and write the ratio, for example 0.01 for the Nasdaq or 0.1 for a share.")
+        old = sql("select manual_price_eur, turbo_symbol, turbo_start from positions where platform=? and symbol=?", [platform, s])
+        if old and old[0][0] == manual and old[0][1] == under and old[0][2]:
+            start = old[0][2]  # same typed price: keep the original starting point
+        else:
+            try:
+                start = quote(under)["price"]
+            except Exception:
+                raise HTTPException(404, f"No price found for {under}, so the turbo cannot follow it.")
+        turbo = [under, side, ratio, start]
+    sql("insert or replace into positions values(?,?,?,?,?,?,?,?,?,?,?)",
+        [platform, s, name or s, qty, cost, manual, date.today() if manual is not None else None, *turbo])
+    return {"ok": True}
+
+
+def eur_rate(currency, day):
+    """Euro for one unit of a currency on a given day."""
+    if currency == "EUR":
+        return 1.0
+    if day >= date.today():
+        return fx_to_eur(currency, {f"EUR{currency}=X": quote(f"EUR{currency}=X")})
+    h = yf.Ticker(f"EUR{currency}=X").history(start=str(day - timedelta(days=7)), end=str(day + timedelta(days=1)))["Close"].dropna()
+    return 1 / float(h.iloc[-1])
+
+
+def price_on(s, day):
+    """(price, currency) of a listing on a day: live if today, the closing price otherwise."""
+    q = quote(s)
+    if day >= date.today():
+        return q["price"], q["currency"]
+    h = yf.Ticker(s).history(start=str(day - timedelta(days=7)), end=str(day + timedelta(days=1)), auto_adjust=False)["Close"].dropna()
+    return float(h.iloc[-1]) * (0.01 if yf_currency(s) == "GBp" else 1), q["currency"]
+
+
+CURRENCIES = {"EUR", "USD", "GBP", "CHF", "JPY", "CAD", "AUD", "HKD", "SEK", "NOK", "DKK", "PLN"}
+
+
+@app.post("/api/trade")
+def add_trade(body: dict = Body()):
+    """A purchase adds to a position, a sale takes its share of the cost away."""
+    platform, s, side = str(body.get("platform", "")).strip()[:40], sym(body.get("symbol")), body.get("side")
+    if not platform:
+        raise HTTPException(400, "Write the platform or broker, for example Directa.")
+    try:
+        qty, day = float(body["quantity"]), date.fromisoformat(body.get("date") or str(date.today()))
+        amount = None if body.get("amount") in (None, "") else float(body["amount"])
+        if side not in ("buy", "sell") or not 0 < qty < 1e12 or (amount is not None and not 0 <= amount < 1e12):
+            raise ValueError
+    except (KeyError, TypeError, ValueError):
+        raise HTTPException(400, "Quantity and price must be numbers above zero.")
+    if day > date.today():
+        raise HTTPException(400, "The date is in the future.")
+    held = sql("select name, quantity, cost_eur, manual_price_eur from positions where platform=? and symbol=?", [platform, s])
+    if side == "sell" and (not held or qty > held[0][1] * (1 + 1e-9)):
+        raise HTTPException(400, f"You have {held[0][1]:g} of {s} on {platform}, so you cannot sell {qty:g}." if held else f"There is no {s} on {platform} to sell.")
+    try:
+        q = quote(s)
+    except Exception:
+        q = None
+        if not held:
+            raise HTTPException(404, f"{s} has no price on Yahoo Finance. Choose the company from the list, or use the form for certificates below.")
+    currency = str(body.get("currency") or "EUR").upper()
+    try:
+        if amount is None:  # nothing typed: use the market price of that day
+            if not q:
+                raise HTTPException(400, "Write the price: there is no market price for this one.")
+            unit, currency = price_on(s, day)
+            amount = unit * qty
+        elif body.get("per") == "share":
+            amount *= qty
+        if currency not in CURRENCIES and not (q and currency == q["currency"]):
+            raise HTTPException(400, "Unknown currency.")
+        euro = amount * eur_rate(currency, day)
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(502, "No price or exchange rate found for that day. Write the total paid in euro.")
+    name = str(body.get("name") or "").strip()[:80] or (held[0][0] if held else quote_name(s) or q["name"])
+    if side == "buy":
+        cost = euro
+        if held:
+            sql("update positions set quantity=quantity+?, cost_eur=cost_eur+? where platform=? and symbol=?", [qty, cost, platform, s])
+        else:
+            sql("insert into positions(platform, symbol, name, quantity, cost_eur) values(?,?,?,?,?)", [platform, s, name, qty, cost])
+    else:
+        cost = held[0][2] * min(1, qty / held[0][1])
+        if qty >= held[0][1] * (1 - 1e-9):
+            sql("delete from positions where platform=? and symbol=?", [platform, s])
+        else:
+            sql("update positions set quantity=quantity-?, cost_eur=cost_eur-? where platform=? and symbol=?", [qty, cost, platform, s])
+    sql("insert into trades(platform, symbol, name, date, side, quantity, amount_eur, cost_eur, currency, amount) values(?,?,?,?,?,?,?,?,?,?)", [platform, s, name, day, side, qty, euro, cost, currency, amount])
+    return {"ok": True, "euro": euro, "unit": amount / qty, "currency": currency, "gain": euro - cost if side == "sell" else None}
+
+
+@app.get("/api/trades")
+def list_trades():
+    keys = ("id", "platform", "symbol", "name", "date", "side", "quantity", "euro", "cost", "currency", "amount")
+    rows = [dict(zip(keys, map(clean, r))) for r in sql("select id, platform, symbol, name, date, side, quantity, amount_eur, cost_eur, currency, amount from trades order by date desc, id desc limit 300")]
+    last = sql("select max(saved) from backups")[0][0]
+    return {"rows": rows, "realised": sql("select sum(amount_eur-cost_eur) from trades where side='sell'")[0][0] or 0, "backup": last}
+
+
+@app.post("/api/trade/undo/{number}")
+def undo_trade(number: int):
+    """Delete an entry and take its effect out of the position."""
+    found = sql("select platform, symbol, name, side, quantity, cost_eur from trades where id=?", [number])
+    if not found:
+        raise HTTPException(404, "This entry no longer exists.")
+    platform, s, name, side, qty, cost = found[0]
+    held = sql("select quantity, cost_eur from positions where platform=? and symbol=?", [platform, s])
+    if side == "buy":
+        if not held or held[0][0] < qty * (1 - 1e-9):
+            raise HTTPException(400, "Part of this purchase was sold later. Delete that sale first.")
+        if held[0][0] <= qty * (1 + 1e-9):
+            sql("delete from positions where platform=? and symbol=?", [platform, s])
+        else:
+            sql("update positions set quantity=quantity-?, cost_eur=greatest(0, cost_eur-?) where platform=? and symbol=?", [qty, cost, platform, s])
+    elif held:
+        sql("update positions set quantity=quantity+?, cost_eur=cost_eur+? where platform=? and symbol=?", [qty, cost, platform, s])
+    else:
+        sql("insert into positions(platform, symbol, name, quantity, cost_eur) values(?,?,?,?,?)", [platform, s, name, qty, cost])
+    sql("delete from trades where id=?", [number])
+    return {"ok": True}
+
+
+SAVED = {"positions": "platform, symbol, name, quantity, cost_eur, manual_price_eur, manual_date, turbo_symbol, turbo_side, turbo_ratio, turbo_start",
+         "trades": "id, platform, symbol, name, date, side, quantity, amount_eur, cost_eur, currency, amount", "watchlist": "symbol, name, pos"}
+
+
+def back_up():
+    data = {t: [[clean(v) for v in r] for r in sql(f"select {c} from {t}")] for t, c in SAVED.items()}
+    sql("insert or replace into backups values(?,?)", [time.time(), json.dumps(data)])
+    sql("delete from backups where saved not in (select saved from backups order by saved desc limit 10)")
+
+
+@app.post("/api/portfolio/reset")
+def reset_portfolio(body: dict = Body()):
+    """Empty the portfolio. A copy is kept, so it can come back."""
+    if body.get("confirm") is not True:
+        raise HTTPException(400, "Confirm first.")
+    back_up()
+    sql("delete from positions")
+    sql("delete from trades")
+    if body.get("watchlist"):
+        sql("delete from watchlist")
+    put_setting("own", "1")  # the starting list of this folder no longer applies
+    return {"ok": True}
+
+
+@app.post("/api/portfolio/restore")
+def restore_portfolio():
+    """Swap the present portfolio with the last saved copy."""
+    row = sql("select saved, data from backups order by saved desc limit 1")
+    if not row:
+        raise HTTPException(404, "There is no saved copy.")
+    saved, data = row[0][0], json.loads(row[0][1])
+    back_up()
+    for t, columns in SAVED.items():
+        sql(f"delete from {t}")
+        for r in data[t]:
+            sql(f"insert into {t}({columns}) values({','.join('?' * len(r))})", r)
+    sql("delete from backups where saved=?", [saved])
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------- look inside the funds
+
+def fund_data(s, name):
+    """Holdings of a fund, refreshed daily and kept on disk in case the issuer does not answer."""
+    row = sql("select saved, data from funds where symbol=?", [s])
+    if row and time.time() - row[0][0] < 20 * 3600:
+        return json.loads(row[0][1])
+    try:
+        d = cached(("fund", s), 600, lambda: read_fund(s, name), stale=False)
+        sql("insert or replace into funds values(?,?,?)", [s, time.time(), json.dumps(d)])
+        return d
+    except Exception as e:
+        print(f"[fund] {s}: {type(e).__name__}: {e}", flush=True)
+        return json.loads(row[0][1]) if row else None
+
+
+def read_fund(s, name):
+    """The issuer's full list when it is known, otherwise Yahoo's ten largest."""
+    ref = xray.fund_ref(s, name) or xray.fund_ref(s, quote_name(s))
+    if ref:
+        try:
+            return xray.fund(s, ref)
+        except Exception as e:
+            print(f"[fund] {s}: {type(e).__name__}: {e}", flush=True)
+            if s in xray.FUNDS:
+                raise
+    return xray.fund(s)
+
+
+def quote_name(s):
+    try:
+        return next((q.get("longname") or "" for q in yf.Search(s, max_results=3, news_count=0).quotes if q["symbol"] == s), "")
+    except Exception:
+        return ""
+
+
+def classify(name, symbol=None):
+    """(sector, country) of one company, remembered once found."""
+    hit = xray.KNOWN.get(symbol) or xray.KNOWN.get(xray.key(name))
+    if hit:
+        return hit[0], hit[1]
+
+    def run():
+        sector, country = None, None
+        try:
+            sector = xray.look_up(name, symbol)[0]
+            if symbol:
+                country = profile(symbol).get("hq_country")
+        except Exception:
+            pass
+        return sector, country
+    return cached(("class", symbol or xray.key(name)), 86400, run)
+
+
+def is_fund(s):
+    def run():
+        return next((q.get("quoteType") in ("ETF", "MUTUALFUND") for q in yf.Search(s, max_results=3, news_count=0).quotes if q["symbol"] == s), False)
+    try:
+        return cached(("isfund", s), 86400, run)
+    except Exception:
+        return False
+
+
+@app.get("/api/xray")
+def look_through(platform: str = ""):
+    everything = portfolio()["rows"]
+    platforms = list(dict.fromkeys(r["platform"] for r in everything))
+    rows = [r for r in everything if r["value"] and (not platform or r["platform"] == platform)]
+    names = {r["symbol"]: r["name"] for r in rows if not r["manual"]}
+    assets = {s: a for s, n in names.items() if (a := xray.asset(s, n))}
+    maybe = [s for s in names if s not in assets and s not in xray.KNOWN and not s.endswith(("-EUR", "-USD"))]
+    inside = {s for s, yes in zip(maybe, pool.map(lambda s: s in xray.FUNDS or is_fund(s), maybe)) if yes}
+    funds = {s: d for s, d in zip(inside, pool.map(lambda s: fund_data(s, names[s]), list(inside))) if d}
+    items, isins, cards, missing = {}, {}, {}, []
+
+    def add(k, name, value, kind, sector, country, via, symbol=None):
+        x = items.setdefault(k, {"name": name, "value": 0.0, "kind": kind, "sector": sector, "country": country, "symbol": None, "via": {}})
+        x["value"] += value
+        x["via"][via] = x["via"].get(via, 0.0) + value
+        x["symbol"], x["sector"], x["country"] = x["symbol"] or symbol, x["sector"] or sector, x["country"] or country
+
+    for r in sorted(rows, key=lambda r: r["symbol"] in inside):  # direct holdings first, so their names win
+        s, v = r["symbol"], r["value"]
+        if s in assets:
+            name, group = assets[s]
+            add(name, name, v, group, group, "No country", r["name"])
+        elif s in inside:
+            d = funds.get(s)
+            if not d:
+                missing.append(r["name"])
+                add(s, r["name"], v, "Not broken down", "Unknown", "Unknown", r["name"])
+                continue
+            others = dict(d.get("sectors") or {})
+            for h in d["rows"]:
+                k = isins.setdefault(h["isin"], h["key"]) if h["isin"] else h["key"]
+                k = k if k in items else h["key"]
+                sector, country = (h["sector"], h["country"]) if h["sector"] else classify(h["name"], h.get("symbol"))
+                add(k, h["name"], v * h["weight"] / 100, "Shares through funds", sector, h["country"] or country, r["name"])
+                if sector in others:
+                    others[sector] = max(0, others[sector] - h["weight"])
+            rest = 1 - sum(h["weight"] for h in d["rows"]) / 100
+            if "sectors" in d:  # only the ten largest are known: the others stay together, split by sector
+                left = sum(others.values())
+                for sector, weight in (others if left else {"Unknown": 1}).items():
+                    if weight:
+                        add((s, sector), f"{r['name']}, other {sector.lower()} holdings", v * rest * weight / (left or 1), "Not broken down", sector, "Unknown", r["name"])
+            elif rest > 0.0005:
+                add("rest", "Cash and other items inside funds", v * rest, "Cash and other in funds", "Cash and other", "No country", r["name"])
+            card = cards.setdefault(s, {"symbol": s, "name": r["name"], "issuer": d["issuer"], "date": d["date"], "count": d["count"], "value": 0.0,
+                                        "top": [[h["name"], h["weight"]] for h in sorted(d["rows"], key=lambda h: -h["weight"])[:10]]})
+            card["value"] += v
+        elif r["manual"]:
+            add(s, r["name"], v, "Certificates", "Certificates", "No country", r["name"])
+        elif s.endswith(("-EUR", "-USD")):
+            add(s, r["name"], v, "Crypto", "Crypto", "No country", r["name"])
+        else:
+            sector, country = classify(r["name"], s)
+            name = (xray.KNOWN.get(s) or [None, None, r["name"]])[2]
+            add(xray.key(name), name, v, "Shares held directly", sector, country, "Held directly", s)
+    total = sum(x["value"] for x in items.values())
+    kinds, sectors, countries = {}, {}, {}
+    for r in rows:
+        s = r["symbol"]
+        kind = assets[s][1] if s in assets else "Funds" if s in inside else "Certificates" if r["manual"] else "Crypto" if s.endswith(("-EUR", "-USD")) else "Single shares"
+        kinds[kind] = kinds.get(kind, 0) + r["value"]
+    for x in items.values():
+        x["sector"], x["country"] = x["sector"] or "Unknown", x["country"] or "Unknown"
+        sectors[x["sector"]] = sectors.get(x["sector"], 0) + x["value"]
+        countries[x["country"]] = countries.get(x["country"], 0) + x["value"]
+    order = lambda d: sorted(([k, v] for k, v in d.items()), key=lambda x: -x[1])
+    return {"platforms": platforms, "total": total, "kinds": order(kinds), "sectors": order(sectors), "countries": order(countries), "missing": missing,
+            "funds": sorted(cards.values(), key=lambda c: -c["value"]),
+            "items": [{**x, "via": order(x["via"])} for x in sorted(items.values(), key=lambda x: -x["value"])]}
+
+
+# ---------------------------------------------------------------- alerts
+
+RINGING = []
+ALERT_KEYS = ("id", "symbol", "name", "kind", "level", "note", "fired", "fired_price", "seen")
+
+
+def alert_rows(where=""):
+    return [dict(zip(ALERT_KEYS, r)) for r in sql(f"select {', '.join(ALERT_KEYS)} from alerts {where} order by fired desc nulls first, id desc")]
+
+
+def is_hit(a, price, pct):
+    return price >= a["level"] if a["kind"] == "above" else price <= a["level"] if a["kind"] == "below" else abs(pct or 0) >= a["level"]
+
+
+def watch_alerts():
+    """Runs as long as the black window is open, even with the browser closed."""
+    followed = set()
+    RINGING.extend(alert_rows("where fired is not null and not seen"))
+    while True:
+        try:
+            waiting = alert_rows("where fired is null")
+            need = {a["symbol"] for a in waiting}
+            if need != followed:
+                hub.add(need - followed, need - followed)
+                hub.drop(followed - need, followed - need)
+                followed = need
+            for a in waiting:
+                t = hub.ticks.get(a["symbol"])
+                if t and is_hit(a, t["price"], t["pct"]):
+                    sql("update alerts set fired=?, fired_price=? where id=?", [time.time(), t["price"], a["id"]])
+                    RINGING.append({**a, "fired": time.time(), "fired_price": t["price"]})
+                    print(f"[alert] {a['name']}: {t['price']}", flush=True)
+        except Exception as e:
+            print(f"[alert] {type(e).__name__}: {e}", flush=True)
+        time.sleep(1)
+
+
+@app.get("/api/alerts")
+def list_alerts():
+    rows = alert_rows()
+    book = quotes([a["symbol"] for a in rows])
+    return [{**a, "price": (book.get(a["symbol"]) or {}).get("price"), "currency": (book.get(a["symbol"]) or {}).get("currency")} for a in rows]
+
+
+@app.post("/api/alert")
+def add_alert(body: dict = Body()):
+    s, kind, level = sym(body.get("symbol")), body.get("kind"), body.get("level")
+    try:
+        q = quote(s)
+    except Exception:
+        raise HTTPException(404, f"No price found for {s}.")
+    note = ""
+    if kind == "rule":
+        try:
+            ath = float(daily(s)["high"].max())
+        except Exception:
+            raise HTTPException(404, f"No price history for {s}, so its all-time high is unknown.")
+        kind, level, note = "below", ath * 0.4, "60% below the all-time high"
+    if kind not in ("above", "below", "move") or not isinstance(level, (int, float)) or not math.isfinite(level) or level <= 0:
+        raise HTTPException(400, "Choose a condition and write a number above zero.")
+    a = {"kind": kind, "level": level}
+    if is_hit(a, q["price"], q["pct"]):
+        raise HTTPException(400, f"{q['name']} is already there: it trades at {q['price']:.4g} {q['currency']}{', ' + note if note else ''}.")
+    if sql("select 1 from alerts where symbol=? and kind=? and abs(level-?)<1e-9 and fired is null", [s, kind, level]):
+        raise HTTPException(400, "This alert already exists.")
+    names = dict(sql("select symbol, name from positions") + sql("select symbol, name from watchlist"))
+    sql("insert into alerts(symbol, name, kind, level, note) values(?,?,?,?,?)", [s, names.get(s) or q["name"], kind, level, note])
+    return {"ok": True}
+
+
+@app.post("/api/alert/{action}/{number}")
+def change_alert(action: str, number: int):
+    if action == "delete":
+        sql("delete from alerts where id=?", [number])
+    elif action == "seen":
+        sql("update alerts set seen=true where id=?", [number])
+    else:
+        raise HTTPException(404, "Unknown action.")
+    RINGING[:] = [a for a in RINGING if a["id"] != number]
+    return {"ok": True}
+
+
+@app.post("/api/sql")
+def run_sql(body: dict = Body()):
+    q = str(body.get("query", "")).strip()
+    try:
+        with db_lock:
+            parsed = db.extract_statements(q)
+            if len(parsed) != 1 or parsed[0].type != duckdb.StatementType.SELECT:
+                raise HTTPException(400, "Only one SELECT question at a time. Data cannot be changed from here.")
+            cur = db.execute(q)
+            cols, rows = [d[0] for d in cur.description], cur.fetchmany(500)
+    except duckdb.Error as e:
+        raise HTTPException(400, str(e)[:400])
+    return {"cols": cols, "rows": [[x if isinstance(x, (int, float, str, bool, type(None))) and clean(x) is not None else (None if x is None else str(x)) for x in r] for r in rows]}
+
+
+app.mount("/", StaticFiles(directory=HERE / "static", html=True))
+
+def serve():
+    hub.start()
+    threading.Thread(target=watch_alerts, daemon=True).start()
+    uvicorn.run(app, host="127.0.0.1", port=PORT, log_level="warning")
+
+
+if __name__ == "__main__":
+    print(f"\nDesk Terminal is running at {URL}\nKeep this window open. Close it to stop the terminal.\n", flush=True)
+    if os.environ.get("DESK_NO_BROWSER") != "1":
+        threading.Timer(1.5, webbrowser.open, [URL]).start()
+    serve()

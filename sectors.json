@@ -1,0 +1,407 @@
+{
+"ionq": [
+"Information Technology",
+null
+],
+"rigetti computing": [
+"Information Technology",
+null
+],
+"d wave quantum": [
+"Information Technology",
+null
+],
+"quantinuum": [
+"Information Technology",
+null
+],
+"infleqtion": [
+"Information Technology",
+null
+],
+"hitachi": [
+"Industrials",
+null
+],
+"infineon technologie": [
+"Information Technology",
+null
+],
+"nippon telegraph telephone": [
+"Communication Services",
+null
+],
+"samsung electronic": [
+"Information Technology",
+null
+],
+"quantum computing": [
+"Information Technology",
+null
+],
+"xanadu quantum technologie": [
+"Information Technology",
+null
+],
+"iqm quantum computer": [
+"Information Technology",
+null
+],
+"pasqal": [
+"Information Technology",
+null
+],
+"arqit quantum": [
+"Information Technology",
+null
+],
+"quantum emotion": [
+"Information Technology",
+null
+],
+"btq technologie": [
+"Information Technology",
+null
+],
+"horizon quantum": [
+"Information Technology",
+null
+],
+"creotech quantum": [
+"Industrials",
+null
+],
+"cameco": [
+"Energy",
+null
+],
+"nexgen energy": [
+"Energy",
+null
+],
+"oklo": [
+"Utilities",
+null
+],
+"mitsubishi heavy industrie": [
+"Industrials",
+null
+],
+"ihi": [
+"Industrials",
+null
+],
+"atkinsreali": [
+"Industrials",
+null
+],
+"x energy": [
+"Industrials",
+null
+],
+"jgc": [
+"Industrials",
+null
+],
+"denison mines": [
+"Energy",
+null
+],
+"paladin energy": [
+"Energy",
+null
+],
+"uranium energy": [
+"Energy",
+null
+],
+"yellow cake": [
+"Energy",
+null
+],
+"nuscale power": [
+"Industrials",
+null
+],
+"centru energy": [
+"Energy",
+null
+],
+"kepco engineering construction": [
+"Industrials",
+null
+],
+"silex system": [
+"Information Technology",
+null
+],
+"bannerman energy": [
+"Energy",
+null
+],
+"nano nuclear energy": [
+"Industrials",
+null
+],
+"ast spacemobile": [
+"Information Technology",
+null
+],
+"viasat": [
+"Information Technology",
+null
+],
+"globalstar": [
+"Communication Services",
+null
+],
+"planet labs": [
+"Industrials",
+null
+],
+"sky perfect jsat": [
+"Communication Services",
+null
+],
+"ses": [
+"Communication Services",
+null
+],
+"nextnav": [
+"Information Technology",
+null
+],
+"eutelsat communication": [
+"Information Technology",
+null
+],
+"blacksky technologie": [
+"Industrials",
+null
+],
+"telesat": [
+"Information Technology",
+null
+],
+"satellogic": [
+"Industrials",
+null
+],
+"bhp": [
+"Materials",
+null
+],
+"antofagasta": [
+"Materials",
+null
+],
+"glencore": [
+"Materials",
+null
+],
+"hudbay mineral": [
+"Materials",
+null
+],
+"zijin mining": [
+"Materials",
+null
+],
+"lundin mining": [
+"Materials",
+null
+],
+"first quantum mineral": [
+"Materials",
+null
+],
+"anglo american": [
+"Materials",
+null
+],
+"southern copper": [
+"Materials",
+null
+],
+"kghm polska miedz": [
+"Materials",
+null
+],
+"sandfire resource": [
+"Materials",
+null
+],
+"capstone copper": [
+"Materials",
+null
+],
+"aurubi": [
+"Industrials",
+null
+],
+"mitsubishi material": [
+"Materials",
+null
+],
+"trekor metal": [
+"Materials",
+null
+],
+"ero copper": [
+"Materials",
+null
+],
+"ngex mineral": [
+"Materials",
+null
+],
+"altiu mineral": [
+"Materials",
+null
+],
+"atalaya mining copper": [
+"Materials",
+null
+],
+"al masane al kobra mining": [
+"Materials",
+null
+],
+"firefly metal": [
+"Materials",
+null
+],
+"amerigo resource": [
+"Materials",
+null
+],
+"nittetsu mining": [
+"Materials",
+null
+],
+"collective mining": [
+"Materials",
+null
+],
+"osisko metal": [
+"Materials",
+null
+],
+"solari resource": [
+"Materials",
+null
+],
+"develop global": [
+"Materials",
+null
+],
+"faraday copper": [
+"Materials",
+null
+],
+"northern dynasty mineral": [
+"Materials",
+null
+],
+"valiente resource": [
+"Materials",
+null
+],
+"bellavista resource": [
+"Materials",
+null
+],
+"energy fuels": [
+"Energy",
+null
+],
+"nac kazatomprom jsc": [
+"Energy",
+null
+],
+"wistron neweb": [
+"Information Technology",
+null
+],
+"teck resource cls": [
+"Materials",
+null
+],
+"ivanhoe mines": [
+"Materials",
+null
+],
+"jiangxi copper": [
+"Materials",
+null
+],
+"ivanhoe electric": [
+"Materials",
+null
+],
+"NVDA": [
+"Information Technology",
+"United States",
+"NVIDIA"
+],
+"ANT": [
+"Information Technology",
+"United States",
+"Anthropic"
+],
+"SPCX": [
+"Industrials",
+"United States",
+"SpaceX"
+],
+"XRX": [
+"Industrials",
+"United States",
+"Xerox"
+],
+"NBIS": [
+"Communication Services",
+"Netherlands",
+"Nebius"
+],
+"IREN": [
+"Financials",
+"Australia",
+"IREN"
+],
+"INTC": [
+"Information Technology",
+"United States",
+"Intel"
+],
+"IONQ": [
+"Information Technology",
+"United States",
+"IonQ"
+],
+"KXIAY": [
+"Information Technology",
+"Japan",
+"Kioxia"
+],
+"GME": [
+"Consumer Discretionary",
+"United States",
+"GameStop"
+],
+"UBI.PA": [
+"Communication Services",
+"France",
+"Ubisoft"
+],
+"1952.HK": [
+"Health Care",
+"China",
+"Everest Medicines"
+],
+"CSG.AS": [
+"Industrials",
+"Czech Republic",
+"CSG"
+]
+}

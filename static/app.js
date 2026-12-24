@@ -1,0 +1,879 @@
+'use strict';
+const $ = (s, r = document) => r.querySelector(s);
+const view = $('#view'), cmd = $('#cmd'), suggest = $('#suggest');
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const link = u => /^https?:\/\//i.test(u || '') ? esc(u) : '#';
+const store = {
+  get(k, d) { try { return JSON.parse(localStorage.getItem('desk.' + k)) ?? d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('desk.' + k, JSON.stringify(v)); } catch { /* private mode */ } },
+};
+
+async function api(path, body) {
+  let r;
+  try {
+    r = await fetch('/api/' + path, { method: body ? 'POST' : 'GET', headers: { 'X-Desk': '1', ...(body && { 'Content-Type': 'application/json' }) }, body: body && JSON.stringify(body) });
+  } catch { throw new Error('The terminal is not answering. Open Desk Terminal on the computer.'); }
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Error(typeof data.detail === 'string' ? data.detail : 'Something went wrong. Try again.'), { status: r.status });
+  return data;
+}
+
+// ---------- formatting
+const fmt = (v, d = 2) => v == null ? '–' : v.toLocaleString('en-GB', { minimumFractionDigits: d, maximumFractionDigits: d });
+const px = v => v == null ? '–' : fmt(v, Math.abs(v) < 10 ? (Math.abs(v) < 1 ? 4 : 3) : 2);
+const signed = (v, d = 2) => v == null ? '–' : (v > 0 ? '+' : v < 0 ? '−' : '') + fmt(Math.abs(v), d);
+const pct = v => v == null ? '–' : signed(v) + '%';
+const eur = v => v == null ? '–' : (v < 0 ? '−' : '') + '€' + fmt(Math.abs(v));
+const eurS = v => v == null ? '–' : (v > 0 ? '+' : '') + eur(v);
+const big = v => { if (v == null) return '–'; const a = Math.abs(v); for (const [n, u] of [[1e12, 'T'], [1e9, 'B'], [1e6, 'M'], [1e3, 'K']]) if (a >= n) return fmt(v / n) + u; return fmt(v, a % 1 ? 2 : 0); };
+const tone = v => v > 0 ? 'up' : v < 0 ? 'down' : '';
+const day = s => s ? new Date(s + 'T12:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '–';
+const ago = t => { const m = Math.max(0, (Date.now() / 1000 - t) / 60); return m < 60 ? `${Math.round(m)} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`; };
+const num = s => { s = String(s).trim().replace(/[\s€$]/g, ''); if (!s) return null; const c = s.lastIndexOf(','), p = s.lastIndexOf('.'); return Number(c > p ? s.replace(/\./g, '').replace(',', '.') : s.replace(/,/g, '')); };
+function spark(a, up) {
+  if (!a || a.length < 2) return '<span></span>';
+  const lo = Math.min(...a), hi = Math.max(...a), w = 46, h = 16;
+  return `<svg class="spark" viewBox="0 0 ${w} ${h}" aria-hidden="true"><polyline fill="none" stroke="var(--${up ? 'up' : 'down'})" stroke-width="1.3" points="${a.map((v, i) => `${(i / (a.length - 1) * w).toFixed(1)},${(h - 1 - (v - lo) / (hi - lo || 1) * (h - 2)).toFixed(1)}`).join(' ')}"/></svg>`;
+}
+const small = matchMedia('(max-width: 820px)');
+if (small.matches) $('#cmd').placeholder = 'Search a company';
+const wait = t => `<p class="wait">${t}</p>`;
+const symBtn = (s, fn = 'GP') => `<button class="linkish" data-go="${esc(s)} ${fn}">${esc(s)}</button>`;
+
+// ---------- functions
+const FN = {
+  PORT: { name: 'Portfolio', run: showPortfolio, live: 120 },
+  PIE: { name: 'Breakdown', run: showBreakdown },
+  ALRT: { name: 'Alerts', run: showAlerts },
+  MON: { name: 'Live wall', run: showWall },
+  HEAT: { name: 'Market map', run: showHeat, live: 90 },
+  MOV: { name: 'Movers', run: showMovers, live: 120 },
+  NEWS: { name: 'News', run: showNews, live: 60, ask: 1 },
+  HOUR: { name: 'NYSE hours', run: showHours },
+  ECO: { name: 'Calendar', run: showCalendar },
+  GP: { name: 'Chart', sym: 1, run: showChart, live: 60 },
+  DES: { name: 'Company', sym: 1, run: showProfile },
+  FA: { name: 'Financials', sym: 1, run: showFinancials },
+  CN: { name: 'Company news', sym: 1, run: showCompanyNews },
+  CF: { name: 'SEC filings', sym: 1, run: showFilings },
+  INS: { name: 'Insider trades', sym: 1, run: showInsiders },
+  SRCH: { name: 'Research', run: showSearch, ask: 1 },
+  SCR: { name: 'Screener', run: showScreener },
+  COMP: { name: 'Compare', run: showCompare },
+  RULE: { name: '−60% rule', run: showRule },
+  HOLD: { name: 'Big holders', run: showHolders },
+  SQL: { name: 'Database', run: showSql },
+  SET: { name: 'Customize', run: showCustomize },
+  HELP: { name: 'Help', run: showHelp },
+};
+
+// ---------- preferences, shared by the computer and the phone
+const NEWYORK = 'America/New_York', HERE_TZ = Intl.DateTimeFormat().resolvedOptions().timeZone;
+const DEFAULTS = { home: 'PORT', tz: NEWYORK, clocks: [HERE_TZ], menu: [], menuOff: [], panels: [], panelsOff: [], rows: {}, rowsOff: [], tape: true, board: true, news: true, tabs: ['PORT', 'PIE', 'NEWS'], newsOff: [] };
+let prefs = { ...DEFAULTS, ...store.get('prefs', {}) }, sources = [], sourceGroups = {}, topics = ['Markets'];
+const takePrefs = d => { const p = d.prefs || {}; for (const k in DEFAULTS) prefs[k] = p[k] != null && typeof p[k] === typeof DEFAULTS[k] && Array.isArray(p[k]) === Array.isArray(DEFAULTS[k]) ? p[k] : structuredClone(DEFAULTS[k]); try { new Date().toLocaleString('en-GB', { timeZone: prefs.tz }); } catch { prefs.tz = NEWYORK; } sources = d.sources; sourceGroups = d.groups; topics = d.topics; store.set('prefs', prefs); };
+let saving = Promise.resolve();
+function savePrefs() { store.set('prefs', prefs); const copy = structuredClone(prefs); return saving = saving.catch(() => 0).then(() => api('ui', copy)).catch(e => { $('#status').textContent = 'Not saved: ' + e.message; }); }
+// The saved order first, then whatever is new since then.
+const arrange = (all, order) => [...order.filter(k => all.includes(k)), ...all.filter(k => !order.includes(k))];
+const at = (t, o) => new Date(t * 1000).toLocaleString('en-GB', { timeZone: prefs.tz, ...o });
+const city = z => z === 'UTC' ? 'UTC' : z.split('/').pop().replace(/_/g, ' ');
+const zoneName = () => city(prefs.tz) + ' time';
+function paintMenu() {
+  $('#functions').innerHTML = arrange(Object.keys(FN), prefs.menu).filter(k => !prefs.menuOff.includes(k) || k === 'SET').map(k => `<button data-fn="${k}" draggable="true" data-drag="menu" data-key="${k}"><b>${k}</b>${FN[k].name}</button>`).join('');
+  const short = { PORT: 'Portfolio', PIE: 'Breakdown', NEWS: 'News' };
+  $('#tabs').innerHTML = [...prefs.tabs.filter(k => FN[k]).slice(0, 3).map(k => `<button data-tab="${k}">${short[k] || FN[k].name}</button>`), '<button data-tab="board">Prices</button><button data-tab="menu">All</button>'].join('');
+  $('#tape').hidden = !prefs.tape; $('#board').hidden = !prefs.board && !small.matches; $('#news').hidden = !prefs.news;
+  $('#grid').style.gridTemplateColumns = small.matches ? '' : [prefs.board && 'minmax(0,318px)', 'minmax(0,1fr)', prefs.news && innerWidth > 1250 && '350px'].filter(Boolean).join(' ');
+}
+addEventListener('resize', () => paintMenu());
+
+let state = store.get('state', { fn: 'PORT', symbol: 'NVDA' });
+if (!FN[state.fn]) state = { fn: 'PORT', symbol: 'NVDA' };
+let pane = '', active = null, turn = 0, chart = null, held = new Set(), board = null;
+
+function go(fn, symbol = state.symbol, query = '') {
+  pane = ''; state = { fn, symbol, query };
+  store.set('state', state);
+  render();
+}
+function paintTabs() {
+  document.body.dataset.pane = pane;
+  document.querySelectorAll('#tabs button').forEach(b => { const on = pane ? b.dataset.tab === pane : b.dataset.tab === state.fn || (b.dataset.tab === 'menu' && !prefs.tabs.includes(state.fn)); if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
+}
+async function render(quiet) {
+  const my = ++turn, f = FN[state.fn];
+  $('#active').textContent = state.symbol;
+  document.title = (f.sym ? state.symbol + ' ' : '') + f.name + ' | Desk Terminal';
+  document.querySelectorAll('nav button').forEach(b => b.dataset.fn === state.fn ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
+  paintTabs(); if (board) paintBoard();
+  if (!quiet) { dropChart(); dropWall(); folio = null; follow(f.sym ? [state.symbol] : []); view.innerHTML = wait(f.wait || 'Loading ' + f.name.toLowerCase()); view.scrollTop = 0; }
+  try { await f.run(() => my === turn, quiet); }
+  catch (e) {
+    if (my !== turn || quiet) return;
+    dropChart();
+    if (e.status === 428) return askContact(e.message);
+    view.innerHTML = `<h1>${esc(f.sym ? state.symbol : f.name)}</h1><p class="empty">${esc(e.message)}</p><div><button class="btn" id="retry">Try again</button></div>`;
+    $('#retry').onclick = () => render();
+  }
+}
+function dropChart() { active = null; if (chart) { chart.remove(); chart = null; } }
+
+async function heading(extra = '') {
+  const q = await api('quote/' + encodeURIComponent(state.symbol)).catch(() => null);
+  if (!q) return `<div class="top"><h1>${esc(state.symbol)}</h1>${extra}</div>`;
+  const watched = board?.watchlist.some(r => r.symbol === q.symbol);
+  return `<div class="top"><div><h1>${esc(q.name)}</h1><p>${esc(q.symbol)}, <span data-when="${esc(q.symbol)}">${when(q)}</span></p></div>
+    <div class="price"><span data-px="${esc(q.symbol)}">${px(q.price)}</span> <small>${esc(q.currency || '')}</small><small data-chg="${esc(q.symbol)}" class="${tone(q.pct)}">${signed(q.change, Math.abs(q.price) < 10 ? 3 : 2)} (${pct(q.pct)})</small></div>
+    <button class="btn" data-watch="${esc(q.symbol)}" data-remove="${watched ? 1 : ''}">${watched ? 'Remove from watchlist' : 'Add to watchlist'}</button><button class="btn" data-bell="${esc(q.symbol)}">Set an alert</button>${extra}</div>`;
+}
+
+// ---------- chart
+let range = store.get('range2', 'LIVE');
+const RANGES = { 'LIVE': 0, '1D': 0, '5D': 0, '1M': 0, '6M': 182, 'YTD': -1, '1Y': 365, '5Y': 1826, 'MAX': 99999 };
+let refill = null;
+async function showChart(alive, quiet) {
+  if (quiet) return refill?.();
+  const [head, d] = await Promise.all([heading(), api(`chart/${encodeURIComponent(state.symbol)}?range=${range}&tz=${encodeURIComponent(prefs.tz)}`).catch(e => e)]);
+  if (!alive()) return;
+  dropChart(); refill = null;
+  const bar = `<div class="bar" role="group" aria-label="Time range">${Object.keys(RANGES).map(r => `<button class="btn" data-range="${r}" aria-pressed="${r === range}">${r}</button>`).join('')}</div>`;
+  if (d instanceof Error) { view.innerHTML = head + bar + `<p class="empty">${esc(d.message)}</p>`; return; }
+  view.innerHTML = head + bar + '<div id="chart"></div>' + (d.intraday ? `<p class="note">${range === 'LIVE' ? 'One candle per minute, including trading before and after hours. The last one moves with every price. ' : ''}Times are ${zoneName()}.</p>`
+    : `<p class="note"><span style="color:var(--blue)">Blue: 50-day average.</span> <span style="color:#c792ea">Violet: 200-day average.</span> All-time high ${px(d.ath)} on ${day(d.ath_date)}. The −60% level is ${px(d.ath * .4)}.</p>`);
+  const L = LightweightCharts;
+  chart = L.createChart($('#chart'), {
+    ...LOOK, autoSize: true,
+    timeScale: { borderColor: '#2b2b31', timeVisible: d.intraday, secondsVisible: false, rightOffset: 4 },
+  });
+  const last = d.bars.at(-1)[4], prec = last < 1 ? 4 : last < 10 ? 3 : 2;
+  const c = chart.addSeries(L.CandlestickSeries, { upColor: '#3ecf7a', downColor: '#ff6257', borderVisible: false, wickUpColor: '#3ecf7a', wickDownColor: '#ff6257', priceFormat: { type: 'price', precision: prec, minMove: 10 ** -prec } });
+  c.setData(d.bars.map(candle));
+  c.priceScale().applyOptions({ scaleMargins: { top: .06, bottom: .22 } });
+  const v = chart.addSeries(L.HistogramSeries, { priceScaleId: 'vol', priceFormat: { type: 'volume' }, lastValueVisible: false, priceLineVisible: false });
+  const vol = b => ({ time: b[0], value: b[5] || 0, color: b[4] >= b[1] ? '#3ecf7a55' : '#ff625755' });
+  v.setData(d.bars.map(vol));
+  v.priceScale().applyOptions({ scaleMargins: { top: .84, bottom: 0 } });
+  const wire = x => { active = mover(c, x.bars, { ...x, range }, candle); const t = live.get(state.symbol); if (t) active.tick(t); };
+  wire(d);
+  const mine = turn;
+  if (d.intraday) refill = async () => {  // volumes and any missed minute, without losing the zoom
+    const x = await api(`chart/${encodeURIComponent(state.symbol)}?range=${range}&tz=${encodeURIComponent(prefs.tz)}`).catch(() => null);
+    if (!x || !chart || !x.intraday || state.fn !== 'GP' || turn < mine) return;
+    c.setData(x.bars.map(candle)); v.setData(x.bars.map(vol)); wire(x);
+  };
+  if (!d.intraday) {
+    for (const [n, color] of [[50, '#7ab8ff'], [200, '#c792ea']]) {
+      let sum = 0; const pts = [];
+      d.bars.forEach((b, i) => { sum += b[4]; if (i >= n) sum -= d.bars[i - n][4]; if (i >= n - 1) pts.push({ time: b[0], value: sum / n }); });
+      chart.addSeries(L.LineSeries, { color, lineWidth: 1, lastValueVisible: false, priceLineVisible: false, crosshairMarkerVisible: false }).setData(pts);
+    }
+    c.createPriceLine({ price: d.ath * .4, color: '#ffa028', lineWidth: 1, lineStyle: 2, title: '−60%' });
+    const back = RANGES[range], end = d.bars.at(-1)[0];
+    const from = back < 0 ? end.slice(0, 4) + '-01-01' : new Date(Date.parse(end) - back * 864e5).toISOString().slice(0, 10);
+    const i = d.bars.findIndex(b => b[0] >= from);
+    if (i > 0) chart.timeScale().setVisibleLogicalRange({ from: i, to: d.bars.length + 2 }); else chart.timeScale().fitContent();
+  } else if (range === 'LIVE') chart.timeScale().setVisibleLogicalRange({ from: d.bars.length - 120, to: d.bars.length + 4 });
+  else chart.timeScale().fitContent();
+}
+
+// ---------- live prices
+const live = new Map();
+let feed = null, feedKey = '', lastPush = 0, lastTick = 0, clockGap = 0, stamps = [], extra = [], focusSet = [];
+function follow(focus = [], more = []) { focusSet = focus; extra = more; connect(); }
+async function connect() {
+  const mine = [...new Set([...(board ? [...board.watchlist, ...board.markets.flatMap(g => g.rows)].map(r => r.symbol) : []), ...extra])];
+  const focus = [...new Set(focusSet)], key = [...mine].sort() + '|' + [...focus].sort();
+  if (key === feedKey) return;
+  feedKey = key; feed?.abort();
+  const me = feed = new AbortController();
+  while (me === feed) {
+    try {
+      const r = await fetch(`/api/stream?symbols=${encodeURIComponent(mine.join())}&focus=${encodeURIComponent(focus.join())}`, { headers: { 'X-Desk': '1' }, signal: me.signal });
+      const read = r.body.pipeThrough(new TextDecoderStream()).getReader();
+      let rest = '';
+      for (;;) {
+        const { value, done } = await read.read();
+        if (done) break;
+        const parts = (rest + value).split('\n'); rest = parts.pop();
+        for (const p of parts) if (p) { const m = JSON.parse(p); clockGap = Date.now() / 1000 - m.now; lastPush = m.push; m.ticks.forEach(onTick); m.alerts?.forEach(onAlert); }
+      }
+    } catch { if (me.signal.aborted) return; }
+    lastPush = 0; await new Promise(ok => setTimeout(ok, 2000));
+  }
+}
+function onTick(t) {
+  const old = live.get(t.symbol);
+  live.set(t.symbol, t);
+  if (old) { lastTick = Date.now(); stamps.push(lastTick); }
+  const way = old && t.price !== old.price ? (t.price > old.price ? 'flash-up' : 'flash-down') : '';
+  document.querySelectorAll(`[data-px="${CSS.escape(t.symbol)}"]`).forEach(e => { e.textContent = px(t.price); if (way) { e.classList.remove('flash-up', 'flash-down'); void e.offsetWidth; e.classList.add(way); } });
+  document.querySelectorAll(`[data-pct="${CSS.escape(t.symbol)}"]`).forEach(e => { e.textContent = pct(t.pct); e.classList.remove('up', 'down'); if (tone(t.pct)) e.classList.add(tone(t.pct)); });
+  document.querySelectorAll(`[data-chg="${CSS.escape(t.symbol)}"]`).forEach(e => { e.textContent = `${signed(t.change, Math.abs(t.price) < 10 ? 3 : 2)} (${pct(t.pct)})`; e.classList.remove('up', 'down'); if (tone(t.pct)) e.classList.add(tone(t.pct)); });
+  document.querySelectorAll(`[data-when="${CSS.escape(t.symbol)}"]`).forEach(e => { e.textContent = when(t); });
+  if (active && state.symbol === t.symbol) active.tick(t);
+  walls.get(t.symbol)?.tick(t);
+  if (folio) folioTick(t);
+}
+const when = t => t.time ? `${t.how === 'stream' ? 'live' : 'checked every few seconds'}, last trade ${at(t.time, { weekday: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit' })} ${city(prefs.tz)}${t.session && t.session !== 'regular' ? `, ${t.session}` : ''}` : '';
+function pulse() {
+  const now = Date.now(); stamps = stamps.filter(x => now - x < 60000);
+  const quiet = lastPush ? now / 1000 - clockGap - lastPush : Infinity, on = quiet < 60;
+  $('#live').className = on ? 'on' : '';
+  $('#live').innerHTML = on ? `<b>LIVE</b> ${stamps.length} updates in the last minute` : `<b>${lastPush ? 'QUIET' : 'CONNECTING'}</b> ${lastPush ? 'no market is sending prices' : 'waiting for prices'}`;
+}
+const pxs = (s, v) => `<span data-px="${esc(s)}">${px(live.get(s)?.price ?? v)}</span>`;
+const pcts = (s, v) => { const p = live.get(s)?.pct ?? v; return `<span data-pct="${esc(s)}" class="${tone(p)}">${pct(p)}</span>`; };
+
+// Keeps the last candle of a chart moving with each price.
+function mover(series, bars, meta, shape) {
+  let last = bars.at(-1).slice();
+  return {
+    tick(t) {
+      if (!t.time) return;
+      if (meta.intraday) {
+        if (meta.range !== 'LIVE' && t.session !== 'regular') return;
+        const slot = Math.floor((t.time + meta.offset) / meta.step) * meta.step;
+        if (slot < last[0] - meta.step) return;
+        if (slot > last[0] && (meta.step <= 300 || slot - last[0] >= meta.step)) last = [slot, t.price, t.price, t.price, t.price, 0];
+      } else {
+        if (t.session !== 'regular') return;
+        const d = new Date(t.time * 1000).toISOString().slice(0, 10);
+        if (d < last[0]) return;
+        if (d > last[0]) last = [d, t.price, t.price, t.price, t.price, 0];
+      }
+      last[2] = Math.max(last[2], t.price); last[3] = Math.min(last[3], t.price); last[4] = t.price;
+      series.update(shape(last));
+    },
+  };
+}
+const candle = ([time, open, high, low, close]) => ({ time, open, high, low, close });
+const LOOK = { layout: { background: { color: '#0a0a0b' }, textColor: '#9c988f', fontFamily: 'Plex, sans-serif', fontSize: 13, attributionLogo: false }, grid: { vertLines: { color: '#18181b' }, horzLines: { color: '#18181b' } }, rightPriceScale: { borderColor: '#2b2b31' }, crosshair: { mode: 0 }, localization: { locale: 'en-GB' }, handleScroll: { vertTouchDrag: false } };
+
+// ---------- live wall
+let walls = new Map(), wallCharts = [], group = store.get('group', 'Watchlist');
+const dropWall = () => { wallCharts.forEach(c => c.remove()); wallCharts = []; walls = new Map(); };
+async function showWall(alive) {
+  if (!board) board = await api('board');
+  if (!folio && !held.size) held = new Set((await api('portfolio')).rows.filter(r => !r.manual).map(r => r.symbol));
+  const market = n => board.markets.find(g => g.title === n)?.rows.map(r => r.symbol) || [];
+  const groups = { Watchlist: board.watchlist.map(r => r.symbol), 'My portfolio': [...held].filter(s => !/^DE0|\.SG$/.test(s)), Indices: [...market('US indices'), ...market('Europe & Asia')], Futures: market('Futures'), 'FX & crypto': [...market('Crypto'), 'EURUSD=X', 'BTC-EUR', 'GBPUSD=X', 'USDJPY=X'] };
+  if (!groups[group]) group = 'Watchlist';
+  const list = groups[group].slice(0, 12), d = await api('multi?symbols=' + encodeURIComponent(list.join()) + '&tz=' + encodeURIComponent(prefs.tz));
+  if (!alive()) return;
+  dropWall(); follow(list);
+  view.innerHTML = `<div class="top"><div><h1>Live wall</h1><p>One line per minute, moving with every trade. Green above the previous close, red below.</p></div></div><div class="bar">${Object.keys(groups).map(g => `<button class="btn" data-group="${esc(g)}" aria-pressed="${g === group}">${esc(g)}</button>`).join('')}</div>
+    <div id="wall">${d.map(s => `<section><button data-go="${esc(s.symbol)} GP"><b>${esc(s.name || s.symbol)}</b>${s.price != null ? `${pxs(s.symbol, s.price)}${pcts(s.symbol, s.pct)}` : ''}</button><div class="mini" data-mini="${esc(s.symbol)}">${s.bars.length ? '' : '<p class="empty">No minute data for this listing.</p>'}</div></section>`).join('')}</div>`;
+  for (const s of d) {
+    if (!s.bars.length) continue;
+    const c = LightweightCharts.createChart(view.querySelector(`[data-mini="${CSS.escape(s.symbol)}"]`), { ...LOOK, autoSize: true, layout: { ...LOOK.layout, fontSize: 12 }, timeScale: { borderColor: '#2b2b31', timeVisible: true, secondsVisible: false }, handleScroll: false, handleScale: false });
+    const p = s.price < 1 ? 4 : s.price < 10 ? 3 : 2;
+    const line = c.addSeries(LightweightCharts.BaselineSeries, { baseValue: { type: 'price', price: s.prev }, topLineColor: '#3ecf7a', topFillColor1: '#3ecf7a44', topFillColor2: '#3ecf7a08', bottomLineColor: '#ff6257', bottomFillColor1: '#ff625708', bottomFillColor2: '#ff625744', lineWidth: 2, priceFormat: { type: 'price', precision: p, minMove: 10 ** -p } });
+    line.setData(s.bars.map(([time, value]) => ({ time, value })));
+    c.timeScale().fitContent();
+    wallCharts.push(c);
+    walls.set(s.symbol, mover(line, s.bars.map(b => [b[0], b[1], b[1], b[1], b[1]]), { intraday: true, range: 'LIVE', offset: s.offset, step: s.step }, b => ({ time: b[0], value: b[4] })));
+    if (live.get(s.symbol)) walls.get(s.symbol).tick(live.get(s.symbol));
+  }
+}
+
+// ---------- news and research
+let topic = store.get('topic', 'Markets');
+const stories = items => items.length ? `<div class="stories">${items.map(story).join('')}</div>` : '<p class="empty">Nothing found. Try fewer or different words, or a longer period.</p>';
+async function showNews(alive, quiet) {
+  const names = [...topics, 'My shares'];
+  if (!names.includes(topic)) topic = 'Markets';
+  if (quiet && view.contains(document.activeElement) && document.activeElement.name === 'q') return;
+  const q = state.query, d = await api(q ? `newsearch?days=30&q=${encodeURIComponent(q)}` : topic === 'My shares' ? 'news/mine' : 'topic/' + topic);
+  if (!alive()) return;
+  const top = view.scrollTop;
+  view.innerHTML = `<div class="top"><h1>${q ? `News about ${esc(q)}` : 'News'}</h1></div><form class="find" data-find="NEWS"><input name="q" value="${esc(q || '')}" aria-label="Search the news" placeholder="Search the news of the last 30 days"><button class="btn go">Search</button></form>
+    <div class="bar">${names.map(n => `<button class="btn" data-topic="${n}" aria-pressed="${!q && n === topic}">${n}</button>`).join('')}<button class="btn" data-sources="1" aria-expanded="${srcOpen}">Sources: ${sources.length - prefs.newsOff.length} of ${sources.length} on</button></div><div id="sources" ${srcOpen ? '' : 'hidden'}>${srcOpen ? sourceList() : ''}</div>${q || d.items.length ? stories(d.items) : `<p class="empty">${topic === 'My shares' ? 'No recent headline names your shares. Add positions on the PORT page or symbols to the watchlist.' : 'No headlines here. Switch on more sources, or wait a minute.'}</p>`}`;
+  if (quiet) view.scrollTop = top;
+}
+let srcOpen = false;
+const sourceList = () => `<p class="note" style="margin:0 0 8px">Every source is on at the start. What you switch off disappears from the NEWS page and the side panel, on the phone too.</p><div class="bar"><button class="btn" data-srcall="on">All on</button><button class="btn" data-srcall="off">All off</button></div><div class="srcs">${Object.entries(sourceGroups).map(([g, title]) => `<fieldset><legend>${esc(title)}</legend>${sources.filter(s => s.group === g).map(s => `<label><input type="checkbox" data-src="${esc(s.id)}" ${prefs.newsOff.includes(s.id) ? '' : 'checked'}><span>${esc(s.name)}</span><small>${s.bad ? 'not answering now' : esc(s.topics.join(', '))}</small></label>`).join('')}</fieldset>`).join('')}</div>`;
+async function sourcesChanged() { await savePrefs(); known = null; loadNews(); if (state.fn === 'NEWS') { const y = view.scrollTop; await render(true); view.scrollTop = y; } }
+let sec = { form: '', days: 365 };
+async function showSearch(alive) {
+  const q = state.query || '';
+  const form = `<div class="top"><div><h1>Research</h1><p>Companies, news and every word of the documents filed with the SEC</p></div></div><form class="find" data-find="SRCH"><input name="q" value="${esc(q)}" aria-label="What to research" placeholder='A product, a person, a company or an exact phrase in "quotes"'><button class="btn go">Search</button></form>`;
+  if (!q) { view.innerHTML = form + '<p class="empty">Try "print services" cyberattack, solid state battery, or the name of a supplier. You can also type SRCH and your words in the command line.</p>'; $('.find input').focus(); return; }
+  view.innerHTML = form + `<section id="r-co"><h2>Companies and listings</h2>${wait('Searching')}</section><div class="cols"><section id="r-news"><h2>News, last 30 days</h2>${wait('Searching')}</section><section id="r-sec"></section></div>`;
+  const put = (id, title, html) => { if (alive()) $(id).innerHTML = `<h2>${title}</h2>${html}`; };
+  const fail = e => `<p class="empty">${esc(e.message)}</p>`;
+  api('search?q=' + encodeURIComponent(q.replace(/"/g, ''))).then(l => put('#r-co', 'Companies and listings', l.length ? `<table><tbody>${l.map(x => `<tr><td>${symBtn(x.symbol)}</td><td>${esc(x.name)}</td><td class="dim">${esc(x.type)} ${esc(x.exchange)}</td><td>${symBtn(x.symbol, 'DES').replace(/>[^<]*</, '>Company<')}</td></tr>`).join('')}</tbody></table>` : '<p class="empty">No listed company with this name.</p>'), e => put('#r-co', 'Companies and listings', fail(e)));
+  api('newsearch?days=30&q=' + encodeURIComponent(q)).then(d => put('#r-news', 'News, last 30 days', stories(d.items.slice(0, 25))), e => put('#r-news', 'News, last 30 days', fail(e)));
+  secPart(alive, q);
+}
+async function secPart(alive, q) {
+  const box = $('#r-sec');
+  const tools = `<h2>SEC documents</h2><div class="bar"><label>Type <select data-sec="form">${[['', 'All'], ['8-K', 'Company events'], ['10-K', 'Annual reports'], ['10-Q', 'Quarterly reports'], ['S-1', 'New listings'], ['20-F', 'Foreign annual reports'], ['6-K', 'Foreign updates']].map(([v, n]) => `<option value="${v}" ${v === sec.form ? 'selected' : ''}>${n}</option>`).join('')}</select></label><label>Period <select data-sec="days">${[[30, 'Last month'], [365, 'Last year'], [1826, 'Last 5 years'], [0, 'Since 2001']].map(([v, n]) => `<option value="${v}" ${v === sec.days ? 'selected' : ''}>${n}</option>`).join('')}</select></label></div>`;
+  box.innerHTML = tools + wait('Reading the SEC archive');
+  let html;
+  try {
+    const d = await api(`secsearch?q=${encodeURIComponent(q)}&form=${sec.form}&days=${sec.days}`);
+    html = d.rows.length ? `<p class="dim">${d.more ? 'More than ' : ''}${fmt(d.total, 0)} documents. These match best.</p><table><tbody>${d.rows.slice(0, 40).map(r => `<tr><td class="nw">${day(r.date)}</td><td>${r.symbol ? symBtn(r.symbol) : ''}</td><td>${esc(r.company)}</td><td class="nw">${esc(r.form)}</td><td><a href="${link(r.url)}" target="_blank" rel="noopener noreferrer">Read</a></td></tr>`).join('')}</tbody></table>` : '<p class="empty">No document contains these words. Try fewer words or a longer period.</p>';
+  } catch (e) { html = `<p class="empty">${esc(e.message)}</p>${e.status === 428 ? '<button class="btn go" data-contact="1">Add your email</button>' : '<button class="btn" data-secretry="1">Try again</button>'}`; }
+  if (alive()) box.innerHTML = tools + html;
+}
+
+// ---------- screener
+const SECT = ['Technology', 'Financial Services', 'Communication Services', 'Consumer Cyclical', 'Healthcare', 'Industrials', 'Consumer Defensive', 'Energy', 'Basic Materials', 'Utilities', 'Real Estate'];
+const PRESETS = { 'Fallen 60% or more': { region: 'us', cap_min: 300, drop_min: 60 }, 'Cheap and growing': { region: 'us', cap_min: 300, pe_max: 15, growth_min: 15 }, 'Small and heavily shorted': { region: 'us', cap_min: 50, cap_max: 2000, short_min: 20 }, 'Under $5, over $300M': { region: 'us', cap_min: 300, price_max: 5 }, 'Italian large caps': { region: 'it', cap_min: 5000 } };
+let filt = store.get('filt', PRESETS['Fallen 60% or more']);
+async function showScreener(alive) {
+  const f = (k, l) => `<label>${l}<input name="${k}" inputmode="decimal" size="8" value="${filt[k] ?? ''}"></label>`;
+  view.innerHTML = `<div class="top"><div><h1>Screener</h1><p>Find shares by numbers. Leave a box empty to ignore it.</p></div></div><div class="bar">${Object.keys(PRESETS).map(p => `<button class="btn" data-preset="${esc(p)}">${esc(p)}</button>`).join('')}</div>
+    <form class="edit" id="scr"><label>Market<select name="region">${[['us', 'United States'], ['it', 'Italy'], ['de', 'Germany'], ['fr', 'France'], ['gb', 'United Kingdom'], ['nl', 'Netherlands'], ['es', 'Spain'], ['hk', 'Hong Kong'], ['jp', 'Japan']].map(([v, n]) => `<option value="${v}" ${v === filt.region ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+    <label>Sector<select name="sector"><option value="">All</option>${SECT.map(s => `<option ${s === filt.sector ? 'selected' : ''}>${s}</option>`).join('')}</select></label>${f('cap_min', 'Value from (millions)')}${f('cap_max', 'Value up to (millions)')}${f('price_max', 'Price up to')}${f('drop_min', 'Below 1-year high by %')}${f('pe_max', 'P/E up to')}${f('growth_min', 'Sales growth from %')}${f('short_min', 'Sold short from %')}<button class="btn go">Find shares</button></form><div id="out" style="margin-top:14px"></div>`;
+  $('#scr').onsubmit = e => { e.preventDefault(); const b = Object.fromEntries(new FormData(e.target)); for (const k in b) if (!['region', 'sector'].includes(k)) { b[k] = num(b[k]); if (b[k] == null) delete b[k]; } filt = b; store.set('filt', filt); find(); };
+  const find = async () => {
+    $('#out').innerHTML = wait('Checking thousands of shares');
+    try {
+      const d = await api('screener', filt);
+      if (!alive()) return;
+      $('#out').innerHTML = d.rows.length ? `<p class="dim" style="padding-bottom:8px">${fmt(d.found, 0)} shares found${d.rows.length < d.found ? `, the ${d.rows.length} largest are shown` : ''}.${filt.drop_min && d.checked < d.total ? ` The fall was checked on the ${fmt(d.checked, 0)} largest of ${fmt(d.total, 0)}.` : ''}</p><div class="scroll"><table><thead><tr><th>Symbol</th><th>Name</th><th class="n">Price</th><th class="n">Day %</th><th class="n">From 1-year high</th><th class="n">P/E</th><th class="n">Market value</th><th class="n">Volume</th></tr></thead><tbody>${d.rows.map(r => `<tr><td>${symBtn(r.symbol)}</td><td>${esc(r.name)} ${held.has(r.symbol) ? '<span class="chip">held</span>' : ''}</td><td class="n">${px(r.price)} ${esc(r.currency)}</td><td class="n ${tone(r.pct)}">${pct(r.pct)}</td><td class="n">${pct(r.from_high)}</td><td class="n">${r.pe ? fmt(r.pe, 1) : '–'}</td><td class="n">${big(r.cap)}</td><td class="n">${big(r.volume)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="empty">No share passes all these filters. Loosen one of them.</p>';
+    } catch (e) { if (alive()) $('#out').innerHTML = `<p class="empty">${esc(e.message)}</p>`; }
+  };
+  await find();
+}
+
+// ---------- heat map
+function squarify(items, x, y, w, h) {
+  const out = []; let total = items.reduce((a, i) => a + i.size, 0), list = [...items];
+  while (list.length && total > 0) {
+    const side = Math.min(w, h), k = w * h / total; let row = [], sum = 0, best = Infinity;
+    for (const it of list) {
+      const s = sum + it.size, thick = s * k / side, all = [...row, it];
+      const worst = Math.max(...all.map(r => { const len = r.size * k / thick; return Math.max(len / thick, thick / len); }));
+      if (row.length && worst > best) break;
+      row = all; sum = s; best = worst;
+    }
+    const thick = sum * k / side; let at = 0;
+    for (const r of row) { const len = r.size * k / thick; out.push(w >= h ? { ...r, x, y: y + at, w: thick, h: len } : { ...r, x: x + at, y, w: len, h: thick }); at += len; }
+    if (w >= h) { x += thick; w -= thick; } else { y += thick; h -= thick; }
+    total -= sum; list = list.slice(row.length);
+  }
+  return out;
+}
+async function showHeat(alive) {
+  const d = await api('heat');
+  if (!alive()) return;
+  if (!$('#heat')) view.innerHTML = '<div class="top"><div><h1>Market map</h1><p>The largest US companies by sector. Size is market value, colour is the day. Click one to open it.</p></div></div><div id="heat"></div>';
+  const box = $('#heat'), W = box.clientWidth, H = small.matches ? 1150 : Math.max(460, box.clientHeight);
+  const shade = p => { const a = Math.min(1, Math.abs(p) / 4); return p >= 0 ? `rgb(${24 - 8 * a},${46 + 84 * a},${36 + 32 * a})` : `rgb(${54 + 126 * a},${34 + 4 * a},${34 + 4 * a})`; };
+  const secs = d.map(s => ({ ...s, size: s.rows.reduce((a, r) => a + r.cap ** .7, 0) })).sort((a, b) => b.size - a.size);
+  box.innerHTML = squarify(secs, 0, 0, W, H).map(s => `<div class="sec" style="left:${s.x}px;top:${s.y}px;width:${s.w}px;height:${s.h}px"><span>${esc(s.sector)}</span></div>` + squarify(s.rows.map(r => ({ ...r, size: r.cap ** .7 })), s.x + 1, s.y + 19, Math.max(1, s.w - 2), Math.max(1, s.h - 20)).map(r => `<button data-go="${esc(r.symbol)} GP" title="${esc(r.name)} ${pct(r.pct)}" style="left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px;background:${shade(r.pct)};font-size:${Math.max(11, Math.min(26, r.w / 4.2))}px">${r.w > 38 && r.h > 20 ? `<b>${esc(r.symbol)}</b>` : ''}${r.w > 46 && r.h > 42 ? `<i>${pct(r.pct)}</i>` : ''}</button>`).join('')).join('');
+}
+
+// ---------- holders, comparison, calendar
+let holder = null;
+async function showHolders(alive) {
+  const g = await api('holders'), all = g.flatMap(x => x.rows);
+  holder = all.find(h => h.cik === holder?.cik) || all[0];
+  const d = await api('holdings/' + holder.cik);
+  if (!alive()) return;
+  view.innerHTML = `<div class="top"><div><h1>What the big ones own</h1><p>US shares held by conglomerates and large funds, from their SEC reports</p></div></div>${g.map(x => `<div class="bar"><span class="dim" style="width:104px">${x.title}</span>${x.rows.map(h => `<button class="btn" data-holder="${h.cik}" aria-pressed="${h.cik === holder.cik}">${esc(h.name)}</button>`).join('')}</div>`).join('')}
+    <p class="text">${esc(holder.name)} held ${d.count} US shares worth $${big(d.total)} on ${day(d.date)}. <a class="linkish" href="${link(d.url)}" target="_blank" rel="noopener noreferrer">Original report</a></p>
+    <div class="scroll"><table><thead><tr><th>Symbol</th><th>Company</th><th class="n">Weight</th><th></th><th class="n">Value $</th><th class="n">Since last report</th></tr></thead><tbody>${d.rows.map(r => `<tr><td>${r.symbol ? symBtn(r.symbol) : ''}</td><td>${esc(r.name)}</td><td class="n">${fmt(r.weight, 1)}%</td><td><span class="range" style="--w:${Math.min(100, r.weight / d.rows[0].weight * 100)}%;--c:var(--blue)"></span></td><td class="n">${big(r.value)}</td><td class="n">${r.move === 'new' ? '<span class="chip">new</span>' : r.move == null ? '–' : Math.abs(r.move) < .5 ? '<span class="dim">unchanged</span>' : `<span class="${tone(r.move)}">${signed(r.move, 0)}% shares</span>`}</td></tr>`).join('')}</tbody></table></div>
+    ${d.sold.length ? `<p class="note">Sold completely: ${d.sold.map(s => esc(s.name)).join(', ')}.</p>` : ''}<p class="note">These reports come out up to 45 days after the quarter ends (this one on ${day(d.filed)}), so the holder may have changed its mind since. They leave out companies it owns entirely and most shares listed abroad.</p>`;
+}
+let cmp = store.get('cmp', 'NVDA,INTC,ANT'), span = 365;
+const SETS = { Conglomerates: 'BRK-B,HON,MMM,GE,EXO.AS,SIE.DE,8058.T', 'Chip makers': 'NVDA,INTC,AMD,TSM,ASML.AS,AVGO', 'Space and defence': 'SPCX,RKLB,LMT,LDO.MI,RHM.DE', 'Video games': 'UBI.PA,EA,TTWO,NTDOY,CDR.WA' };
+const HUES = ['#ffa028', '#7ab8ff', '#3ecf7a', '#ff6257', '#c792ea', '#f4e04d', '#4dd8d8', '#ff8fc7'];
+async function showCompare(alive) {
+  const d = await api('compare?symbols=' + encodeURIComponent(cmp)), ok = d.filter(s => s.bars.length), no = d.filter(s => !s.bars.length);
+  if (!alive()) return;
+  dropChart(); follow(ok.map(s => s.symbol));
+  const share = v => v == null ? '–' : fmt(v * 100, 1) + '%', rows = [['Market value', s => big(s.market_cap)], ['Price / earnings', s => s.pe_ratio ? fmt(s.pe_ratio, 1) : '–'], ['Forward P/E', s => s.forward_pe ? fmt(s.forward_pe, 1) : '–'], ['Sales growth', s => share(s.revenue_growth)], ['Gross margin', s => share(s.gross_margin)], ['Net margin', s => share(s.profit_margin)], ['Return on equity', s => share(s.return_on_equity)], ['Debt / equity', s => s.debt_to_equity == null ? '–' : fmt(s.debt_to_equity, 0) + '%']];
+  view.innerHTML = `<div class="top"><h1>Compare</h1></div><form class="find" id="cmpf"><input name="q" value="${esc(cmp.replace(/,/g, ', '))}" aria-label="Symbols to compare" placeholder="Symbols separated by commas"><button class="btn go">Compare</button></form><div class="bar">${Object.keys(SETS).map(k => `<button class="btn" data-set="${k}">${k}</button>`).join('')}<span style="width:20px"></span>${[[91, '3M'], [182, '6M'], [365, '1Y'], [1100, '3Y']].map(([n, l]) => `<button class="btn" data-span="${n}" aria-pressed="${n === span}">${l}</button>`).join('')}</div>
+    ${ok.length ? `<div id="chart" style="max-height:480px"></div><div class="scroll"><table><thead><tr><th></th>${ok.map((s, i) => `<th class="n"><span style="color:${HUES[i]}">■</span> ${symBtn(s.symbol)}</th>`).join('')}</tr></thead><tbody><tr><td>Price</td>${ok.map(s => `<td class="n">${pxs(s.symbol, s.price)} ${esc(s.currency)}</td>`).join('')}</tr><tr><td>Day %</td>${ok.map(s => `<td class="n">${pcts(s.symbol, s.pct)}</td>`).join('')}</tr><tr id="grew"></tr>${rows.map(([n, f]) => `<tr><td>${n}</td>${ok.map(s => `<td class="n">${f(s)}</td>`).join('')}</tr>`).join('')}</tbody></table></div><p class="note">The chart shows the change in % from the start of the period, each in its own currency.</p>` : ''}${no.length ? `<p class="empty">No data for ${no.map(s => esc(s.symbol)).join(', ')}. Check the symbol from the command line.</p>` : ''}`;
+  $('#cmpf').onsubmit = e => { e.preventDefault(); cmp = e.target.q.value.toUpperCase().split(/[\s,;]+/).filter(Boolean).join(','); store.set('cmp', cmp); render(); };
+  if (!ok.length) return;
+  chart = LightweightCharts.createChart($('#chart'), { ...LOOK, autoSize: true, timeScale: { borderColor: '#2b2b31' } });
+  const from = new Date(Date.now() - span * 864e5).toISOString().slice(0, 10), grew = [];
+  ok.forEach((s, i) => { const b = s.bars.filter(x => x[0] >= from), base = b[0]?.[1]; grew.push(base ? (b.at(-1)[1] / base - 1) * 100 : null); chart.addSeries(LightweightCharts.LineSeries, { color: HUES[i], lineWidth: 2, priceLineVisible: false, title: s.symbol, priceFormat: { type: 'custom', formatter: v => signed(v, 1) + '%', minMove: .01 } }).setData(b.map(([time, v]) => ({ time, value: (v / base - 1) * 100 }))); });
+  chart.timeScale().fitContent();
+  $('#grew').innerHTML = `<td>Change in the period</td>${grew.map(v => `<td class="n ${tone(v)}">${pct(v)}</td>`).join('')}`;
+}
+async function showCalendar(alive) {
+  const d = await api('calendar');
+  if (!alive()) return;
+  const n = v => v == null ? '–' : v.toLocaleString('en-GB'), where = { US: 'United States', EU: 'Euro area', EZ: 'Euro area', EMU: 'Euro area', DE: 'Germany', IT: 'Italy', FR: 'France', GB: 'United Kingdom', CN: 'China', JP: 'Japan' };
+  let last = '';
+  view.innerHTML = `<h1>Calendar</h1><h2>Results of your shares and watchlist</h2>${d.earnings.length ? `<table><thead><tr><th>Date</th><th>Symbol</th><th>Company</th><th class="n">Expected profit per share</th><th class="n">Expected sales</th></tr></thead><tbody>${d.earnings.map(r => `<tr><td>${day(r.date)}</td><td>${symBtn(r.symbol)}</td><td>${esc(r.name)}</td><td class="n">${r.eps == null ? '–' : fmt(r.eps)}</td><td class="n">${big(r.revenue)}</td></tr>`).join('')}</tbody></table><p class="note">Dates further away are estimates and can move.</p>` : '<p class="empty">Yahoo has no result dates for your shares right now.</p>'}
+    <h2>Economic data, next 10 days (${zoneName()})</h2>${d.events == null ? '<p class="empty">Yahoo did not send the economic calendar. Try again in a minute.</p>' : d.events.length ? `<table><thead><tr><th>Time</th><th>Area</th><th>Figure</th><th class="n">Expected</th><th class="n">Previous</th><th class="n">Actual</th></tr></thead><tbody>${d.events.map(e => { const k = at(e.time, { weekday: 'long', day: 'numeric', month: 'long' }), h = k === last ? '' : `<tr class="head"><td colspan="6">${k}</td></tr>`; last = k; return h + `<tr><td>${e.timed ? at(e.time, { hour: '2-digit', minute: '2-digit' }) : '<span class="dim">no time</span>'}</td><td>${where[e.region] || esc(e.region)}</td><td>${esc(e.event)} <span class="dim">${esc(e.period)}</span></td><td class="n">${n(e.expected)}</td><td class="n">${n(e.last)}</td><td class="n">${n(e.actual)}</td></tr>`; }).join('')}</tbody></table>` : '<p class="empty">No important figures in the next 10 days.</p>'}`;
+}
+
+// ---------- breakdown
+const clip = t => t.length > 19 ? t.slice(0, 18) + '…' : t;
+const SLICE = ['#ffa028', '#7ab8ff', '#3ecf7a', '#c792ea', '#ff6257', '#f4e04d', '#4dd8d8', '#ff8fc7', '#a3b86c', '#b08968', '#6f7fe8', '#e8c7a0'];
+let xr = null, xrPlat = '', xrPick = null, xrShow = 100, xrFind = '';
+function donut(id, title, rows, total, max = 11) {
+  const special = r => ['Unknown', 'Not broken down'].includes(r[0]);
+  const top = rows.slice(0, rows.length > max + 1 ? max : rows.length), rest = rows.slice(top.length);
+  const list = top.map((r, i) => ({ name: r[0], value: r[1], color: special(r) ? '#77747c' : SLICE[i % SLICE.length], pick: 1 }));
+  if (rest.length) list.push({ name: `${fmt(rest.length, 0)} others`, value: rest.reduce((a, r) => a + r[1], 0), color: '#4a484f' });
+  let at = 0; const R = 80, C = 2 * Math.PI * R;
+  const arcs = list.map((s, i) => { const len = s.value / total * C, gap = list.length > 1 && len > 3 ? 1.5 : 0, a = `<circle r="${R}" cx="110" cy="110" fill="none" stroke="${s.color}" stroke-width="42" stroke-dasharray="${Math.max(.1, len - gap)} ${C}" stroke-dashoffset="${-at}" data-slice="${id}-${i}"><title>${esc(s.name)} ${fmt(s.value / total * 100, 1)}%</title></circle>`; at += len; return a; }).join('');
+  const lead = list[0];
+  return `<section class="pie" data-pie="${id}"><h2>${title}</h2><div><svg viewBox="0 0 220 220" role="img" aria-label="${title}: ${list.slice(0, 5).map(s => `${esc(s.name)} ${fmt(s.value / total * 100, 1)}%`).join(', ')}"><g transform="rotate(-90 110 110)">${arcs}</g><text x="110" y="106" data-mid="1">${fmt(lead.value / total * 100, 1)}%</text><text x="110" y="126" class="s" data-sub="1">${esc(clip(lead.name))}</text></svg>
+    <ul>${list.map((s, i) => `<li data-row="${id}-${i}" data-name="${esc(s.name)}" data-share="${fmt(s.value / total * 100, 1)}%"><${s.pick && (id === 'sector' || id === 'country') ? `button data-xpick="${id}|${esc(s.name)}"` : 'span'}><i style="background:${s.color}"></i><b>${esc(s.name)}</b><em>${fmt(s.value / total * 100, 1)}%</em><u>${eur(s.value)}</u></${s.pick && (id === 'sector' || id === 'country') ? 'button' : 'span'}></li>`).join('')}</ul></div></section>`;
+}
+async function showBreakdown(alive) {
+  view.innerHTML = wait('Opening every fund to see what it holds');
+  xr = await api('xray?platform=' + encodeURIComponent(xrPlat));
+  if (!alive()) return;
+  if (!xr.items.length) { view.innerHTML = '<h1>Breakdown</h1><p class="empty">Add your positions on the PORT page first.</p><div><button class="btn go" data-fn="PORT">Open the portfolio</button></div>'; return; }
+  const comp = xr.items.filter(x => /^Shares/.test(x.kind)), T = xr.total, inShares = comp.reduce((a, x) => a + x.value, 0), top10 = comp.slice(0, 10).reduce((a, x) => a + x.value, 0);
+  const both = comp.filter(x => x.via.length > 1).length;
+  view.innerHTML = `<div class="top"><div><h1>What you really own</h1><p>Every fund opened up and added to your single shares, crypto and metals</p></div><div class="price">${eur(T)}</div></div>
+    <div class="bar">${['', ...xr.platforms].map(p => `<button class="btn" data-xplat="${esc(p)}" aria-pressed="${p === xrPlat}">${esc(p || 'All platforms')}</button>`).join('')}</div>
+    <dl class="facts"><div><dt>Companies</dt><dd>${fmt(comp.length, 0)}</dd></div><div><dt>In shares</dt><dd>${fmt(inShares / T * 100, 1)}%</dd></div><div><dt>Ten largest companies</dt><dd>${fmt(top10 / T * 100, 1)}%</dd></div><div><dt>Held in more than one way</dt><dd>${fmt(both, 0)}</dd></div></dl>
+    ${xr.missing.length ? `<p class="note">Not opened up: ${[...new Set(xr.missing)].map(esc).join(', ')}. They count as one block, marked as unknown.</p>` : ''}
+    <div class="pies">${donut('company', 'Companies and assets', xr.items.map(x => [x.name, x.value]), T, 14)}${donut('sector', 'Sectors', xr.sectors, T, 14)}${donut('country', 'Countries', xr.countries, T, 12)}${donut('kind', 'Types of investment', xr.kinds, T)}</div>
+    <h2 id="xall">Every holding</h2><div class="bar"><input id="xfind" class="field" placeholder="Search a company" aria-label="Search a company" value="${esc(xrFind)}"><span id="xsel"></span></div><div class="scroll" id="xtable"></div>
+    ${xr.funds.length ? `<h2>Your funds, ten largest holdings each</h2><div class="cards">${xr.funds.map(f => `<section><h3><button class="linkish" data-go="${esc(f.symbol)} GP">${esc(f.name)}</button></h3><p class="dim">${eur(f.value)}, ${f.count ? fmt(f.count, 0) + ' companies' : 'only its ten largest are public here'}</p><table><tbody>${f.top.map(h => `<tr><td>${esc(h[0])}</td><td><span class="range" style="width:60px;--w:${h[1] / f.top[0][1] * 100}%;--c:var(--blue)"></span></td><td class="n">${fmt(h[1])}%</td></tr>`).join('')}<tr class="sum"><td colspan="2">Ten largest</td><td class="n">${fmt(f.top.reduce((a, h) => a + h[1], 0), 1)}%</td></tr></tbody></table><p class="dim">Source: ${esc(f.issuer)}${f.date ? `, ${esc(f.date)}` : ''}</p></section>`).join('')}</div>` : ''}
+    <p class="note">Holdings come from the fund companies and change every day, so small differences are normal. Sectors that VanEck and Global X do not publish come from Yahoo. Countries follow each fund company's own classification.</p>`;
+  $('#xfind').oninput = e => { xrFind = e.target.value; xrShow = 100; paintHoldings(); };
+  view.querySelectorAll('.pie').forEach(p => {
+    const mid = p.querySelector('[data-mid]'), sub = p.querySelector('[data-sub]'), keep = [mid.textContent, sub.textContent];
+    const on = k => { const li = p.querySelector(`[data-row="${k}"]`); mid.textContent = li.dataset.share; sub.textContent = clip(li.dataset.name); p.classList.add('hot'); p.querySelectorAll('.lit').forEach(x => x.classList.remove('lit')); li.classList.add('lit'); p.querySelector(`[data-slice="${k}"]`).classList.add('lit'); };
+    p.onmouseover = e => { const k = e.target.closest('[data-slice]')?.dataset.slice || e.target.closest('[data-row]')?.dataset.row; if (k) on(k); };
+    p.onmouseleave = () => { p.classList.remove('hot'); [mid.textContent, sub.textContent] = keep; p.querySelectorAll('.lit').forEach(x => x.classList.remove('lit')); };
+  });
+  paintHoldings();
+}
+function paintHoldings() {
+  const q = xrFind.trim().toLowerCase(), l = xr.items.map((x, i) => ({ ...x, rank: i + 1 })).filter(x => (!q || x.name.toLowerCase().includes(q)) && (!xrPick || x[xrPick[0]] === xrPick[1]));
+  const sum = l.reduce((a, x) => a + x.value, 0);
+  $('#xsel').innerHTML = `${xrPick ? `<button class="btn" data-xclear="1">${esc(xrPick[1])} ×</button> ` : ''}<span class="dim">${fmt(l.length, 0)} holdings, ${eur(sum)}, ${fmt(sum / xr.total * 100, 1)}% of the total</span>`;
+  $('#xtable').innerHTML = l.length ? `<table><thead><tr><th class="n">#</th><th>Name</th><th class="n">Weight</th><th></th><th class="n">Value</th><th>Sector</th><th>Country</th><th>Through</th></tr></thead><tbody>${l.slice(0, xrShow).map(x => `<tr><td class="n dim">${x.rank}</td><td>${x.symbol ? `<button class="linkish" data-go="${esc(x.symbol)} GP">${esc(x.name)}</button>` : esc(x.name)}</td><td class="n">${fmt(x.value / xr.total * 100, x.value / xr.total < .001 ? 3 : 2)}%</td><td><span class="range" style="width:80px;--w:${x.value / l[0].value * 100}%;--c:var(--amber)"></span></td><td class="n">${eur(x.value)}</td><td>${esc(x.sector)}</td><td>${esc(x.country)}</td><td class="dim">${x.via.map(v => `${esc(v[0])}${x.via.length > 1 ? ` ${eur(v[1])}` : ''}`).join(', ')}</td></tr>`).join('')}</tbody></table>${l.length > xrShow ? `<p style="padding-top:10px"><button class="btn" data-xmore="1">Show 200 more</button></p>` : ''}` : '<p class="empty">Nothing matches. Clear the search or the filter.</p>';
+}
+
+// ---------- alerts
+let alertFor = '';
+async function showAlerts(alive) {
+  const d = await api('alerts');
+  if (!alive()) return;
+  follow([], d.map(a => a.symbol));
+  const cond = a => a.kind === 'move' ? `moves ${fmt(a.level, 1)}% or more in a day` : `${a.kind === 'above' ? 'rises to' : 'falls to'} ${px(a.level)}`;
+  const wait_ = d.filter(a => !a.fired), done = d.filter(a => a.fired), perm = 'Notification' in window ? Notification.permission : 'denied';
+  view.innerHTML = `<div class="top"><div><h1>Alerts</h1><p>A sound and a notification when a price arrives where you want</p></div>${perm === 'default' ? '<button class="btn go" data-perm="1">Turn on notifications</button>' : perm === 'granted' ? '<button class="btn" data-ring="1">Try the sound</button>' : ''}</div>${perm === 'denied' ? '<p class="note">The browser is blocking notifications for this page. The sound and the yellow bar still work.</p>' : ''}
+    <form class="edit" id="alert"><label>Symbol<input name="symbol" required size="12" value="${esc(alertFor || state.symbol)}"></label><label>Tell me when it<select name="kind"><option value="below">falls to</option><option value="above">rises to</option><option value="move">moves in a day by %</option><option value="rule">is 60% below its all-time high</option></select></label><label>Number<input name="level" inputmode="decimal" size="10"></label><button class="btn go">Add alert</button><button class="btn" type="button" data-allrule="1">Add the −60% rule to my whole watchlist</button></form><p class="note" id="amsg" role="status"></p>
+    <h2>Waiting</h2>${wait_.length ? `<table><thead><tr><th>Symbol</th><th>Name</th><th>When it</th><th class="n">Price now</th><th class="n">Distance</th><th></th></tr></thead><tbody>${wait_.map(a => `<tr><td>${symBtn(a.symbol)}</td><td>${esc(a.name)}</td><td>${cond(a)}${a.note ? ` <span class="dim">(${esc(a.note)})</span>` : ''}</td><td class="n">${pxs(a.symbol, a.price)} ${esc(a.currency)}</td><td class="n">${a.kind === 'move' || !a.price ? '–' : pct((a.level / a.price - 1) * 100)}</td><td><button class="linkish" data-adel="${a.id}">Delete</button></td></tr>`).join('')}</tbody></table>` : '<p class="empty">No alerts yet. Add one above.</p>'}
+    ${done.length ? `<h2>Already rung</h2><table><tbody>${done.map(a => `<tr><td>${symBtn(a.symbol)}</td><td>${esc(a.name)}</td><td>${cond(a)}</td><td>at ${px(a.fired_price)}, ${at(a.fired, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</td><td><button class="linkish" data-adel="${a.id}">Delete</button></td></tr>`).join('')}</tbody></table>` : ''}
+    <p class="note">Alerts are checked every second while Desk Terminal is open on the computer. The phone rings only while the terminal is open on its screen. If this page is closed they ring as soon as you open it again. With the computer off or asleep they do not work. Each alert rings once.</p>`;
+  const kind = $('#alert').kind, level = $('#alert').level, sync = () => { level.disabled = kind.value === 'rule'; level.required = !level.disabled; }; kind.onchange = sync; sync();
+  $('#alert').onsubmit = async e => { e.preventDefault(); const f = e.target; try { await api('alert', { symbol: f.symbol.value, kind: f.kind.value, level: num(f.level.value) }); alertFor = ''; await render(); $('#amsg').textContent = 'Alert added.'; } catch (x) { $('#amsg').textContent = x.message; } };
+}
+let audio = null;
+function ring() {
+  try {
+    audio ??= new AudioContext(); audio.resume();
+    [880, 1175, 880, 1175].forEach((f, i) => { const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + i * .18; o.frequency.value = f; g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(.25, t + .02); g.gain.exponentialRampToValueAtTime(.0001, t + .17); o.connect(g).connect(audio.destination); o.start(t); o.stop(t + .18); });
+  } catch { /* the browser wants one click on the page before any sound */ }
+}
+const rung = new Set();
+let worker = null;
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready).then(r => { worker = r; }).catch(() => {});
+function onAlert(a) {
+  if (rung.has(a.id)) return; rung.add(a.id);
+  const text = `${a.name} ${a.kind === 'move' ? 'is moving a lot' : a.kind === 'above' ? 'rose to' : 'fell to'} ${px(a.fired_price)}${a.note ? `, ${a.note}` : ''}`;
+  $('#bells').insertAdjacentHTML('beforeend', `<div role="alert"><b>ALERT</b><span>${esc(text)}</span><button data-go="${esc(a.symbol)} GP">Open chart</button><button data-aseen="${a.id}">OK</button></div>`);
+  ring();
+  if (worker && Notification.permission === 'granted') worker.showNotification('Desk Terminal', { body: text, tag: 'desk' + a.id, icon: 'icon-192.png', vibrate: [200, 100, 200] });
+  else if ('Notification' in window && Notification.permission === 'granted') { const n = new Notification('Desk Terminal', { body: text, tag: 'desk' + a.id, requireInteraction: true }); n.onclick = () => { window.focus(); go('GP', a.symbol); n.close(); }; }
+}
+
+// ---------- company
+async function showProfile(alive) {
+  const [head, p] = await Promise.all([heading(), api('profile/' + encodeURIComponent(state.symbol))]);
+  if (!alive()) return;
+  const share = v => v == null ? null : fmt(v * 100, 1) + '%';
+  const facts = [['Market value', p.market_cap && big(p.market_cap)], ['Price / earnings', p.pe_ratio && fmt(p.pe_ratio, 1)], ['Forward P/E', p.forward_pe && fmt(p.forward_pe, 1)], ['Price / book', p.price_to_book && fmt(p.price_to_book, 1)],
+    ['Revenue growth', share(p.revenue_growth)], ['Earnings growth', share(p.earnings_growth)], ['Gross margin', share(p.gross_margin)], ['Net margin', share(p.profit_margin)], ['Return on equity', share(p.return_on_equity)],
+    ['Debt / equity', p.debt_to_equity != null ? fmt(p.debt_to_equity, 0) + '%' : null], ['Current ratio', p.current_ratio && fmt(p.current_ratio, 1)], ['Beta', p.beta && fmt(p.beta, 2)], ['Shares sold short', p.shares_short && big(p.shares_short)],
+    ['Short, of free float', p.shares_short && p.shares_float ? fmt(p.shares_short / p.shares_float * 100, 1) + '%' : null], ['Employees', p.employees && fmt(p.employees, 0)]].filter(x => x[1]);
+  view.innerHTML = head + `<p class="dim">${[p.sector, p.industry_category, p.hq_country].filter(Boolean).map(esc).join(', ')}</p><dl class="facts">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>
+    <p class="text">${esc(p.long_description || 'Yahoo did not send the description. Open this page again in a minute.')}</p>${p.targets ? `<h2>What analysts expect in a year</h2><dl class="facts"><div><dt>Lowest target</dt><dd>${px(p.targets.low)}</dd></div><div><dt>Average target</dt><dd>${px(p.targets.mean)}</dd></div><div><dt>Highest target</dt><dd>${px(p.targets.high)}</dd></div>${p.targets.current ? `<div><dt>Average against price</dt><dd class="${tone(p.targets.mean - p.targets.current)}">${pct((p.targets.mean / p.targets.current - 1) * 100)}</dd></div>` : ''}</dl><p class="note">Targets are opinions and are often wrong.</p>` : ''}${p.holders ? `<h2>Largest shareholders</h2><table><tbody>${p.holders.map(h => `<tr><td>${esc(h.name)}</td><td class="n">${fmt(h.pct, 1)}%</td><td class="n">$${big(h.value)}</td></tr>`).join('')}</tbody></table>` : ''}${p.company_url ? `<p class="note"><a class="linkish" href="${link(p.company_url)}" target="_blank" rel="noopener noreferrer">${esc(p.company_url)}</a></p>` : ''}`;
+}
+let kind = 'income';
+async function showFinancials(alive) {
+  const [head, d] = await Promise.all([heading(), api(`financials/${encodeURIComponent(state.symbol)}?kind=${kind}`)]);
+  if (!alive()) return;
+  const val = v => v == null ? '' : `<span class="${v < 0 ? 'down' : ''}">${Math.abs(v) < 1000 ? fmt(v) : big(v)}</span>`;
+  view.innerHTML = head + `<div class="bar">${[['income', 'Income'], ['balance', 'Balance sheet'], ['cash', 'Cash flow']].map(([k, n]) => `<button class="btn" data-kind="${k}" aria-pressed="${k === kind}">${n}</button>`).join('')}</div>
+    <div class="scroll"><table><thead><tr><th>Year ending</th>${d.cols.map(c => `<th class="n">${day(c)}</th>`).join('')}</tr></thead><tbody>${d.rows.map(r => `<tr class="${r.head ? 'head' : ''}"><td style="padding-left:${9 + Math.min(r.level, 5) * 9}px">${esc(r.label)}</td>${r.values.map(v => `<td class="n">${val(v)}</td>`).join('')}</tr>`).join('')}</tbody></table></div><p class="note">Source: ${esc(d.source)}. Amounts are in the currency the company reports in.</p>`;
+}
+async function showFilings(alive) {
+  const [head, d] = await Promise.all([heading(), api('filings/' + encodeURIComponent(state.symbol))]);
+  if (!alive()) return;
+  view.innerHTML = head + `<div class="scroll"><table><thead><tr><th>Date</th><th>Type</th><th>What it is</th><th>Document</th></tr></thead><tbody>${d.rows.map(r => `<tr><td>${day(r.date)}</td><td>${esc(r.form)}</td><td>${esc(r.what)}</td><td><a href="${link(r.url)}" target="_blank" rel="noopener noreferrer">Open on SEC.gov</a></td></tr>`).join('')}</tbody></table></div>`;
+}
+async function showInsiders(alive) {
+  view.innerHTML = wait('Reading insider reports from the SEC, about 20 seconds the first time');
+  const [head, d] = await Promise.all([heading(), api('insiders/' + encodeURIComponent(state.symbol))]);
+  if (!alive()) return;
+  const sum = c => d.rows.filter(r => r.code === c).reduce((a, r) => a + (r.value || 0), 0);
+  view.innerHTML = head + (d.rows.length ? `<dl class="facts"><div><dt>Bought on the market</dt><dd class="up">$${big(sum('P'))}</dd></div><div><dt>Sold on the market</dt><dd class="down">$${big(sum('S'))}</dd></div></dl>
+    <div class="scroll"><table><thead><tr><th>Date</th><th>Person</th><th>Operation</th><th class="n">Shares</th><th class="n">Price $</th><th class="n">Value $</th><th>Document</th></tr></thead><tbody>${d.rows.map(r => `<tr><td>${day(r.date?.slice(0, 10))}</td><td>${esc(r.insider)}<br><span class="dim">${esc(r.position)}</span></td><td class="${r.code === 'P' ? 'up' : r.code === 'S' ? 'down' : ''}">${esc(r.what || r.code)}</td><td class="n">${fmt(r.shares, 0)}</td><td class="n">${r.price ? fmt(r.price) : '–'}</td><td class="n">${r.value ? big(r.value) : '–'}</td><td><a href="${link(r.url)}" target="_blank" rel="noopener noreferrer">Open</a></td></tr>`).join('')}</tbody></table></div>` : '<p class="empty">No insider trades found in the latest reports. Many foreign companies are exempt.</p>')
+    + `<p class="note">Covers the latest 20 reports. Sales are often scheduled in advance; purchases on the market are rarer.${d.failed ? ` ${d.failed} reports could not be read.` : ''}</p>`;
+}
+const story = n => `<a class="story ${fresh.has(n.url) ? 'fresh' : ''}" href="${link(n.url)}" target="_blank" rel="noopener noreferrer"><span class="t">${n.symbols.slice(0, 4).map(s => `<i class="${held.has(s) ? 'mine' : ''}">${esc(s)}</i>`).join('')}${esc(n.title)}</span><small>${esc(n.source)}, ${ago(n.time)}</small></a>`;
+let known = null, fresh = new Set();
+async function showCompanyNews(alive) {
+  const [head, d] = await Promise.all([heading(), api('news/' + encodeURIComponent(state.symbol))]);
+  if (alive()) view.innerHTML = head + d.items.map(story).join('');
+}
+
+// ---------- screens
+async function showMovers(alive) {
+  const d = await api('movers');
+  if (!alive()) return;
+  view.innerHTML = `<h1>Movers on the US market</h1><div class="cols">${d.map(g => `<section><h2>${g.title}</h2><table><thead><tr><th>Symbol</th><th>Company</th><th class="n">Price $</th><th class="n">Day %</th><th class="n">Volume</th></tr></thead><tbody>${g.rows.map(r => `<tr><td>${symBtn(r.symbol)}</td><td>${esc(r.name)}</td><td class="n">${px(r.price)}</td><td class="n ${tone(r.pct)}">${pct(r.pct)}</td><td class="n">${big(r.volume)}</td></tr>`).join('')}</tbody></table></section>`).join('')}</div>`;
+}
+async function showRule(alive) {
+  view.innerHTML = wait('Reading the full price history of your shares');
+  const d = await api('rule');
+  if (!alive()) return;
+  const ok = d.filter(r => r.price != null), no = d.filter(r => r.price == null), hit = ok.filter(r => r.down <= -60).length;
+  view.innerHTML = `<div class="top"><div><h1>The −60% rule</h1><p>${hit} of ${ok.length} are at least 60% below their all-time high.</p></div></div>
+    <div class="scroll"><table><thead><tr><th>Symbol</th><th>Name</th><th class="n">Price</th><th class="n">All-time high</th><th>Reached on</th><th class="n">From high</th><th></th><th class="n">−60% level</th><th class="n">Still to fall</th></tr></thead><tbody>${ok.map(r => `<tr><td>${symBtn(r.symbol)}</td><td>${esc(r.name)} ${r.held ? '<span class="chip">held</span>' : ''}</td><td class="n">${px(r.price)} ${esc(r.currency)}</td><td class="n">${px(r.ath)}</td><td>${day(r.ath_date)}</td><td class="n">${pct(r.down)}</td><td><span class="range" style="--w:${Math.min(100, -r.down / .6).toFixed(0)}%;--c:var(--${r.down <= -60 ? 'amber' : 'blue'})"></span></td><td class="n">${px(r.target)}</td><td class="n">${r.down <= -60 ? '<span class="chip">below level</span>' : pct(r.gap)}</td></tr>`).join('')}</tbody></table></div>
+    <p class="note">Highs are the highest traded price Yahoo has, adjusted for share splits. A big fall alone does not mean a share is cheap.${no.length ? ' No price history for: ' + no.map(r => esc(r.name)).join(', ') + '.' : ''}</p>`;
+}
+let folio = null;
+const folioSum = l => { const ok = l.filter(r => r.value != null), s = k => ok.reduce((a, r) => a + (r[k] || 0), 0), value = s('value'), cost = s('cost'), d = s('day'); return { value, cost, day: d, gain: value - cost, pct: cost ? (value / cost - 1) * 100 : null, dayPct: value - d ? d / (value - d) * 100 : null, missing: l.length - ok.length }; };
+const setCell = (k, text, sign) => { const e = view.querySelector(`[data-f="${CSS.escape(k)}"]`); if (!e || e.textContent === text) return; e.textContent = text; if (sign !== undefined) { e.classList.remove('up', 'down'); if (tone(sign)) e.classList.add(tone(sign)); } };
+function folioTick(t) {
+  const hit = folio.filter(r => (r.manual ? r.turbo?.symbol === t.symbol : r.symbol === t.symbol) && r.value != null);
+  if (!hit.length) return;
+  for (const r of hit) {
+    const k = folio.indexOf(r);
+    if (r.turbo) { r.price = Math.max(0, r.manual_price + r.turbo.side * (t.price - r.turbo.start) * r.turbo.ratio * r.turbo.rate); r.value = r.quantity * r.price; setCell(`price${k}`, px(r.price)); }
+    else { r.price = t.price; r.value = r.quantity * t.price * r.rate; r.day = r.quantity * t.change * r.rate; }
+    const g = r.value - r.cost;
+    setCell(`day${k}`, eurS(r.day), r.day); setCell(`value${k}`, eur(r.value)); setCell(`gain${k}`, eurS(g), g); setCell(`gp${k}`, pct(r.cost ? g / r.cost * 100 : null), g);
+  }
+  for (const p of [...new Set(hit.map(r => r.platform)), '*']) {
+    const s = folioSum(p === '*' ? folio : folio.filter(r => r.platform === p));
+    setCell(`sday${p}`, eurS(s.day), s.day); setCell(`svalue${p}`, eur(s.value)); setCell(`sgain${p}`, eurS(s.gain), s.gain); setCell(`sgp${p}`, pct(s.pct), s.gain);
+    if (p === '*') { setCell('hvalue', eur(s.value)); setCell('hday', `${eurS(s.day)} last session (${pct(s.dayPct)})`, s.day); setCell('hgain', eurS(s.gain), s.gain); setCell('hgp', `${pct(s.pct)} since purchase`, s.gain); }
+  }
+}
+async function showPortfolio(alive, quiet) {
+  if (quiet && view.contains(document.activeElement) && document.activeElement.closest('form')) return;
+  const [{ rows }, tr] = await Promise.all([api('portfolio'), api('trades')]);
+  if (!alive()) return;
+  folio = rows; follow(rows.filter(r => r.turbo).map(r => r.turbo.symbol), rows.filter(r => !r.manual).map(r => r.symbol)); held = new Set(rows.map(r => r.symbol));
+  const total = folioSum;
+  const all = total(rows), names = [...new Set(rows.map(r => r.platform))];
+  const slim = small.matches && !store.get('wide', false);
+  const line = (t, label, k) => `<tr class="sum"><td colspan="${slim ? 1 : 4}">${label}${t.missing ? ` <span class="dim">(${t.missing} without price, not counted)</span>` : ''}</td><td class="n ${tone(t.day)}" data-f="sday${esc(k)}">${eurS(t.day)}</td><td class="n" data-f="svalue${esc(k)}">${eur(t.value)}</td><td class="n">${eur(t.cost)}</td><td class="n ${tone(t.gain)}" data-f="sgain${esc(k)}">${eurS(t.gain)}</td><td class="n ${tone(t.gain)}" data-f="sgp${esc(k)}">${pct(t.pct)}</td><td></td></tr>`;
+  view.innerHTML = `<div class="top"><div><h1>Portfolio</h1><p>${rows.length ? 'All platforms, in euro, without cash' : 'Empty. Add your first purchase below.'}</p></div>
+    <div class="price"><span data-f="hvalue">${eur(all.value)}</span><small data-f="hday" class="${tone(all.day)}">${eurS(all.day)} last session (${pct(all.dayPct)})</small></div>
+    <div class="price"><span data-f="hgain" class="${tone(all.gain)}">${eurS(all.gain)}</span><small data-f="hgp" class="${tone(all.gain)}">${pct(all.pct)} since purchase</small></div><button class="btn go" data-fn="PIE">See what is inside</button></div>
+    ${small.matches ? `<div class="bar"><button class="btn" data-wide="1">${slim ? 'Show all columns and Edit' : 'Show fewer columns'}</button></div>` : ''}<div class="scroll"><table class="folio ${slim ? 'slim' : ''}"><thead><tr><th>Position</th><th class="n">Quantity</th><th class="n">Price</th><th class="n">Day %</th><th class="n">Day €</th><th class="n">Value</th><th class="n">Paid</th><th class="n">Gain</th><th class="n">Gain %</th><th></th></tr></thead><tbody>${names.map(p => { const l = rows.filter(r => r.platform === p).sort((a, b) => (b.value ?? 0) - (a.value ?? 0)); return `<tr class="head"><td colspan="10">${esc(p)}</td></tr>` + l.map(r => { const g = r.value == null ? null : r.value - r.cost, k = rows.indexOf(r); return `<tr><td>${r.manual ? esc(r.name) : `<button class="linkish" data-go="${esc(r.symbol)} GP">${esc(r.name)}</button>`} ${r.manual ? `<span class="chip">${r.turbo ? (r.price > 0 ? 'estimated from' : 'may be knocked out, check') : 'price typed'} ${day(r.manual_date)}</span>` : ''}</td><td class="n">${r.quantity.toLocaleString('en-GB', { maximumFractionDigits: 6 })}</td><td class="n">${r.manual ? `<span data-f="price${k}">${px(r.price)}</span>` : pxs(r.symbol, r.price)} ${esc(r.currency)}</td><td class="n">${r.manual ? '–' : pcts(r.symbol, r.pct)}</td><td class="n ${tone(r.day)}" data-f="day${k}">${eurS(r.day)}</td><td class="n" data-f="value${k}">${eur(r.value)}</td><td class="n">${eur(r.cost)}</td><td class="n ${tone(g)}" data-f="gain${k}">${eurS(g)}</td><td class="n ${tone(g)}" data-f="gp${k}">${pct(g == null || !r.cost ? null : g / r.cost * 100)}</td><td class="nw">${r.manual ? '' : `<button class="linkish" data-buy="${k}">Buy/sell</button> &nbsp;`}<button class="linkish" data-edit="${k}">Edit</button></td></tr>`; }).join('') + line(total(l), esc(p) + ' total', p); }).join('')}${line(all, 'Total of all platforms', '*')}</tbody></table></div>
+    <h2>Add a purchase or a sale</h2><form class="edit" id="trade"><label>Operation<select name="side"><option value="buy">Purchase</option><option value="sell">Sale</option></select></label><label>Company, fund or symbol<input name="symbol" list="found" required size="22" autocomplete="off" placeholder="Apple, VWCE.DE, Bitcoin"><datalist id="found"></datalist></label><label>Platform<input name="platform" list="platforms" required size="14"></label><label>Quantity<input name="quantity" inputmode="decimal" required size="9"></label><label>Price (empty: that day's market price)<input name="amount" inputmode="decimal" size="12"></label><label>That price is<select name="per"><option value="share">per share</option><option value="total">the total</option></select></label><label>Currency<select name="currency">${['EUR', 'USD', 'GBP', 'CHF', 'JPY', 'CAD', 'AUD', 'HKD', 'SEK', 'NOK', 'DKK', 'PLN'].map(c => `<option>${c}</option>`).join('')}</select></label><label>Date<input name="date" type="date" value="${new Date().toLocaleDateString('en-CA')}" max="${new Date().toLocaleDateString('en-CA')}"></label><button class="btn go">Add</button></form>
+    <p class="note" id="posmsg" role="status">A purchase is added to what you already hold. Other currencies are turned into euro at that day's rate. From then on the gain follows live prices.</p>
+    ${tr.rows.length ? `<h2>Your entries</h2>${tr.rows.some(t => t.side === 'sell') ? `<p>Gain already cashed in: <b class="${tone(tr.realised)}">${eurS(tr.realised)}</b></p>` : ''}<div class="scroll"><table><thead><tr><th>Date</th><th>Operation</th><th>Name</th><th>Platform</th><th class="n">Quantity</th><th class="n">Amount</th><th class="n">In euro</th><th class="n">Gain</th><th></th></tr></thead><tbody>${tr.rows.map(t => `<tr><td class="nw">${day(t.date)}</td><td>${t.side === 'buy' ? 'Purchase' : 'Sale'}</td><td>${esc(t.name)}</td><td>${esc(t.platform)}</td><td class="n">${t.quantity.toLocaleString('en-GB', { maximumFractionDigits: 6 })}</td><td class="n">${fmt(t.amount)} ${esc(t.currency)}</td><td class="n">${eur(t.euro)}</td><td class="n ${t.side === 'sell' ? tone(t.euro - t.cost) : ''}">${t.side === 'sell' ? eurS(t.euro - t.cost) : '–'}</td><td><button class="linkish" data-trundo="${t.id}">Delete</button></td></tr>`).join('')}</tbody></table></div>` : ''}
+    <h2 id="edith">Correct a position, or add a certificate</h2>
+    <form class="edit" id="pos"><label>Platform<input name="platform" list="platforms" required size="14"><datalist id="platforms">${names.map(p => `<option value="${esc(p)}">`).join('')}</datalist></label><label>Symbol<input name="symbol" required size="13"></label><label>Name (optional)<input name="name" size="20"></label><label>Quantity<input name="quantity" inputmode="decimal" required size="10"></label><label>Total paid €<input name="cost" inputmode="decimal" required size="10"></label><label>Turbo: its price now €<input name="manual" inputmode="decimal" size="10"></label><label>Turbo follows<input name="under" list="unders" size="11" placeholder="NQ=F"><datalist id="unders"><option value="NQ=F">Nasdaq 100</option><option value="ES=F">S&P 500</option><option value="NVDA">NVIDIA</option><option value="GC=F">Gold</option><option value="CL=F">Oil</option></datalist></label><label>Direction<select name="side"><option value="-1">Short</option><option value="1">Long</option></select></label><label>Ratio<input name="ratio" inputmode="decimal" size="6" placeholder="0.01"></label><button class="btn go">Save position</button><button class="btn" type="button" id="del" hidden>Delete</button></form>
+    <p class="note">This list does not update from your brokers: change it here when you buy or sell. A turbo has no free price feed: type its price once, say what it follows, its direction and its ratio (often 0.01 for an index, 0.1 for a share), and the terminal estimates it live. The estimate drifts by a few cents a day and does not suit factor certificates (such as 5x), so check your broker before selling.</p>
+    <h2>Start from zero</h2><p class="note" style="margin-top:0">Empties the portfolio so that anyone can enter their own. A copy is kept and can come back.</p><div class="bar" style="margin-top:10px"><button class="btn" data-preset2="reset">Empty the portfolio</button>${tr.backup ? `<button class="btn" data-restore="1">Bring back the copy of ${at(tr.backup, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</button>` : ''}</div>
+    <div id="resetbox" hidden><p>This removes all ${fmt(rows.length, 0)} positions and ${fmt(tr.rows.length, 0)} entries from this terminal. Your brokers are not touched.</p><label class="tick"><input type="checkbox" id="resetwatch"> Empty the watchlist too</label><p style="padding-top:8px"><button class="btn go" data-resetgo="1">Yes, empty it</button></p></div>`;
+  const buy = $('#trade'); let look, foundList = [];
+  buy.symbol.oninput = () => { delete buy.dataset.name; clearTimeout(look); const q = buy.symbol.value.trim(); if (q.length > 1) look = setTimeout(async () => { foundList = await api('search?q=' + encodeURIComponent(q)).catch(() => []); $('#found').innerHTML = foundList.map(x => `<option value="${esc(x.symbol)}">${esc(x.name)} (${esc(x.type)}, ${esc(x.exchange)})</option>`).join(''); }, 250); };
+  buy.onsubmit = async e => {
+    e.preventDefault(); const f = Object.fromEntries(new FormData(buy)), say = (t, bad) => { const m = $('#posmsg'); m.textContent = t; m.className = 'note' + (bad ? ' down' : ' up'); };
+    f.quantity = num(f.quantity); f.amount = num(f.amount); let name = buy.dataset.name || '';
+    try {
+      const s = f.symbol.trim().toUpperCase(), mine = rows.find(r => r.symbol === s && r.platform === f.platform.trim());
+      if (!mine) {
+        const l = await api('search?q=' + encodeURIComponent(f.symbol.trim())), hit = l.find(x => x.symbol === s) || l[0];
+        if (!hit) throw new Error(`Nothing found for "${f.symbol}". Try the full name or the symbol used by Yahoo Finance.`);
+        if (hit.symbol !== s && !confirm(`Do you mean ${hit.name} (${hit.symbol}, ${hit.exchange})?`)) return;
+        f.symbol = hit.symbol; name = hit.name;
+      }
+      const d = await api('trade', { ...f, name });
+      document.activeElement.blur(); await render(true); loadNews();
+      say(`${f.side === 'buy' ? 'Added' : 'Sold'}: ${f.quantity.toLocaleString('en-GB', { maximumFractionDigits: 6 })} ${name || f.symbol} at ${px(d.unit)} ${d.currency}, ${eur(d.euro)} in all.${d.gain != null ? ` Gain ${eurS(d.gain)}.` : ''}`);
+    } catch (x) { say(x.message, true); }
+  };
+  const form = $('#pos'), msg = $('#posmsg');
+  const send = async (body, done) => { try { await api('position', body); await render(true); $('#posmsg').textContent = done; loadNews(); } catch (e) { msg.textContent = e.message; msg.className = 'note down'; } };
+  form.onsubmit = e => {
+    e.preventDefault();
+    const b = Object.fromEntries(new FormData(form)); b.quantity = num(b.quantity); b.cost = num(b.cost); b.manual = num(b.manual); b.side = +b.side; b.ratio = num(b.ratio);
+    document.activeElement.blur(); send(b, 'Position saved.');
+  };
+  $('#del').onclick = () => { if (confirm(`Delete ${form.symbol.value} from ${form.platform.value}?`)) { document.activeElement.blur(); send({ platform: form.platform.value, symbol: form.symbol.value, remove: true }, 'Position deleted.'); } };
+}
+async function showSql() {
+  view.innerHTML = `<h1>Database</h1><p class="note" style="margin:6px 0 12px">For the curious: ask questions in SQL about the data saved on this computer. Tables: positions, watchlist, prices (every chart you open), insider_trades (every INS page you open).</p>
+    <form id="sql"><textarea name="q" aria-label="SQL question" spellcheck="false">select symbol, count(*) as days, min(date) as first_day, max(high) as highest from prices group by symbol order by days desc</textarea><button class="btn go">Run</button></form><div id="out" class="scroll" style="margin-top:14px"></div>`;
+  $('#sql').onsubmit = async e => {
+    e.preventDefault();
+    try {
+      const d = await api('sql', { query: e.target.q.value });
+      $('#out').innerHTML = d.rows.length ? `<table><thead><tr>${d.cols.map(c => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${d.rows.map(r => `<tr>${r.map(v => `<td>${esc(v)}</td>`).join('')}</tr>`).join('')}</tbody></table>` : '<p class="empty">No rows. Open a few charts first, then run this again.</p>';
+    } catch (x) { $('#out').innerHTML = `<p class="empty">${esc(x.message)}</p>`; }
+  };
+}
+async function showHelp() {
+  const what = { PORT: 'All your positions, with totals. Add purchases and sales here, or start from zero', SET: 'Order, hide, first page, time zone, clocks and version', HOUR: 'When the New York Stock Exchange is open or closed, day by day', PIE: 'Your whole portfolio in pie charts, with every company inside your funds', MON: 'Up to 12 charts moving at once', NEWS: 'News by topic, with search and a switch for every source', SRCH: 'Search companies, news and SEC documents for any words', HEAT: 'The US market at a glance', RULE: 'How far each share is from 60% below its all-time high', GP: 'Price chart with averages and volume', DES: 'What the company does and its key numbers', FA: 'Income, balance sheet and cash flow', CF: 'Official documents filed with the SEC', INS: 'Managers buying or selling their own shares', CN: 'Latest headlines about one company', MOV: 'Biggest rises and falls in the latest US session', SCR: 'Find shares by size, price, fall, growth and more', COMP: 'Several companies on one chart, side by side', HOLD: 'What Berkshire and others own, and what they bought or sold', ECO: 'Coming results and economic data', ALRT: 'A sound and a notification when a price is reached', SQL: 'Query the saved data' };
+  view.innerHTML = `<h1>How to use it</h1><p class="text" style="margin:8px 0 14px">Press / to jump to the command line. Type a company name and choose it, or type a symbol and a function together, such as <b>IONQ INS</b>. For a search, start with the function: <b>SRCH solid state battery</b> or <b>COMP NVDA INTC</b>. Click any symbol to open its chart.</p>
+    <table><thead><tr><th>Function</th><th>What it shows</th><th>Try it</th></tr></thead><tbody>${Object.entries(what).map(([k, t]) => `<tr><td><b>${k}</b></td><td>${t}</td><td><button class="linkish" data-go="${FN[k].sym ? 'NVDA ' : ''}${k}">${FN[k].sym ? 'NVDA ' : ''}${k}</button></td></tr>`).join('')}</tbody></table>`;
+}
+function askContact(why) {
+  view.innerHTML = `<h1>One thing before reading the SEC archive</h1><p class="text" style="margin:8px 0 14px">${esc(why)} Yours is saved on this computer and sent only to SEC.gov. You do this once.</p><form class="edit" id="contact"><label>Your email<input name="email" type="email" required size="32" autocomplete="email"></label><button class="btn go">Save and continue</button></form><p class="note" id="cmsg" role="status"></p>`;
+  $('#contact').onsubmit = async e => { e.preventDefault(); try { await api('contact', { email: e.target.email.value }); render(); } catch (x) { $('#cmsg').textContent = x.message; } };
+}
+
+// ---------- side panels
+const qrow = r => `<button class="q" data-go="${esc(r.symbol)} GP" ${r.symbol === state.symbol && FN[state.fn].sym ? 'aria-current="true"' : ''} title="${esc(r.symbol)}"><span>${esc(r.label)}</span>${spark(r.spark, r.pct >= 0)}${pxs(r.symbol, r.price)}${pcts(r.symbol, r.pct)}</button>`;
+function panels() {
+  const all = [{ title: 'Watchlist', rows: board.watchlist }, ...board.markets];
+  return arrange(all.map(p => p.title), prefs.panels).map(t => all.find(p => p.title === t)).map(p => ({ title: p.title, rows: arrange(p.rows.map(r => r.symbol), prefs.rows[p.title] || []).map(s => p.rows.find(r => r.symbol === s)) }));
+}
+function paintBoard() {
+  $('#board').innerHTML = panels().filter(p => !prefs.panelsOff.includes(p.title)).map(p => `<h2>${esc(p.title)}</h2>${p.rows.filter(r => !prefs.rowsOff.includes(r.symbol)).map(qrow).join('') || '<p class="empty">Open a chart and press Add to watchlist.</p>'}`).join('') + '<p class="empty"><button class="linkish" data-fn="SET">Move or hide</button></p>';
+}
+function paintTape() {
+  const l = panels().filter(p => !prefs.panelsOff.includes(p.title)).flatMap(p => p.rows).filter(r => r.price != null && !prefs.rowsOff.includes(r.symbol));
+  const key = l.map(r => r.symbol).join(); if ($('#tape').dataset.key === key) return;
+  const strip = h => `<div ${h ? 'aria-hidden="true"' : ''}>${l.map(r => `<button data-go="${esc(r.symbol)} GP" ${h ? 'tabindex="-1"' : ''}><b>${esc(r.label)}</b>${pxs(r.symbol, r.price)}${pcts(r.symbol, r.pct)}</button>`).join('')}</div>`;
+  $('#tape').dataset.key = key; $('#tape').innerHTML = `<div class="run" style="animation-duration:${l.length * 4}s">${strip(0)}${strip(1)}</div>`;
+}
+async function loadBoard() {
+  try {
+    board = await api('board');
+    const top = $('#board').scrollTop; paintBoard(); $('#board').scrollTop = top; paintTape(); connect();
+    $('#status').textContent = 'Full refresh at ' + at(Date.now() / 1000, { timeStyle: 'medium' }) + ' ' + zoneName() + '. Prices move on their own in between.';
+  } catch (e) { $('#status').textContent = e.message; if (!board) $('#board').innerHTML = `<p class="empty">${esc(e.message)}</p>`; }
+}
+async function loadNews() {
+  try {
+    if (!held.size) held = new Set((await api('portfolio')).rows.map(r => r.symbol));
+    const d = await api('news'), top = $('#news').scrollTop, urls = d.items.map(n => n.url);
+    fresh = new Set(known ? urls.filter(u => !known.has(u)) : []); known = new Set([...(known || []), ...urls]);
+    $('#news').innerHTML = `<h2>News</h2>${d.items.map(story).join('')}`; $('#news').scrollTop = top;
+  } catch (e) { if (!$('#news .story')) $('#news').innerHTML = `<h2>News</h2><p class="empty">${esc(e.message)}</p>`; }
+}
+// ---------- New York Stock Exchange
+let nyse = null;
+async function loadNyse() { try { nyse = await api('nyse'); store.set('nyse', nyse); } catch { nyse ??= store.get('nyse', null); } clocks(); }
+const span_ = s => { const m = Math.max(1, Math.ceil(s / 60)), d = Math.floor(m / 1440), h = Math.floor(m % 1440 / 60); return [d && `${d} d`, h && `${h} h`, !d && m % 60 && `${m % 60} min`].filter(Boolean).join(' ') || '1 min'; };
+function nyseNow() {
+  if (!nyse) return null;
+  const now = Date.now() / 1000, s = nyse.sessions.find(x => x.post > now);
+  if (!s) return null;
+  const today = new Date().toLocaleDateString('en-CA', { timeZone: NEWYORK }), info = nyse.days[today];
+  if (now >= s.open && now < s.close) return { open: 1, text: `NYSE open, closes in ${span_(s.close - now)}${s.short ? ' (early close)' : ''}`, s };
+  const next = now < s.open ? s : nyse.sessions.find(x => x.open > now);
+  const why = now >= s.pre && now < s.open ? 'NYSE pre-market' : now >= s.close ? 'NYSE after hours' : info?.closed ? `NYSE closed for ${info.name}` : 'NYSE closed';
+  return { open: 0, text: `${why}, opens in ${span_(next.open - now)}`, s: next };
+}
+function clocks() {
+  const t = tz => new Date().toLocaleTimeString('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit' }), n = nyseNow();
+  $('#clocks').innerHTML = `<button data-fn="HOUR" class="${n?.open ? 'open' : ''}">${n ? esc(n.text) : 'NYSE hours'}</button>` + [...new Set([prefs.tz, NEWYORK, ...prefs.clocks])].slice(0, 5).map(z => `<span>${esc(city(z))} <b>${t(z)}</b></span>`).join('');
+  const box = $('#nysenow'); if (box && n) { box.textContent = n.text; box.className = n.open ? 'up' : ''; }
+}
+let nyYear = 0;
+async function showHours(alive) {
+  nyse = await api('nyse');
+  if (!alive()) return;
+  const years = Object.keys(nyse.sources).map(Number), today = new Date().toLocaleDateString('en-CA', { timeZone: NEWYORK });
+  if (!years.includes(nyYear)) nyYear = +today.slice(0, 4);
+  const mine = prefs.tz !== NEWYORK ? prefs.tz : HERE_TZ, both = mine !== NEWYORK, hm = (x, z) => new Date(x * 1000).toLocaleTimeString('en-GB', { timeZone: z, hour: '2-digit', minute: '2-digit' });
+  const s = nyse.sessions.find(x => x.post > Date.now() / 1000), list = nyse.sessions.filter(x => x.post > Date.now() / 1000).slice(0, 7);
+  const long = d => new Date(d + 'T12:00').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
+  const month = m => { const first = new Date(Date.UTC(nyYear, m, 1)), lead = (first.getUTCDay() + 6) % 7, n = new Date(Date.UTC(nyYear, m + 1, 0)).getUTCDate();
+    return `<section><h3>${first.toLocaleDateString('en-GB', { month: 'long', timeZone: 'UTC' })}</h3><div class="cal">${['M', 'T', 'W', 'T', 'F', 'S', 'S'].map(x => `<i>${x}</i>`).join('')}${'<span></span>'.repeat(lead)}${Array.from({ length: n }, (_, k) => { const d = `${nyYear}-${String(m + 1).padStart(2, '0')}-${String(k + 1).padStart(2, '0')}`, x = nyse.days[d], we = (lead + k) % 7 > 4; return `<span class="${x ? (x.closed ? 'shut' : 'early') : we ? 'we' : ''}${d === today ? ' today' : ''}" ${x ? `title="${esc(x.name)}"` : ''}>${k + 1}</span>`; }).join('')}</div></section>`; };
+  const days = Object.entries(nyse.days).filter(([d]) => d.startsWith(nyYear));
+  view.innerHTML = `<div class="top"><div><h1>New York Stock Exchange</h1><p id="nysenow"></p></div></div>
+    <h2>Next trading days</h2><div class="scroll"><table><thead><tr><th>Day</th><th>New York</th>${both ? `<th>${esc(city(mine))}</th>` : ''}<th>Pre-market from</th><th>After hours until</th></tr></thead><tbody>${list.map(x => `<tr><td>${small.matches ? new Date(x.date + 'T12:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }) : long(x.date)}${x.short ? ' <span class="chip">early close</span>' : ''}</td><td><b>${hm(x.open, NEWYORK)}–${hm(x.close, NEWYORK)}</b></td>${both ? `<td>${hm(x.open, mine)}–${hm(x.close, mine)}</td>` : ''}<td>${hm(x.pre, NEWYORK)}</td><td>${hm(x.post, NEWYORK)}</td></tr>`).join('')}</tbody></table></div>
+    <p class="note">Pre-market and after hours are in New York time and are the hours of NYSE Arca. Your broker may offer fewer.</p>
+    <h2>Calendar</h2><div class="bar">${years.map(y => `<button class="btn" data-nyyear="${y}" aria-pressed="${y === nyYear}">${y}</button>`).join('')}<span class="key"><i class="shut"></i>closed</span><span class="key"><i class="early"></i>closes at 13:00 New York</span></div><div class="year">${Array.from({ length: 12 }, (_, m) => month(m)).join('')}</div>
+    <h2>Closed days and early closes in ${nyYear}</h2><table><tbody>${days.map(([d, x]) => `<tr class="${d < today ? 'dim' : ''}"><td>${long(d)}</td><td>${x.closed ? `Closed, ${esc(x.name)}` : 'Closes at 13:00 New York'}</td></tr>`).join('')}</tbody></table>
+    <p class="note">${nyse.sources[nyYear] === 'nyse.com' ? 'Read today from the official calendar on' : 'Calculated from the exchange\'s rules, because the official page did not answer. Check it on'} <a class="linkish" href="${link(nyse.page)}" target="_blank" rel="noopener noreferrer">nyse.com</a>. It is checked again every day.</p>`;
+  clocks();
+}
+
+// ---------- customize
+const ZONES = [NEWYORK, 'Europe/Rome', 'Europe/London', 'Europe/Berlin', 'Europe/Zurich', 'America/Chicago', 'America/Los_Angeles', 'America/Sao_Paulo', 'Asia/Dubai', 'Asia/Kolkata', 'Asia/Hong_Kong', 'Asia/Shanghai', 'Asia/Tokyo', 'Australia/Sydney', 'UTC'];
+const allZones = () => [...new Set([prefs.tz, ...ZONES, ...(Intl.supportedValuesOf?.('timeZone') || [])])];
+const lists = {
+  menu: { all: () => arrange(Object.keys(FN), prefs.menu), order: v => { prefs.menu = v; }, off: () => prefs.menuOff, label: k => `<b>${k}</b> ${FN[k].name}`, fixed: ['SET'] },
+  panels: { all: () => panels().map(p => p.title), order: v => { prefs.panels = v; }, off: () => prefs.panelsOff, label: k => esc(k), fixed: [] },
+};
+const rowList = t => ({ all: () => panels().find(p => p.title === t).rows.map(r => r.symbol), order: v => { prefs.rows[t] = v; }, off: () => prefs.rowsOff, label: k => { const r = panels().find(p => p.title === t).rows.find(x => x.symbol === k); return `<b>${esc(k)}</b> ${esc(r.label)}`; }, fixed: [] });
+const listOf = id => lists[id] || rowList(id.slice(4));
+function sorter(id) {
+  const l = listOf(id), all = l.all();
+  return `<ol class="sorter" data-list="${esc(id)}">${all.map((k, i) => { const off = l.off().includes(k); return `<li draggable="true" data-drag="${esc(id)}" data-key="${esc(k)}" class="${off ? 'off' : ''}"><span>${l.label(k)}</span><button class="btn" data-mv="-1" aria-label="Move ${esc(k)} up" ${i ? '' : 'disabled'}>↑</button><button class="btn" data-mv="1" aria-label="Move ${esc(k)} down" ${i < all.length - 1 ? '' : 'disabled'}>↓</button>${l.fixed.includes(k) ? '<em>always on</em>' : `<button class="btn" data-hide="1" aria-pressed="${!off}">${off ? 'Hidden' : 'Shown'}</button>`}</li>`; }).join('')}</ol>`;
+}
+function moveItem(id, key, to) { const l = listOf(id), all = l.all().filter(k => k !== key); all.splice(Math.max(0, Math.min(all.length, to)), 0, key); l.order(all); layoutChanged(id); }
+function layoutChanged(id) {
+  savePrefs(); paintMenu(); if (board) { paintBoard(); paintTape(); } clocks(); paintTabs();
+  document.querySelectorAll('nav button').forEach(b => b.dataset.fn === state.fn && b.setAttribute('aria-current', 'page'));
+  const box = id && view.querySelector(`[data-list="${CSS.escape(id)}"]`); if (box) box.outerHTML = sorter(id);
+  if (id === 'panels' && state.fn === 'SET') $('#rowlists').innerHTML = rowLists();
+}
+const rowLists = () => panels().map(p => `<details><summary>${esc(p.title)}: order and hide its symbols</summary>${p.rows.length ? sorter('row:' + p.title) : '<p class="empty">Empty for now.</p>'}</details>`).join('');
+async function showCustomize(alive) {
+  if (!board) board = await api('board');
+  const v = await api('version').catch(() => ({}));
+  if (!alive()) return;
+  const fnOpts = pick => Object.entries(FN).map(([k, f]) => `<option value="${k}" ${k === pick ? 'selected' : ''}>${f.name}</option>`).join(''), zoneOpts = pick => allZones().map(z => `<option value="${z}" ${z === pick ? 'selected' : ''}>${esc(z.replace(/_/g, ' '))}</option>`).join('');
+  const tick = (k, t) => `<label class="tick"><input type="checkbox" data-pref="${k}" ${prefs[k] ? 'checked' : ''}> ${t}</label>`;
+  view.innerHTML = `<div class="top"><div><h1>Customize</h1><p>Saved by itself, and the same on the computer and on the phone</p></div><button class="btn" data-defaults="1">Back to the original layout</button></div>
+    <h2>Start and time</h2><form class="edit"><label>First page when it opens<select data-pref="home"><option value="last" ${prefs.home === 'last' ? 'selected' : ''}>The last page I used</option>${fnOpts(prefs.home)}</select></label><label>Time used everywhere<select data-pref="tz">${zoneOpts(prefs.tz)}</select></label>${[0, 1, 2].map(i => `<label>Extra clock ${i + 1}<select data-clock="${i}"><option value="">None</option>${zoneOpts(prefs.clocks[i])}</select></label>`).join('')}</form>
+    <h2>Buttons at the bottom of the phone</h2><form class="edit">${[0, 1, 2].map(i => `<label>Button ${i + 1}<select data-tabpick="${i}">${fnOpts(prefs.tabs[i])}</select></label>`).join('')}</form>
+    <h2>Parts of the screen</h2><div class="ticks">${tick('board', 'Prices on the left')}${tick('news', 'News on the right')}${tick('tape', 'Moving ticker at the top')}</div>
+    <div class="cols"><section><h2>Menu</h2><p class="note" style="margin:0 0 8px">Drag, or use the arrows. You can also drag the buttons in the menu itself. A hidden page still opens by typing its code.</p>${sorter('menu')}</section>
+    <section><h2>Price panels and ticker</h2><p class="note" style="margin:0 0 8px">Order and visibility of the groups, then of the symbols inside each one.</p>${sorter('panels')}<div id="rowlists">${rowLists()}</div>
+    <h2>News sources</h2><p><button class="btn" data-opensources="1">Choose which sources to see</button></p>
+    <h2>Version</h2><p>Desk Terminal ${esc(v.version || '')}${v.new ? `. Version ${esc(v.new)} is ready.` : v.online ? ', up to date.' : '. Updates could not be checked.'}</p>${v.note ? `<p class="note">${esc(v.note)}</p>` : ''}${v.new ? `<p style="padding-top:8px">${v.can_restart ? '<button class="btn go" data-update="1">Update and reopen</button>' : 'Close and reopen Desk Terminal to install it.'}</p>` : ''}</section></div>`;
+}
+let dragged = null;
+document.addEventListener('dragstart', e => { const li = e.target.closest?.('[data-drag]'); if (li) { dragged = { id: li.dataset.drag, key: li.dataset.key }; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', li.dataset.key); } });
+document.addEventListener('dragover', e => { const li = e.target.closest?.('[data-drag]'); document.querySelectorAll('.over').forEach(x => x.classList.remove('over')); if (dragged && li?.dataset.drag === dragged.id) { e.preventDefault(); li.classList.add('over'); } });
+document.addEventListener('drop', e => { const li = e.target.closest?.('[data-drag]'); if (dragged && li?.dataset.drag === dragged.id) { e.preventDefault(); const all = listOf(dragged.id).all(); moveItem(dragged.id, dragged.key, all.indexOf(li.dataset.key)); } });
+document.addEventListener('dragend', () => { dragged = null; document.querySelectorAll('.over').forEach(x => x.classList.remove('over')); });
+async function checkVersion() { const v = await api('version').catch(() => null); if (v?.new && !$('#upd')) $('#bells').insertAdjacentHTML('beforeend', `<div id="upd"><b>UPDATE</b><span>Version ${esc(v.new)} is ready${v.can_restart ? '' : '. It installs when you close and reopen Desk Terminal'}.</span>${v.can_restart ? '<button data-update="1">Update and reopen</button>' : ''}<button data-later="1">Later</button></div>`); }
+
+// ---------- command line
+let options = [], pick = -1, timer, asked = 0;
+const closeList = () => { suggest.hidden = true; options = []; pick = -1; cmd.setAttribute('aria-expanded', 'false'); };
+function paintList() {
+  suggest.innerHTML = options.map((o, i) => `<li role="option" data-i="${i}" aria-selected="${i === pick}"><b>${esc(o.key)}</b><span>${esc(o.name)}</span><span>${esc(o.info)}</span></li>`).join('');
+  suggest.hidden = !options.length; cmd.setAttribute('aria-expanded', String(!!options.length));
+}
+function split(text) {
+  const w = text.trim().split(/\s+/).filter(Boolean);
+  const i = w.findIndex((x, n) => FN[x.toUpperCase()] && (w.length > 1 ? n === 0 || n === w.length - 1 : true));
+  if (w.length > 1 && FN[w[0].toUpperCase()]?.ask) return { fn: w[0].toUpperCase(), rest: w.slice(1).join(' '), ask: 1 };
+  const fn = i >= 0 ? w.splice(i, 1)[0].toUpperCase() : null;
+  return { fn, rest: w.join(' ') };
+}
+function open(symbol, fn) {
+  closeList(); cmd.value = ''; cmd.blur();
+  if (fn === 'COMP') { cmp = symbol.toUpperCase().split(/[\s,]+/).join(','); store.set('cmp', cmp); return go('COMP'); }
+  go(fn || (FN[state.fn].sym ? state.fn : 'GP'), symbol.toUpperCase());
+}
+async function submit() {
+  const { fn, rest, ask } = split(cmd.value);
+  if (ask) { closeList(); cmd.value = ''; cmd.blur(); return go(fn, state.symbol, rest); }
+  if (pick >= 0) { const o = options[pick]; return o.fn ? (closeList(), cmd.value = '', cmd.blur(), go(o.fn)) : open(o.key, fn); }
+  if (!rest) { if (fn) { closeList(); cmd.value = ''; cmd.blur(); go(fn); } return; }
+  if (fn === 'COMP') return open(rest, fn);
+  const known = [...held, ...(board?.watchlist.map(r => r.symbol) || [])];
+  if (known.includes(rest.toUpperCase())) return open(rest, fn);
+  $('#status').textContent = `Looking for ${rest}`;
+  try {
+    const found = await api('search?q=' + encodeURIComponent(rest));
+    const best = found.find(x => x.symbol === rest.toUpperCase()) || found[0];
+    if (!best) throw new Error(`Nothing found for "${rest}". Try the company name.`);
+    $('#status').textContent = `${best.symbol}: ${best.name}`;
+    open(best.symbol, fn);
+  } catch (e) { $('#status').textContent = e.message; }
+}
+cmd.oninput = () => {
+  clearTimeout(timer); pick = -1;
+  const { rest, ask } = split(cmd.value), text = cmd.value.trim().toUpperCase(), my = ++asked;
+  const fns = text ? Object.entries(FN).filter(([k]) => k.startsWith(text)).map(([k, f]) => ({ key: k, fn: k, name: f.name, info: 'Function' })) : [];
+  options = fns; paintList();
+  if (rest && !ask) timer = setTimeout(async () => {
+    const found = await api('search?q=' + encodeURIComponent(rest)).catch(() => []);
+    if (my === asked && document.activeElement === cmd) { options = [...fns, ...found.map(x => ({ key: x.symbol, name: x.name, info: `${x.type} ${x.exchange}` }))]; paintList(); }
+  }, 220);
+};
+cmd.onkeydown = e => {
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { if (options.length) { e.preventDefault(); pick = (pick + (e.key === 'ArrowDown' ? 1 : pick < 0 ? 0 : -1) + options.length) % options.length; paintList(); } }
+  else if (e.key === 'Escape') { asked++; closeList(); cmd.value = ''; cmd.blur(); }
+};
+cmd.onblur = () => setTimeout(closeList, 150);
+suggest.onmousedown = e => { const li = e.target.closest('li'); if (li) { e.preventDefault(); pick = +li.dataset.i; submit(); } };
+$('#command').onsubmit = e => { e.preventDefault(); asked++; clearTimeout(timer); submit(); };
+document.addEventListener('keydown', e => { if (e.key === '/' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); cmd.focus(); } });
+document.addEventListener('click', async e => {
+  const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
+  if (d.tab) { if (['board', 'menu'].includes(d.tab)) { pane = pane === d.tab ? '' : d.tab; paintTabs(); scrollTo(0, 0); } else go(d.tab); }
+  else if (d.wide) { store.set('wide', !store.get('wide', false)); render(); }
+  else if (d.fn) go(d.fn);
+  else if (d.go) { const { fn, rest } = split(d.go); go(fn, rest || state.symbol); }
+  else if (d.mv) { const li = b.closest('li'), id = li.dataset.drag, key = li.dataset.key; moveItem(id, key, listOf(id).all().indexOf(key) + +d.mv); [...view.querySelectorAll(`[data-list="${CSS.escape(id)}"] li`)].find(x => x.dataset.key === key)?.querySelector(`[data-mv="${d.mv}"]:not(:disabled), .btn:not(:disabled)`)?.focus(); }
+  else if (d.hide) { const li = b.closest('li'), id = li.dataset.drag, off = listOf(id).off(), i = off.indexOf(li.dataset.key); if (i < 0) off.push(li.dataset.key); else off.splice(i, 1); layoutChanged(id); }
+  else if (d.defaults) { if (confirm('Put the menu, panels, clocks and news sources back as they were at the start? Your portfolio does not change.')) { prefs = structuredClone(DEFAULTS); layoutChanged(); render(); loadNews(); } }
+  else if (d.sources) { srcOpen = !srcOpen; if (srcOpen) sources = (await api('ui')).sources; render(true); }
+  else if (d.opensources) { srcOpen = true; sources = (await api('ui')).sources; go('NEWS'); }
+  else if (d.srcall) { prefs.newsOff = d.srcall === 'on' ? [] : sources.map(s => s.id); sourcesChanged(); }
+  else if (d.nyyear) { nyYear = +d.nyyear; const y = view.scrollTop; await render(true); view.scrollTop = y; }
+  else if (d.later) b.closest('div').remove();
+  else if (d.update) { b.disabled = true; try { await api('update', {}); $('#bells').innerHTML = '<div><b>UPDATE</b><span>Desk Terminal is reopening. This can take a minute.</span></div>'; if (small.matches || !window.pywebview) setTimeout(() => location.reload(), 45000); } catch (x) { $('#status').textContent = x.message; b.disabled = false; } }
+  else if (d.trundo) { if (confirm('Delete this entry and take it out of the position?')) try { await api('trade/undo/' + d.trundo, {}); await render(); loadNews(); } catch (x) { $('#posmsg').textContent = x.message; $('#posmsg').className = 'note down'; } }
+  else if (d.buy) { const r = folio[+d.buy], f = $('#trade'); f.platform.value = r.platform; f.symbol.value = r.symbol; f.dataset.name = r.name; f.scrollIntoView({ block: 'center' }); f.quantity.focus(); }
+  else if (d.preset2 === 'reset') { $('#resetbox').hidden = false; }
+  else if (d.resetgo) { try { await api('portfolio/reset', { confirm: true, watchlist: $('#resetwatch').checked }); held = new Set(); xrPlat = ''; await loadBoard(); await render(); loadNews(); $('#posmsg').textContent = 'The portfolio is empty. Add your first purchase, or bring the old one back below.'; } catch (x) { $('#posmsg').textContent = x.message; } }
+  else if (d.restore) { if (confirm('Swap the present portfolio and watchlist with the last saved copy? The present one is saved in its place.')) { await api('portfolio/restore', {}); held = new Set(); await loadBoard(); await render(); loadNews(); } }
+  else if (d.range) { range = d.range; store.set('range2', range); render(); }
+  else if (d.xplat !== undefined) { xrPlat = d.xplat; xrPick = null; render(); }
+  else if (d.xpick) { xrPick = d.xpick.split('|'); xrShow = 100; paintHoldings(); $('#xall').scrollIntoView({ block: 'start' }); }
+  else if (d.xclear) { xrPick = null; paintHoldings(); }
+  else if (d.xmore) { xrShow += 200; paintHoldings(); }
+  else if (d.perm) { await Notification.requestPermission(); ring(); render(); }
+  else if (d.ring) ring();
+  else if (d.bell) { alertFor = d.bell; go('ALRT'); }
+  else if (d.adel) { await api('alert/delete/' + d.adel, {}); render(); }
+  else if (d.aseen) { b.closest('div').remove(); await api('alert/seen/' + d.aseen, {}).catch(() => 0); }
+  else if (d.allrule) {
+    b.disabled = true; $('#amsg').textContent = 'Reading the all-time highs'; let ok = 0; const no = [];
+    for (const w of board?.watchlist || []) try { await api('alert', { symbol: w.symbol, kind: 'rule' }); ok++; } catch { no.push(w.label); }
+    await render(); $('#amsg').textContent = `${ok} alerts added.${no.length ? ` Skipped, because already below that level or already in the list: ${no.join(', ')}.` : ''}`;
+  }
+  else if (d.group) { group = d.group; store.set('group', group); render(); }
+  else if (d.topic) { topic = d.topic; store.set('topic', topic); go('NEWS'); }
+  else if (d.holder) { holder = { cik: d.holder }; render(); }
+  else if (d.set) { cmp = SETS[d.set]; store.set('cmp', cmp); render(); }
+  else if (d.span) { span = +d.span; render(); }
+  else if (d.preset) { filt = { ...PRESETS[d.preset] }; store.set('filt', filt); render(); }
+  else if (d.contact) askContact('The SEC asks every program that reads its archive to give a contact email.');
+  else if (d.secretry) secPart(() => state.fn === 'SRCH', state.query);
+  else if (d.kind) { kind = d.kind; render(); }
+  else if (d.edit) { const r = folio[+d.edit], f = $('#pos'); for (const k of ['platform', 'symbol', 'name', 'quantity', 'cost']) f[k].value = r[k]; f.manual.value = r.manual_price ?? ''; f.under.value = r.turbo?.symbol ?? ''; f.side.value = r.turbo?.side ?? -1; f.ratio.value = r.turbo?.ratio ?? ''; $('#del').hidden = false; f.scrollIntoView({ block: 'center' }); f.quantity.focus(); }
+  else if (d.watch) { b.disabled = true; try { await api('watch', { symbol: d.watch, remove: !!d.remove }); await loadBoard(); d.remove = d.remove ? '' : '1'; b.textContent = d.remove ? 'Remove from watchlist' : 'Add to watchlist'; } catch (x) { $('#status').textContent = x.message; } b.disabled = false; }
+});
+
+document.addEventListener('submit', e => { const f = e.target.dataset?.find; if (f) { e.preventDefault(); go(f, state.symbol, e.target.q.value.trim()); } });
+document.addEventListener('change', e => { const k = e.target.dataset?.sec; if (k) { sec[k] = k === 'days' ? +e.target.value : e.target.value; secPart(() => state.fn === 'SRCH', state.query); } });
+
+document.addEventListener('change', async e => {
+  const el = e.target, d = el.dataset || {};
+  if (d.src) { prefs.newsOff = el.checked ? prefs.newsOff.filter(x => x !== d.src) : [...prefs.newsOff, d.src]; return sourcesChanged(); }
+  if (d.pref) prefs[d.pref] = el.type === 'checkbox' ? el.checked : el.value;
+  else if (d.clock) { const c = [0, 1, 2].map(i => $(`[data-clock="${i}"]`).value).filter(Boolean); prefs.clocks = [...new Set(c)]; }
+  else if (d.tabpick) prefs.tabs = [0, 1, 2].map(i => $(`[data-tabpick="${i}"]`).value);
+  else return;
+  layoutChanged();
+});
+
+// ---------- start
+paintMenu(); clocks(); setInterval(clocks, 10000); setInterval(pulse, 1000);
+(async () => {
+  try { takePrefs(await api('ui')); } catch { /* the pages below say what is wrong */ }
+  if (prefs.home !== 'last' && FN[prefs.home]) state = { ...state, fn: prefs.home, query: '' };
+  paintMenu(); render(); loadBoard(); loadNews(); loadNyse(); setTimeout(checkVersion, 8000);
+})();
+setInterval(loadNyse, 36e5); setInterval(checkVersion, 36e5);
+document.addEventListener('visibilitychange', () => {  // a phone freezes hidden pages: catch up at once
+  if (document.hidden || !small.matches) return;
+  feedKey = ''; loadBoard().then(connect); loadNews(); if (FN[state.fn].live) render(true);
+});
+let ticks = 0;
+setInterval(() => {
+  if (document.hidden) return;
+  ticks += 30; if (ticks % 60 === 0) { loadBoard(); loadNews(); }
+  const every = FN[state.fn].live; if (every && ticks % every === 0) render(true);
+}, 30000);
