@@ -6,6 +6,7 @@ DuckDB (local storage), public RSS feeds (headlines).
 import asyncio
 import base64
 import binascii
+import hashlib
 import json
 import logging
 import math
@@ -19,6 +20,7 @@ import time
 import webbrowser
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, wait
+from contextlib import contextmanager
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -65,13 +67,26 @@ for name in ("yfinance", "edgar", "httpx"):
 # ---------------------------------------------------------------- storage
 
 db = duckdb.connect(str(DATA / "desk.duckdb"), config={"enable_external_access": "false"})
-db_lock = threading.Lock()
+db_lock = threading.RLock()
 
 
 def sql(query, args=None):
     with db_lock:
         cur = db.execute(query, args or [])
         return cur.fetchall() if cur.description else []
+
+
+@contextmanager
+def atomic():
+    """Everything written inside is saved together, or not at all."""
+    with db_lock:  # nobody else can write into the middle of it
+        db.execute("begin transaction")
+        try:
+            yield
+            db.execute("commit")
+        except BaseException:
+            db.execute("rollback")
+            raise
 
 
 sql("""create table if not exists positions(
@@ -111,6 +126,8 @@ def shown():
 sql("create sequence if not exists trade_id")
 sql("""create table if not exists trades(id integer default nextval('trade_id'), platform varchar, symbol varchar, name varchar, date date, side varchar,
     quantity double, amount_eur double, cost_eur double, currency varchar, amount double)""")
+for column in ("ref varchar", "account varchar", "at_time varchar"):  # tell apart two operations of the same day
+    sql(f"alter table trades add column if not exists {column}")
 sql("create table if not exists translations(original varchar primary key, english varchar, language varchar, saved double)")
 sql("delete from translations where saved < ?", [time.time() - 40 * 86400])
 sql("create table if not exists backups(saved double primary key, data varchar)")
@@ -1297,86 +1314,152 @@ def euro_on(currency, day):
     return 1 / float(h.iloc[-1])
 
 
-@app.post("/api/import/apply")
-def apply_import(body: dict = Body()):
+def plan_import(body):
+    """Work out what an import would do. Nothing is written."""
     d, platform, mode = IMPORTS.get(body.get("id")), str(body.get("platform") or "").strip()[:40], body.get("mode")
-    chosen = body.get("symbols")
+    chosen, decisions = body.get("symbols"), body.get("decisions")
     if not d or not d["entries"]:
         raise HTTPException(404, "Choose the file again.")
     if not platform:
         raise HTTPException(400, "Write the name of the bank or broker.")
     if mode not in ("add", "replace") or not isinstance(chosen, dict):
         raise HTTPException(400, "Choose what to do with the positions already there.")
+    decisions = decisions if isinstance(decisions, dict) else {}
     chosen = {k: sym(v) if v else None for k, v in chosen.items()}
     ready, notes = [], Counter()
-    for e in d["entries"]:  # everything that can fail happens before the first change
+    for i, e in enumerate(d["entries"]):
         k = importer.key(e)
         if k not in chosen:
             notes["left out by you"] += 1
             continue
         try:
             euro = e["amount"] * euro_on(e["currency"], e["date"] or date.today())
+            now = (e["price"] or 0) * euro_on(e["currency"], date.today()) if e["side"] == "hold" and not chosen[k] else 0
         except Exception:
             raise HTTPException(502, f"No exchange rate was found for {e['currency']}. Try again in a minute. Nothing was changed.")
         s = chosen[k] or e["isin"] or re.sub(r"[^A-Z0-9]", "", e["name"].upper())[:20]
         if not SYMBOL.match(s):
             raise HTTPException(400, f"Write a symbol for {e['name']}. Nothing was changed.")
-        ready.append((e, s, not chosen[k], euro))
+        ready.append((i, e, s, not chosen[k], euro, now))
     if not ready:
         raise HTTPException(400, "Nothing is selected.")
     if mode == "add" and d["kind"] == "operations":  # a position typed by hand would be counted twice
         typed = {r[0] for r in sql("select symbol from positions where platform=? and symbol not in (select symbol from trades where platform=?)", [platform, platform])}
-        if twice := sorted({s for _, s, _, _ in ready} & typed):
+        if twice := sorted({r[2] for r in ready} & typed):
             raise HTTPException(400, f"{', '.join(twice[:5])} already in {platform}, entered without purchases. Adding them again would count them twice: choose Replace everything of this broker, or untick them.")
-    back_up()
-    put_setting("example", "")
-    if mode == "replace":
-        sql("delete from positions where platform=?", [platform])
-        sql("delete from trades where platform=?", [platform])
-    known = Counter((s, str(day), side, round(q, 6)) for s, day, side, q in sql("select symbol, date, side, quantity from trades where platform=?", [platform]))
-    names = dict(sql("select symbol, name from positions where platform=?", [platform]))
-    held = {}
-    for e, s, priceless, euro in ready:
+    held = sql("select symbol, name, quantity, cost_eur, manual_price_eur, manual_date from positions where platform=? order by symbol", [platform])
+    saved = sql("select id, symbol, date, side, quantity, amount, currency, amount_eur, ref, account, at_time from trades where platform=? order by id", [platform])
+    stamp = hashlib.sha1(repr((held, saved)).encode()).hexdigest()  # changes if the portfolio changes after the preview
+    before = {r[0]: {"name": r[1], "qty": r[2], "cost": r[3], "manual": r[4], "date": r[5], "fresh": False} for r in held}
+    after = {} if mode == "replace" else {s: dict(p) for s, p in before.items()}
+
+    # Pair the operations of the file with the saved ones, best pairs first. Each saved operation is used once.
+    old = {}
+    for number, s, day, side, qty, amount, currency, euro, ref, account, at in ([] if mode == "replace" else saved):
+        old.setdefault((s, str(day), side, round(qty, 6)), []).append(
+            {"id": number, "amount": amount or 0, "currency": currency, "euro": euro or 0, "ref": ref or "", "account": account or "", "time": at or ""})
+    pairs = []
+    for i, e, s, _, euro, _ in ready:
+        for o in old.get((s, str(e["date"]), e["side"], round(e["quantity"], 6)), []) if e["side"] != "hold" else []:
+            if found := importer.compare(e, euro, o):
+                pairs.append((found[0], abs(euro - o["euro"]), i, o["id"], found, o))
+    match, used = {}, set()
+    for _, _, i, number, found, o in sorted(pairs, key=lambda x: x[:4]):
+        if i not in match and number not in used:
+            match[i] = (found, o)
+            used.add(number)
+
+    trades, fill, isins, matches, totals, touched = [], [], {}, [], {}, set()
+    for i, e, s, priceless, euro, now in ready:
         if e["isin"] and not priceless:
-            sql("insert or replace into isins values(?,?)", [e["isin"], s])
-        name, qty = names.get(s) or e["name"][:80], e["quantity"]
+            isins[e["isin"]] = s
+        name, qty = (after.get(s) or before.get(s) or {}).get("name") or e["name"][:80], e["quantity"]
         price = euro / qty
+        touched.add(s)
         if e["side"] == "hold":
-            q0, c0 = held.get(s, (0, 0))
-            held[s] = (q0 + qty, c0 + euro)
-            now = (e["price"] or 0) * euro_on(e["currency"], date.today()) if priceless and e["price"] else price
-            sql("insert or replace into positions(platform, symbol, name, quantity, cost_eur, manual_price_eur, manual_date) values(?,?,?,?,?,?,?)",
-                [platform, s, name, *held[s], now if priceless else None, date.today() if priceless else None])
+            q0, c0 = totals.get(s, (0, 0))
+            totals[s] = (q0 + qty, c0 + euro)
+            after[s] = {"name": name, "qty": q0 + qty, "cost": c0 + euro, "manual": (now or price) if priceless else None,
+                        "date": date.today() if priceless else None, "fresh": True}
             notes["positions"] += 1
             continue
-        mark = (s, str(e["date"]), e["side"], round(qty, 6))
-        if known[mark]:
-            known[mark] -= 1
-            notes["already there"] += 1
-            continue
-        have = sql("select quantity, cost_eur from positions where platform=? and symbol=?", [platform, s])
+        if i in match:
+            (_, state, suggest, reason), o = match[i]
+            choice = decisions.get(str(i)) if decisions.get(str(i)) in ("keep", "skip") else suggest
+            matches.append({"i": i, "state": state, "choice": choice, "reason": reason, "name": name, "symbol": s, "date": str(e["date"]), "side": e["side"], "quantity": qty,
+                            "amount": e["amount"], "currency": e["currency"], "time": e["time"], "saved": {k: o[k] for k in ("amount", "currency", "time")}})
+            if choice == "skip":
+                notes["already there"] += 1
+                fill.append((e["uid"], e["account"], e["time"], o["id"]))  # remember what the saved one did not say
+                continue
+        have = after.get(s)
         cost = euro
         if e["side"] == "buy":
-            if have:
-                sql("update positions set quantity=quantity+?, cost_eur=cost_eur+? where platform=? and symbol=?", [qty, euro, platform, s])
-            else:
-                sql("insert into positions(platform, symbol, name, quantity, cost_eur) values(?,?,?,?,?)", [platform, s, name, qty, euro])
+            p = have or {"name": name, "qty": 0, "cost": 0, "manual": None, "date": None, "fresh": mode == "replace" or s in before}
+            p["qty"], p["cost"] = p["qty"] + qty, p["cost"] + euro
             if priceless:
-                sql("update positions set manual_price_eur=?, manual_date=? where platform=? and symbol=?", [price, e["date"], platform, s])
+                p["manual"], p["date"] = price, e["date"]
+            after[s] = p
         else:
-            if not have or qty > have[0][0] * (1 + 1e-6) + 1e-6:
+            if not have or qty > have["qty"] * (1 + 1e-6) + 1e-6:
                 notes["sales without their purchase"] += 1
                 continue
-            cost = have[0][1] * min(1, qty / have[0][0])
-            if qty >= have[0][0] * (1 - 1e-6) - 1e-6:
-                sql("delete from positions where platform=? and symbol=?", [platform, s])
+            cost = have["cost"] * min(1, qty / have["qty"])
+            if qty >= have["qty"] * (1 - 1e-6) - 1e-6:
+                del after[s]
             else:
-                sql("update positions set quantity=quantity-?, cost_eur=cost_eur-? where platform=? and symbol=?", [qty, cost, platform, s])
-        sql("insert into trades(platform, symbol, name, date, side, quantity, amount_eur, cost_eur, currency, amount) values(?,?,?,?,?,?,?,?,?,?)",
-            [platform, s, name, e["date"], e["side"], qty, euro, cost, e["currency"], e["amount"]])
+                have["qty"], have["cost"] = have["qty"] - qty, have["cost"] - cost
+        trades.append([platform, s, name, e["date"], e["side"], qty, euro, cost, e["currency"], e["amount"], e["uid"], e["account"], e["time"]])
         notes["operations"] += 1
-    IMPORTS.pop(body["id"], None)
-    return {"ok": True, "notes": dict(notes)}
+    if mode == "replace":
+        touched |= set(before)
+    result = [{"symbol": s, "name": (after.get(s) or before.get(s))["name"] if s in after or s in before else s,
+               **{f"{k}_before": before.get(s, {}).get(k, 0) for k in ("qty", "cost")}, **{k: after.get(s, {}).get(k, 0) for k in ("qty", "cost")}} for s in sorted(touched)]
+    return {"platform": platform, "mode": mode, "before": before, "after": after, "touched": touched, "trades": trades, "fill": fill, "isins": isins,
+            "notes": dict(notes), "matches": matches, "result": result, "stamp": stamp}
+
+
+@app.post("/api/import/preview")
+def preview_import(body: dict = Body()):
+    """What the portfolio would hold after the import, and which operations look already saved."""
+    p = plan_import(body)
+    return {k: p[k] for k in ("notes", "matches", "result", "stamp")}
+
+
+def write_import(p):
+    platform, before, after = p["platform"], p["before"], p["after"]
+    if p["mode"] == "replace":
+        sql("delete from trades where platform=?", [platform])
+    for s in p["touched"]:
+        new = after.get(s)
+        if not new:
+            sql("delete from positions where platform=? and symbol=?", [platform, s])
+        elif s not in before:
+            sql(ADD, [platform, s, new["name"], new["qty"], new["cost"], new["manual"], new["date"]])
+        else:  # updated in place: the database cannot delete and add the same line in one transaction
+            forget = ", turbo_symbol=null, turbo_side=null, turbo_ratio=null, turbo_start=null" if new["fresh"] else ""
+            sql(f"update positions set name=?, quantity=?, cost_eur=?, manual_price_eur=?, manual_date=?{forget} where platform=? and symbol=?",
+                [new["name"], new["qty"], new["cost"], new["manual"], new["date"], platform, s])
+    for uid, account, at, number in p["fill"]:
+        sql("update trades set ref=coalesce(nullif(ref, ''), ?), account=coalesce(nullif(account, ''), ?), at_time=coalesce(nullif(at_time, ''), ?) where id=?", [uid, account, at, number])
+    for row in p["trades"]:
+        sql("insert into trades(platform, symbol, name, date, side, quantity, amount_eur, cost_eur, currency, amount, ref, account, at_time) values(?,?,?,?,?,?,?,?,?,?,?,?,?)", row)
+    for isin, s in p["isins"].items():
+        sql("insert or replace into isins values(?,?)", [isin, s])
+
+
+@app.post("/api/import/apply")
+def apply_import(body: dict = Body()):
+    with db_lock:  # the portfolio must not move between the plan and the writing
+        p = plan_import(body)
+        if body.get("stamp") not in (None, p["stamp"]):
+            raise HTTPException(409, "The portfolio changed after the preview. Check the result again.")
+        back_up()
+        put_setting("example", "")
+        with atomic():
+            write_import(p)
+    IMPORTS.pop(body.get("id"), None)
+    return {"ok": True, "notes": p["notes"]}
 
 
 @app.post("/api/position")
@@ -1534,7 +1617,7 @@ def undo_trade(number: int):
 
 
 SAVED = {"positions": "platform, symbol, name, quantity, cost_eur, manual_price_eur, manual_date, turbo_symbol, turbo_side, turbo_ratio, turbo_start",
-         "trades": "id, platform, symbol, name, date, side, quantity, amount_eur, cost_eur, currency, amount", "watchlist": "symbol, name, pos"}
+         "trades": "id, platform, symbol, name, date, side, quantity, amount_eur, cost_eur, currency, amount, ref, account, at_time", "watchlist": "symbol, name, pos"}
 
 
 def back_up():
@@ -1569,8 +1652,8 @@ def restore_portfolio():
     back_up()
     for t, columns in SAVED.items():
         sql(f"delete from {t}")
-        for r in data[t]:
-            sql(f"insert into {t}({columns}) values({','.join('?' * len(r))})", r)
+        for r in data[t]:  # a copy made by an earlier version has fewer columns
+            sql(f"insert into {t}({', '.join(columns.split(', ')[:len(r)])}) values({','.join('?' * len(r))})", r)
     sql("delete from backups where saved=?", [saved])
     return {"ok": True}
 
