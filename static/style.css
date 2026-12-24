@@ -216,7 +216,8 @@ nav button{text-align:left;padding:14px 12px;font-size:16px;border-bottom:1px so
 .price{font-size:27px}.price small{display:block;margin:5px 0 0}.price small:nth-of-type(1):not([data-f]){display:inline;margin-left:6px}
 h1{font-size:22px}td,th{padding:9px 7px}
 #view section,#view table,#view .scroll{max-width:100%}
-#view table{display:block;overflow-x:auto}#view table:not(.slim) td:first-child{white-space:nowrap}#view table.slim{display:table}
+#view table{display:block;overflow-x:auto}#view table:not(.slim,.since) td:first-child{white-space:nowrap}#view table:is(.slim,.since){display:table}
+.since.moves tr>:nth-child(2){display:none}.since th,.since td{padding-left:4px;padding-right:4px}
 .slim tr:not(.sum):not(.head)>:is(:nth-child(2),:nth-child(3),:nth-child(5),:nth-child(7),:nth-child(8),:nth-child(10)),.slim .sum>:is(:nth-child(4),:nth-child(5),:nth-child(7)){display:none}
 .slim .sum>:nth-child(3){text-align:right}
 .sizes{flex-wrap:nowrap;overflow-x:auto}.sizes .btn{flex:none}

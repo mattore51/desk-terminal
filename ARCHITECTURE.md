@@ -21,6 +21,7 @@ app.py (window) -> updater.py (new version?) -> server.py (API) -> static/ (page
 | `server.py` | API, database, cache, portfolio, alerts, access control |
 | `importer.py` | Reads bank and broker files (CSV, text, xlsx, HTML tables). No network, no database |
 | `examples.py` | The model portfolios and their funds |
+| `since.py` | What changed between two snapshots of the portfolio. No network, no database |
 | `tests/` | `python -m unittest discover tests` |
 | `live.py` | `Hub`: one Yahoo stream shared by every open page, plus fallback polling |
 | `research.py` | News sources, screener, market map, large holders |
@@ -40,6 +41,12 @@ app.py (window) -> updater.py (new version?) -> server.py (API) -> static/ (page
 - Writing inside `atomic()` updates positions in place: DuckDB cannot delete and insert the same primary key in one transaction.
 - An example lives in `example_positions`, and the `example` setting says which one is on screen. Pages read the table given by `shown()`; everything that writes uses `positions` and closes the example.
 - Candle sizes: `CANDLES` in `server.py` and `FITS` in `static/app.js` must stay the same.
+
+## Since the last visit
+
+- While someone uses a page, it calls `POST /api/visit` (at most every two minutes). The server saves the user's own positions, quotes, exchange rates and entries in `visits`; a gap longer than `awayAfter` starts a new row. Ten rows are kept, on this computer only. Emptying the portfolio deletes them.
+- `GET /api/since` compares the end of the previous visit with now and records nothing.
+- `since.py` does the arithmetic: only the quantity held at both times is a gain or a loss. Tests are in `tests/test_since.py`.
 
 ## Data sources
 

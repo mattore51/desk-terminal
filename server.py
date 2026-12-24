@@ -57,6 +57,7 @@ import examples
 import importer
 import nyse
 import research
+import since
 import updater
 import xray
 from live import Hub
@@ -134,6 +135,9 @@ sql("create table if not exists backups(saved double primary key, data varchar)"
 
 sql("create table if not exists example_positions as select * from positions limit 0")
 sql("create table if not exists isins(isin varchar primary key, symbol varchar)")
+
+sql("create sequence if not exists visit_id")
+sql("create table if not exists visits(id integer default nextval('visit_id'), seen double, data varchar)")
 
 seed_file = HERE / "seed.json"
 seed = json.loads(seed_file.read_text(encoding="utf-8")) if seed_file.exists() else {"positions": [], "watchlist": [["SPY", "S&P 500 (SPY)"], ["AAPL", "Apple"], ["MSFT", "Microsoft"], ["NVDA", "NVIDIA"], ["AMZN", "Amazon"], ["GOOGL", "Alphabet"]], "revision": 0, "replace": []}
@@ -1169,17 +1173,17 @@ def calendar():
 
 # ---------------------------------------------------------------- portfolio
 
-@app.get("/api/portfolio")
-def portfolio():
+def valued(table):
+    """The positions of a table, with the price and the value in euro of each."""
     rows = sql(f"""select platform, symbol, name, quantity, cost_eur, manual_price_eur, manual_date, turbo_symbol, turbo_side, turbo_ratio, turbo_start
-                  from {shown()} order by platform, symbol""")
+                  from {table} order by platform, symbol""")
     book = quotes([r[1] for r in rows if r[5] is None] + [r[7] for r in rows if r[7]])
     need = {q["currency"] for q in book.values() if q and q["currency"] not in (None, "EUR")}
     book |= quotes([f"EUR{c}=X" for c in need])
     out = []
     for platform, s, name, qty, cost, manual, manual_date, under, side, ratio, start in rows:
         r = {"platform": platform, "symbol": s, "name": name, "quantity": qty, "cost": cost, "manual": manual is not None,
-             "manual_date": clean(manual_date), "manual_price": manual, "price": None, "currency": "EUR", "value": None, "day": None, "pct": None, "rate": 1}
+             "manual_date": clean(manual_date), "manual_price": manual, "price": None, "currency": "EUR", "value": None, "day": None, "pct": None, "rate": 1, "time": None}
         q = book.get(s)
         if manual is not None:
             r |= {"price": manual, "value": qty * manual}
@@ -1191,15 +1195,87 @@ def portfolio():
                 r["value"] = qty * r["price"]
         elif q:
             rate = fx_to_eur(q["currency"], book)
-            r |= {"price": q["price"], "currency": q["currency"], "pct": q["pct"]}
+            r |= {"price": q["price"], "currency": q["currency"], "pct": q["pct"], "time": q["time"]}
             if rate:
                 r["rate"] = rate
                 r["value"] = qty * q["price"] * rate
                 r["day"] = qty * q["change"] * rate if q["change"] is not None else None
         out.append(r)
+    return out
+
+
+@app.get("/api/portfolio")
+def portfolio():
+    out = valued(shown())
     example = setting("example")
     return {"rows": out, "example": example and {"id": example, "name": examples.EXAMPLES[example][0], "about": examples.EXAMPLES[example][1], "date": setting("example_date"),
                                                  "own": sql("select count(*) from positions")[0][0]}}
+
+
+# ---------------------------------------------------------------- since the last visit
+
+VISITS_KEPT = 10
+visit_lock = threading.Lock()
+
+
+def snapshot_now():
+    """The user's own positions and entries as they are now. Never an example."""
+    positions = []
+    for r in valued("positions"):
+        note = "estimated" if r.get("turbo") else "typed price" if r["manual"] else "delayed" if r["symbol"].endswith("=F") else ""
+        positions.append({"platform": r["platform"], "symbol": r["symbol"], "name": r["name"], "quantity": r["quantity"], "currency": r["currency"],
+                          "price": r["price"] if r["value"] is not None else None, "rate": r["rate"], "time": r["time"], "note": note})
+    trades = [{"platform": p, "symbol": s, "name": n, "date": str(d), "side": side, "quantity": q, "euro": e}
+              for p, s, n, d, side, q, e in sql("select platform, symbol, name, date, side, quantity, amount_eur from trades order by id")]
+    return {"taken": time.time(), "positions": positions, "trades": trades}
+
+
+def away_after():
+    """Seconds without activity after which the next use counts as a new visit."""
+    try:
+        minutes = int(ui_settings().get("awayAfter", 30))
+    except (TypeError, ValueError):
+        minutes = 30
+    return max(5, minutes) * 60
+
+
+def last_visits():
+    return [(number, seen, json.loads(data)) for number, seen, data in sql("select id, seen, data from visits order by id desc limit 2")]
+
+
+@app.post("/api/visit")
+def visit():
+    """The page calls this while someone is using it. The last state of each visit is kept."""
+    now = snapshot_now()
+    with visit_lock:
+        rows = last_visits()
+        if rows and now["taken"] - rows[0][1] < away_after():
+            number, _, saved = rows[0]
+            earlier = {(p["platform"], p["symbol"]): p for p in saved["positions"]}
+            for p in now["positions"]:  # a quote that fails now must not erase the one seen a few minutes ago
+                old = earlier.get((p["platform"], p["symbol"]))
+                if p["price"] is None and old and old["price"] is not None:
+                    p |= {k: old[k] for k in ("price", "rate", "currency", "time")}
+            sql("update visits set seen=?, data=? where id=?", [now["taken"], json.dumps(now), number])
+        elif rows or now["positions"]:
+            sql("insert into visits(seen, data) values(?,?)", [now["taken"], json.dumps(now)])
+            sql(f"delete from visits where id not in (select id from visits order by id desc limit {VISITS_KEPT})")
+    return {"ok": True}
+
+
+@app.get("/api/since")
+def since_last_visit():
+    """Compare now with the end of the previous visit. Reading never records anything."""
+    rows = last_visits()
+    if rows and time.time() - rows[0][1] < away_after():
+        rows = rows[1:]  # the latest one is the visit going on
+    now = snapshot_now()
+    out = {"now": now["taken"], "positions": len(now["positions"])}
+    if not rows:
+        return {**out, "then": None}
+    then = rows[0][2]
+    day = datetime.fromtimestamp(then["taken"]).date().isoformat()
+    return {**out, "then": then["taken"], **since.compare(then, now, day)}
 
 
 # ---------------------------------------------------------------- example portfolios
@@ -1635,6 +1711,7 @@ def reset_portfolio(body: dict = Body()):
     put_setting("example", "")
     sql("delete from positions")
     sql("delete from trades")
+    sql("delete from visits")
     if body.get("watchlist"):
         sql("delete from watchlist")
     put_setting("own", "1")  # the starting list of this folder no longer applies

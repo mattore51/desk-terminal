@@ -3,6 +3,9 @@
 Last updated: 2026-12-24, by Claude.
 
 ## Status
+Branch `claude/project-thread-med117` (pull request 1) holds 2.5.0, Since last visit (`SINC`), with `main` including 2.4.1 merged in. Not merged.
+Tested on Linux: unit tests, desktop and phone width, update from 2.4.1 with positions and preferences kept, rollback. Not tested: Windows, the phone through Tailscale, a real overnight gap (the earlier visit was aged by hand).
+
 Version 2.4.0 is merged into `main` (pull request 3, approved by the owner), so installed copies update to it.
 No GitHub Release exists yet: GitHub refused it from Claude's session, so the owner publishes it by hand. Until then the download link in `README.md` does not work.
 

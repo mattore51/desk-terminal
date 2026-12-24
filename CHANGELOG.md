@@ -2,6 +2,12 @@
 
 Newest first. The version number lives in `VERSION` and must be `MAJOR.MINOR.PATCH`.
 
+## 2.5.0 - 2026-12-24
+
+### Added
+- `SINC`, Since last visit: the three positions that added and took away the most, in euro, the effect of exchange rates, and your own purchases and sales apart. A purchase is never counted as a gain, and positions without a quote are named.
+- Customize > General sets after how long away a new visit starts (30 minutes at first). It can also be chosen as the first page. The first page you already have is not changed.
+
 ## 2.4.1 - 2026-12-24
 
 ### Fixed
