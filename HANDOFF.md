@@ -6,6 +6,9 @@ Last updated: 2026-12-24, by Claude.
 Version 2.4.0 is merged into `main` (pull request 3, approved by the owner), so installed copies update to it.
 No GitHub Release exists yet: GitHub refused it from Claude's session, so the owner publishes it by hand. Until then the download link in `README.md` does not work.
 
+## 2.4.1
+The owner approved it on 2026-12-24 (pull request 2), so installed copies update to it. It fixes purchases left out when broker exports overlap. Tested on Linux, not on Windows or with real overlapping exports. No GitHub Release for 2.4.1 yet. The 2.5.0 pull request also changes `server.py`, `VERSION` and `CHANGELOG.md`: merge `main` into it first.
+
 ## Done in this session
 - File import, example portfolios and candle size. See `CHANGELOG.md` and the import section of `ARCHITECTURE.md`.
 

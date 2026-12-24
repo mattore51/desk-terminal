@@ -27,7 +27,10 @@ FIELDS = {  # the first name found wins, so the most precise ones come first
     "fee": "fee|fees|commissioni|commissione|commission|comm fee|ibcommission|gebuhr|gebuhren|transaction costs|kosten|provision|frais|comision|spese",
     "currency": "currency|divisa|currencyprimary|valuta|wahrung|devise|moneda|ccy|currency price share",
     "status": "status|stato|state|estado",
-    "ref": "riferimento ordine|order id|orderid|order reference|reference|ordine|auftragsnummer|transaction id",
+    "time": "time|trade time|tradetime|execution time|ora|ora operazione|orario|uhrzeit|heure|hora",
+    "account": "account|account number|account id|clientaccountid|conto|numero conto|depot|depotnummer|kontonummer",
+    "execution": "execution id|ibexecid|exec id|trade id|tradeid|transaction id|transactionid",
+    "ref": "riferimento ordine|order id|orderid|order reference|reference|ordine|auftragsnummer",
     "class": "asset class|assetclass|asset type|assettype|asset category|categoria|tipo strumento",
     "cost": "valore di carico|cost basis|costbasismoney|book cost|book value|total cost|invested|investito|valore carico|controvalore di carico|einstandswert|kaufwert|costo|cost|costo totale|amount invested",
     "average": "prezzo medio|average price|avg price|average cost|avg cost|prezzo di carico|prezzo medio di carico|costbasisprice|durchschnittskurs|einstandskurs|kaufkurs|average buy price|buy price|pmc|prix de revient|precio medio",
@@ -35,7 +38,8 @@ FIELDS = {  # the first name found wins, so the most precise ones come first
 }
 NAMES = {f: s.split("|") for f, s in FIELDS.items()}
 LABELS = {"date": "Date", "type": "Purchase or sale", "isin": "ISIN", "symbol": "Symbol", "name": "Name", "quantity": "Quantity", "price": "Price", "amount": "Total amount",
-          "fee": "Fees", "currency": "Currency", "cost": "Total paid", "average": "Average price paid", "value": "Value now"}
+          "fee": "Fees", "currency": "Currency",
+          "time": "Time", "account": "Account", "execution": "Execution ID", "ref": "Order reference", "cost": "Total paid", "average": "Average price paid", "value": "Value now"}
 SELL = re.compile(r"\b(sell|sold|sale|vendita|vend\w*|verkauf\w*|venta|vente|slv|s)\b")
 BUY = re.compile(r"\b(buy|bought|purchase|acquisto|acq\w*|kauf\w*|compra|achat|savings plan|saving\w*|sparplan\w*|pac|piano di accumulo|round up|saveback|bot|b)\b")
 FEE = re.compile(r"\b(commission\w*|fee|fees|gebuhr\w*|spese|provision\w*)\b")
@@ -251,6 +255,19 @@ def day(v, month_first):
     return None
 
 
+def clock(v, other=""):
+    """The time of an operation as HH:MM or HH:MM:SS, from the date cell or a column of its own. Midnight means unknown."""
+    for x in (other, v):
+        if isinstance(x, float) and x % 1:  # an Excel date or time
+            n = round(x % 1 * 86400)
+            x = f"{n // 3600:02}:{n // 60 % 60:02}:{n % 60:02}"
+        if m := re.search(r"(?<![\d.,])([01]?\d|2[0-3]):([0-5]\d)(:[0-5]\d)?|^20\d{6}[;, T]([01]\d|2[0-3])([0-5]\d)([0-5]\d)", str(x or "")):
+            t = f"{int(m[1]):02}:{m[2]}{m[3] or ''}" if m[1] else f"{m[4]}:{m[5]}:{m[6]}"
+            if t.strip("0:"):
+                return t
+    return ""
+
+
 def plain_keep(t):
     return "".join(c for c in unicodedata.normalize("NFKD", t) if not unicodedata.combining(c)).lower()
 
@@ -299,7 +316,10 @@ def parse(data, columns=None, month_first=None):
         kind, currency = plain(get(r, "type")), text("currency").upper()
         currency = currency if re.fullmatch(r"[A-Z]{3}", currency) else "EUR"
         amount, price, fee = (number(get(r, f), comma) for f in ("amount", "price", "fee"))
-        e = {"isin": isin, "symbol": symbol, "name": name or symbol or isin, "class": plain(get(r, "class")), "currency": currency, "ref": text("ref")}
+        e = {"isin": isin, "symbol": symbol, "name": name or symbol or isin, "class": plain(get(r, "class")), "currency": currency,
+             "ref": text("ref") or text("execution"),  # joins a fee to its operation
+             "uid": text("execution") or text("ref"),  # tells one execution from another
+             "account": text("account"), "time": clock(get(r, "date"), get(r, "time")), "fee": abs(fee or 0)}
         if holdings:
             if not qty or qty < 0:
                 skipped["Positions with no quantity"] += 1
@@ -355,11 +375,45 @@ def parse(data, columns=None, month_first=None):
         if hit:
             hit["amount"] = max(0.0, hit["amount"] + (amount if hit["side"] == "buy" else -amount))
             joined += 1
-        elif not any(FUTURE.search(plain(str(get(r, "name")))) and str(get(r, "ref") or "").strip() == ref for r in rows):
+        elif not any(FUTURE.search(plain(str(get(r, "name")))) and str(get(r, "ref" if "ref" in found else "execution") or "").strip() == ref for r in rows):
             skipped["Fees without their operation"] += 1
     entries.sort(key=lambda e: (e["date"] or date.min, e["side"] == "sell"))
     return {"kind": "holdings" if holdings else "operations", "entries": entries, "skipped": dict(skipped), "header": header, "rows": rows, "columns": found,
             "month_first": month_first, "fees": joined}
+
+
+def compare(e, euro, old):
+    """Is an operation of a file one that is already saved? Both have the same broker, symbol, day, side and quantity.
+
+    `old` is the saved one. Returns None when they are certainly different, otherwise (rank, state, suggestion, reason),
+    where the lowest rank is the best match.
+    """
+    if e["account"] and old["account"] and e["account"] != old["account"]:
+        return None
+    other_currency = e["currency"] != old["currency"]
+    gap = abs(euro - old["euro"]) if other_currency else abs(e["amount"] - old["amount"])
+    same_total = not other_currency and gap <= 0.011
+    a, b = e["time"], old["time"]
+    n = min(len(a), len(b))  # one file may leave the seconds out
+    same_time = bool(n) and a[:n] == b[:n]
+    other_time = bool(n) and not same_time
+    if e["uid"] and old["ref"]:
+        if e["uid"] != old["ref"]:  # two executions, unless the broker numbers them differently in another export
+            return (4, "maybe", "keep", "Same total, but another reference.") if same_total and not other_time else None
+        if same_total and not other_time:
+            return 0, "same", "skip", "Same reference and total."
+        if same_total:
+            return 3, "maybe", "keep", "Same reference and total, but another time."
+        return 3, "maybe", "keep", "Same reference but another total: it can be another part of the same order."
+    if other_time:
+        return 3, "maybe", "keep", "Executed at another time."
+    if same_total:
+        return (1, "same", "skip", "Same time and total.") if same_time else (2, "maybe", "skip", "Same day, quantity and total. One of the two has no reference or time.")
+    if other_currency and gap <= 0.02 * max(euro, old["euro"]):
+        return 2, "maybe", "skip", "Saved in another currency, with about the same value in euro."
+    if not other_currency and e["fee"] and gap <= e["fee"] + 0.011:
+        return 2, "maybe", "skip", "The totals differ only by the fee."
+    return 3, "maybe", "keep", "Same day and quantity, but another total."
 
 
 def key(e):

@@ -27,6 +27,7 @@ Yahoo streaming, priority commodity funds and US index ETFs, optional delayed fu
 
 ## Test before merging
 - `python -m py_compile *.py` and `node --check static/app.js`.
+- `python -m unittest discover tests`, with the libraries of `requirements.txt` installed.
 - Start `server.py` with a temporary `DESK_DATA` folder and another `DESK_PORT`. Never test on the owner's real data.
 - Open every page at desktop and phone width, and look for script errors and failed requests.
 - Check that prices stream, and that preferences, watchlist and positions from the previous version survive.
