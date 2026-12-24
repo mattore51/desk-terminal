@@ -2,6 +2,18 @@
 
 Newest first. The version number lives in `VERSION` and must be `MAJOR.MINOR.PATCH`.
 
+## 2.4.0 - 2026-12-24
+
+### Added
+- Import a portfolio from the file of a bank or broker: CSV, text, Excel (.xlsx) and the web pages that some banks call `.xls`. Operations or positions, column names in several languages, European and American numbers and dates, fees on their own row. Everything is shown before it is saved, and columns and symbols can be corrected.
+- Reading the same file again adds only the new operations.
+- Five example portfolios with $10,000 invested a year ago: Warren Buffett 90/10, Classic 60/40, Golden Butterfly, All Weather and Permanent Portfolio. They never touch the user's own positions.
+- Candle size in `GP`: 1, 2, 5, 15 and 30 minutes, 1 and 4 hours, 1 day, 1 week, 1 month, or Auto as before.
+- First automated tests, for the file reader.
+
+### Changed
+- An empty portfolio shows the file box and the examples first.
+
 ## 2.3.0 - 2026-12-24
 
 Developed with ChatGPT, then compared, tested and published by Claude.

@@ -4,16 +4,20 @@ Data: OpenBB + Yahoo Finance (prices, profiles, news), edgartools (SEC filings),
 DuckDB (local storage), public RSS feeds (headlines).
 """
 import asyncio
+import base64
+import binascii
 import json
 import logging
 import math
 import os
 import re
+import secrets
 import socket
 import sys
 import threading
 import time
 import webbrowser
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, wait
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -47,6 +51,8 @@ from fastapi.staticfiles import StaticFiles
 from openbb import obb
 
 import english
+import examples
+import importer
 import nyse
 import research
 import updater
@@ -97,12 +103,20 @@ def put_setting(key, value):
     sql("insert or replace into settings values(?,?)", [key, value])
 
 
+def shown():
+    """The table on screen: the user's own positions, or the example being looked at. Only reads use it."""
+    return "example_positions" if setting("example") else "positions"
+
+
 sql("create sequence if not exists trade_id")
 sql("""create table if not exists trades(id integer default nextval('trade_id'), platform varchar, symbol varchar, name varchar, date date, side varchar,
     quantity double, amount_eur double, cost_eur double, currency varchar, amount double)""")
 sql("create table if not exists translations(original varchar primary key, english varchar, language varchar, saved double)")
 sql("delete from translations where saved < ?", [time.time() - 40 * 86400])
 sql("create table if not exists backups(saved double primary key, data varchar)")
+
+sql("create table if not exists example_positions as select * from positions limit 0")
+sql("create table if not exists isins(isin varchar primary key, symbol varchar)")
 
 seed_file = HERE / "seed.json"
 seed = json.loads(seed_file.read_text(encoding="utf-8")) if seed_file.exists() else {"positions": [], "watchlist": [["SPY", "S&P 500 (SPY)"], ["AAPL", "Apple"], ["MSFT", "Microsoft"], ["NVDA", "NVIDIA"], ["AMZN", "Amazon"], ["GOOGL", "Alphabet"]], "revision": 0, "replace": []}
@@ -415,12 +429,13 @@ def board_trends(symbols: str, period: str):
 @app.get("/api/board")
 def board(layout: bool = False):
     watch = sql("select symbol, name from watchlist order by pos, symbol")
-    mine = sql("select symbol, any_value(name) from positions where manual_price_eur is null group by symbol order by sum(cost_eur) desc")
+    mine = sql(f"select symbol, any_value(name) from {shown()} where manual_price_eur is null group by symbol order by sum(cost_eur) desc")
     own = ui_settings().get("tapeOwn")
     own = [(x[0], str(x[1])[:60]) for x in own if isinstance(x, list) and len(x) == 2 and isinstance(x[0], str) and SYMBOL.match(x[0])][:40] if isinstance(own, list) else []
     book = {} if layout else quotes([s for _, g in MARKETS for s, _ in g] + [s for s, _ in watch + mine + own])
     row = lambda s, n: {**(book.get(s) or {"symbol": s, "price": None}), "label": n}
     return {
+        "example": examples.EXAMPLES[setting("example")][0] if setting("example") else None,
         "markets": [{"title": t, "rows": [row(s, n) for s, n in g]} for t, g in MARKETS],
         "watchlist": [row(s, n) for s, n in watch],
         "portfolio": [row(s, n) for s, n in mine],
@@ -537,35 +552,60 @@ def time_zone(name):
         raise HTTPException(400, "Unknown time zone.")
 
 
-INTRADAY = {"LIVE": ("1d", "1m", 60), "1D": ("1d", "5m", 300), "5D": ("5d", "15m", 900), "1M": ("1mo", "1h", 3600)}
+INTRADAY = {"LIVE": ("1d", "1m"), "1D": ("1d", "5m"), "5D": ("5d", "15m"), "1M": ("1mo", "1h")}  # what Auto uses
+PERIODS = {"LIVE": "1d", "1D": "1d", "5D": "5d", "1M": "1mo", "6M": "6mo", "YTD": "ytd", "1Y": "1y"}
+STEPS = {"1m": 60, "2m": 120, "5m": 300, "15m": 900, "30m": 1800, "1h": 3600, "4h": 14400}
+CANDLES = {  # how far back Yahoo goes for each size
+    "LIVE": ["1m", "2m", "5m", "15m", "30m"], "1D": ["1m", "2m", "5m", "15m", "30m", "1h"], "5D": ["1m", "2m", "5m", "15m", "30m", "1h", "4h"],
+    "1M": ["5m", "15m", "30m", "1h", "4h", "1d"], "6M": ["1h", "4h", "1d", "1w"], "YTD": ["1h", "4h", "1d", "1w"], "1Y": ["1h", "4h", "1d", "1w"],
+    "5Y": ["1d", "1w", "1mo"], "MAX": ["1d", "1w", "1mo"]}
+
+
+def four_hours(h):
+    """Join hourly candles in groups of four, starting again at each session."""
+    group = (h.groupby(h.index.date).cumcount() % 4 == 0).cumsum()
+    first = h.index[(~group.duplicated()).to_numpy()]
+    out = h.groupby(group.to_numpy()).agg(Open=("Open", "first"), High=("High", "max"), Low=("Low", "min"), Close=("Close", "last"), Volume=("Volume", "sum"))
+    out.index = first
+    return out
 
 
 @app.get("/api/chart/{s}")
-def chart(s: str, range: str = "1Y", tz: str = "America/New_York"):
+def chart(s: str, range: str = "1Y", tz: str = "America/New_York", candle: str = "auto"):
     s, zone = sym(s), time_zone(tz)
+    if range not in CANDLES or candle != "auto" and candle not in CANDLES[range]:
+        raise HTTPException(400, "This candle size is not available for this period.")
     try:
-        if range in INTRADAY:
-            period, step, seconds = INTRADAY[range]
+        if range in INTRADAY and candle == "auto" or candle in STEPS:
+            period = PERIODS[range]
+            size = INTRADAY[range][1] if candle == "auto" else candle
 
             def run():
+                step = "1h" if size == "4h" else size
                 h = yf.Ticker(s).history(period=period, interval=step, auto_adjust=False, prepost=range == "LIVE").dropna(subset=["Close"])
                 if not len(h) and range in ("LIVE", "1D"):  # market not open yet: show the last session
                     h = yf.Ticker(s).history(period="5d", interval=step, auto_adjust=False).dropna(subset=["Close"])
                     h = h[h.index.date == h.index[-1].date()] if len(h) else h
                 if not len(h):
                     raise ValueError("empty")
+                if size == "4h":
+                    h = four_hours(h)
                 # The chart library prints UTC, so shift the bars to the chosen time zone.
                 offset = int(h.index[-1].to_pydatetime().astimezone(zone).utcoffset().total_seconds())
                 scale = 0.01 if yf_currency(s) == "GBp" else 1
                 bars = [[int(i.timestamp()) + offset, clean(r.Open * scale), clean(r.High * scale), clean(r.Low * scale), clean(r.Close * scale), clean(r.Volume)]
                         for i, r in zip(h.index, h.itertuples())]
-                return {"intraday": True, "offset": offset, "step": seconds, "bars": bars}
-            return cached(("i", s, range, tz), 20, run)
+                return {"intraday": True, "offset": offset, "step": STEPS[size], "bars": bars}
+            return cached(("i", s, range, tz, size), 20, run)
         df = daily(s)
     except Exception:
         raise HTTPException(404, "No price history is available for this listing. The latest price still works.")
-    ath = float(df["high"].max())
-    return {"intraday": False, "ath": ath, "ath_date": str(df["high"].idxmax()),
+    ath, ath_date = float(df["high"].max()), str(df["high"].idxmax())
+    if candle in ("1w", "1mo"):
+        days = pd.to_datetime(pd.Series(df.index))
+        first = (days - pd.to_timedelta(days.dt.weekday, unit="D") if candle == "1w" else days.dt.to_period("M").dt.to_timestamp()).dt.date.to_numpy()
+        df = df.groupby(first).agg(open=("open", "first"), high=("high", "max"), low=("low", "min"), close=("close", "last"), volume=("volume", "sum"))
+    return {"intraday": False, "size": candle if candle in ("1w", "1mo") else "1d", "ath": ath, "ath_date": ath_date,
             "bars": [[str(i), clean(r.open), clean(r.high), clean(r.low), clean(r.close), clean(r.volume)]
                      for i, r in zip(df.index, df.itertuples())]}
 
@@ -855,7 +895,7 @@ def nickname(name):
 
 def followed():
     """Everything in the portfolio and in the watchlist, whoever it belongs to."""
-    return dict(sql("select symbol, name from watchlist")) | dict(sql("select symbol, name from positions where manual_price_eur is null"))
+    return dict(sql("select symbol, name from watchlist")) | dict(sql(f"select symbol, name from {shown()} where manual_price_eur is null"))
 
 
 def tag(items):
@@ -987,8 +1027,8 @@ def movers():
 @app.get("/api/rule")
 def rule():
     """Distance of every followed share from 60% below its all-time high."""
-    names = dict(sql("select symbol, name from positions where manual_price_eur is null")) | dict(sql("select symbol, name from watchlist"))
-    held = {r[0] for r in sql("select symbol from positions")}
+    names = dict(sql(f"select symbol, name from {shown()} where manual_price_eur is null")) | dict(sql("select symbol, name from watchlist"))
+    held = {r[0] for r in sql(f"select symbol from {shown()}")}
 
     def one(s):
         try:
@@ -1091,7 +1131,7 @@ def compare(symbols: str):
 def calendar():
     def mine():
         out = []
-        names = dict(sql("select symbol, name from positions where manual_price_eur is null")) | dict(sql("select symbol, name from watchlist"))
+        names = dict(sql(f"select symbol, name from {shown()} where manual_price_eur is null")) | dict(sql("select symbol, name from watchlist"))
         shares = {s: n for s, n in names.items() if not re.search(r"[=^-]|\.SG$|\.DE$", s)}
 
         def one(s):
@@ -1114,8 +1154,8 @@ def calendar():
 
 @app.get("/api/portfolio")
 def portfolio():
-    rows = sql("""select platform, symbol, name, quantity, cost_eur, manual_price_eur, manual_date, turbo_symbol, turbo_side, turbo_ratio, turbo_start
-                  from positions order by platform, symbol""")
+    rows = sql(f"""select platform, symbol, name, quantity, cost_eur, manual_price_eur, manual_date, turbo_symbol, turbo_side, turbo_ratio, turbo_start
+                  from {shown()} order by platform, symbol""")
     book = quotes([r[1] for r in rows if r[5] is None] + [r[7] for r in rows if r[7]])
     need = {q["currency"] for q in book.values() if q and q["currency"] not in (None, "EUR")}
     book |= quotes([f"EUR{c}=X" for c in need])
@@ -1140,11 +1180,208 @@ def portfolio():
                 r["value"] = qty * q["price"] * rate
                 r["day"] = qty * q["change"] * rate if q["change"] is not None else None
         out.append(r)
-    return {"rows": out}
+    example = setting("example")
+    return {"rows": out, "example": example and {"id": example, "name": examples.EXAMPLES[example][0], "about": examples.EXAMPLES[example][1], "date": setting("example_date"),
+                                                 "own": sql("select count(*) from positions")[0][0]}}
+
+
+# ---------------------------------------------------------------- example portfolios
+
+@app.get("/api/examples")
+def list_examples():
+    return [{"id": k, "name": n, "about": about, "parts": [[kind, w] for (_, _, kind), w in parts]} for k, (n, about, parts) in examples.EXAMPLES.items()]
+
+
+@app.post("/api/example")
+def show_example(body: dict = Body()):
+    """Look at an example, or go back. The user's own positions are never touched."""
+    which = body.get("id") or ""
+    if not which:
+        put_setting("example", "")
+        return {"ok": True}
+    if which not in examples.EXAMPLES:
+        raise HTTPException(404, "Unknown example.")
+    name, _, parts = examples.EXAMPLES[which]
+    start = date.today() - timedelta(days=365)
+    try:
+        euro = examples.START * eur_rate("USD", start)
+        prices = list(pool.map(lambda part: price_on(part[0][0], start)[0], parts))
+    except Exception:
+        raise HTTPException(502, "Yahoo Finance did not send the prices of a year ago. Try again in a minute.")
+    sql("delete from example_positions")
+    for ((s, fund, _), weight), price in zip(parts, prices):
+        cost = euro * weight / 100
+        sql("insert into example_positions(platform, symbol, name, quantity, cost_eur) values(?,?,?,?,?)", ["Example: " + name, s, fund, cost / price, cost])
+    put_setting("example_date", str(start))
+    put_setting("example", which)
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------- files from banks and brokers
+
+IMPORTS = {}  # the last files read, waiting for the user's confirmation
+
+
+def listing(e):
+    """(symbol, name, sure) on Yahoo Finance for a line of a file."""
+    if coin := importer.crypto(e):
+        return coin, e["name"], True
+    if e["isin"]:
+        saved = sql("select symbol from isins where isin=?", [e["isin"]])
+        if saved:
+            return saved[0][0], e["name"], True
+        found = search(e["isin"])
+        if e["currency"] == "EUR" and not e["isin"].startswith("US"):  # the same fund is often listed in several currencies
+            found.sort(key=lambda x: not x["symbol"].endswith((".DE", ".MI", ".PA", ".AS")))
+        if found:
+            return found[0]["symbol"], found[0]["name"], True
+    s = e["symbol"].lstrip(".")
+    if s and SYMBOL.match(s) and not e["isin"]:
+        hit = next((x for x in search(s) if x["symbol"] == s), None)
+        if hit:
+            return s, hit["name"], True
+    if e["isin"] or not e["name"]:
+        return None, e["name"], False
+    found = search(e["name"])
+    return (found[0]["symbol"], found[0]["name"], False) if found else (None, e["name"], False)
+
+
+@app.post("/api/import/read")
+def read_import(body: dict = Body()):
+    """Understand a file and show what would be added. Nothing is saved here."""
+    old = IMPORTS.get(body.get("id"))
+    try:
+        data = old["data"] if old else base64.b64decode(str(body.get("data") or ""), validate=True)
+        columns = body.get("columns")
+        d = importer.parse(data, columns if isinstance(columns, dict) else None, body.get("month_first"))
+    except importer.Unreadable as e:
+        raise HTTPException(400, str(e))
+    except (ValueError, TypeError, binascii.Error):
+        raise HTTPException(400, "This file cannot be read.")
+    number = body["id"] if old else secrets.token_hex(8)
+    IMPORTS[number] = {"data": data, **d}
+    while len(IMPORTS) > 4:
+        IMPORTS.pop(next(iter(IMPORTS)))
+    groups = {}
+    for e in d["entries"]:
+        groups.setdefault(importer.key(e), []).append(e)
+
+    def one(item):
+        k, rows = item
+        try:
+            s, name, sure = listing(rows[0])
+        except Exception:
+            s, name, sure = None, rows[0]["name"], False
+        left = sum(-e["quantity"] if e["side"] == "sell" else e["quantity"] for e in rows)
+        return {"key": k, "isin": rows[0]["isin"], "name": rows[0]["name"], "symbol": s, "found": name if s else None, "sure": sure, "buys": sum(e["side"] == "buy" for e in rows),
+                "sells": sum(e["side"] == "sell" for e in rows), "quantity": 0 if abs(left) < 1e-6 else left, "guessed": any(e["guessed"] for e in rows)}
+    width = max([len(d["header"])] + [len(r) for r in d["rows"][:200]])
+    label = lambda i: str(d["header"][i] if i < len(d["header"]) else "").strip()[:40] or f"Column {i + 1}"
+    dates = [e["date"] for e in d["entries"] if e["date"]]
+    return {"id": number, "kind": d["kind"], "assets": list(pool.map(one, groups.items())), "count": len(d["entries"]), "skipped": sorted(d["skipped"].items(), key=lambda x: -x[1]),
+            "headers": [label(i) for i in range(width)][:60], "columns": d["columns"], "labels": importer.LABELS, "month_first": d["month_first"],
+            "sample": [[str(c)[:40] for c in r[:60]] for r in d["rows"][:4]], "from": str(min(dates)) if dates else None, "to": str(max(dates)) if dates else None,
+            "platforms": [r[0] for r in sql("select distinct platform from positions union select distinct platform from trades order by 1")]}
+
+
+def euro_on(currency, day):
+    """Like eur_rate, with one download for all the dates of a file."""
+    if currency == "EUR":
+        return 1.0
+    if currency == "GBX":
+        return euro_on("GBP", day) / 100
+    h = cached(("fx", currency), 6 * 3600, lambda: yf.Ticker(f"EUR{currency}=X").history(period="max")["Close"].dropna())
+    h = h[h.index.date <= day]
+    if not len(h):
+        raise ValueError("no exchange rate")
+    return 1 / float(h.iloc[-1])
+
+
+@app.post("/api/import/apply")
+def apply_import(body: dict = Body()):
+    d, platform, mode = IMPORTS.get(body.get("id")), str(body.get("platform") or "").strip()[:40], body.get("mode")
+    chosen = body.get("symbols")
+    if not d or not d["entries"]:
+        raise HTTPException(404, "Choose the file again.")
+    if not platform:
+        raise HTTPException(400, "Write the name of the bank or broker.")
+    if mode not in ("add", "replace") or not isinstance(chosen, dict):
+        raise HTTPException(400, "Choose what to do with the positions already there.")
+    chosen = {k: sym(v) if v else None for k, v in chosen.items()}
+    ready, notes = [], Counter()
+    for e in d["entries"]:  # everything that can fail happens before the first change
+        k = importer.key(e)
+        if k not in chosen:
+            notes["left out by you"] += 1
+            continue
+        try:
+            euro = e["amount"] * euro_on(e["currency"], e["date"] or date.today())
+        except Exception:
+            raise HTTPException(502, f"No exchange rate was found for {e['currency']}. Try again in a minute. Nothing was changed.")
+        s = chosen[k] or e["isin"] or re.sub(r"[^A-Z0-9]", "", e["name"].upper())[:20]
+        if not SYMBOL.match(s):
+            raise HTTPException(400, f"Write a symbol for {e['name']}. Nothing was changed.")
+        ready.append((e, s, not chosen[k], euro))
+    if not ready:
+        raise HTTPException(400, "Nothing is selected.")
+    if mode == "add" and d["kind"] == "operations":  # a position typed by hand would be counted twice
+        typed = {r[0] for r in sql("select symbol from positions where platform=? and symbol not in (select symbol from trades where platform=?)", [platform, platform])}
+        if twice := sorted({s for _, s, _, _ in ready} & typed):
+            raise HTTPException(400, f"{', '.join(twice[:5])} already in {platform}, entered without purchases. Adding them again would count them twice: choose Replace everything of this broker, or untick them.")
+    back_up()
+    put_setting("example", "")
+    if mode == "replace":
+        sql("delete from positions where platform=?", [platform])
+        sql("delete from trades where platform=?", [platform])
+    known = Counter((s, str(day), side, round(q, 6)) for s, day, side, q in sql("select symbol, date, side, quantity from trades where platform=?", [platform]))
+    names = dict(sql("select symbol, name from positions where platform=?", [platform]))
+    held = {}
+    for e, s, priceless, euro in ready:
+        if e["isin"] and not priceless:
+            sql("insert or replace into isins values(?,?)", [e["isin"], s])
+        name, qty = names.get(s) or e["name"][:80], e["quantity"]
+        price = euro / qty
+        if e["side"] == "hold":
+            q0, c0 = held.get(s, (0, 0))
+            held[s] = (q0 + qty, c0 + euro)
+            now = (e["price"] or 0) * euro_on(e["currency"], date.today()) if priceless and e["price"] else price
+            sql("insert or replace into positions(platform, symbol, name, quantity, cost_eur, manual_price_eur, manual_date) values(?,?,?,?,?,?,?)",
+                [platform, s, name, *held[s], now if priceless else None, date.today() if priceless else None])
+            notes["positions"] += 1
+            continue
+        mark = (s, str(e["date"]), e["side"], round(qty, 6))
+        if known[mark]:
+            known[mark] -= 1
+            notes["already there"] += 1
+            continue
+        have = sql("select quantity, cost_eur from positions where platform=? and symbol=?", [platform, s])
+        cost = euro
+        if e["side"] == "buy":
+            if have:
+                sql("update positions set quantity=quantity+?, cost_eur=cost_eur+? where platform=? and symbol=?", [qty, euro, platform, s])
+            else:
+                sql("insert into positions(platform, symbol, name, quantity, cost_eur) values(?,?,?,?,?)", [platform, s, name, qty, euro])
+            if priceless:
+                sql("update positions set manual_price_eur=?, manual_date=? where platform=? and symbol=?", [price, e["date"], platform, s])
+        else:
+            if not have or qty > have[0][0] * (1 + 1e-6) + 1e-6:
+                notes["sales without their purchase"] += 1
+                continue
+            cost = have[0][1] * min(1, qty / have[0][0])
+            if qty >= have[0][0] * (1 - 1e-6) - 1e-6:
+                sql("delete from positions where platform=? and symbol=?", [platform, s])
+            else:
+                sql("update positions set quantity=quantity-?, cost_eur=cost_eur-? where platform=? and symbol=?", [qty, cost, platform, s])
+        sql("insert into trades(platform, symbol, name, date, side, quantity, amount_eur, cost_eur, currency, amount) values(?,?,?,?,?,?,?,?,?,?)",
+            [platform, s, name, e["date"], e["side"], qty, euro, cost, e["currency"], e["amount"]])
+        notes["operations"] += 1
+    IMPORTS.pop(body["id"], None)
+    return {"ok": True, "notes": dict(notes)}
 
 
 @app.post("/api/position")
 def position(body: dict = Body()):
+    put_setting("example", "")
     platform = str(body.get("platform", "")).strip()[:40]
     s = sym(body.get("symbol"))
     if not platform:
@@ -1209,6 +1446,7 @@ CURRENCIES = {"EUR", "USD", "GBP", "CHF", "JPY", "CAD", "AUD", "HKD", "SEK", "NO
 @app.post("/api/trade")
 def add_trade(body: dict = Body()):
     """A purchase adds to a position, a sale takes its share of the cost away."""
+    put_setting("example", "")
     platform, s, side = str(body.get("platform", "")).strip()[:40], sym(body.get("symbol")), body.get("side")
     if not platform:
         raise HTTPException(400, "Write the platform or broker, for example Directa.")
@@ -1274,6 +1512,7 @@ def list_trades():
 @app.post("/api/trade/undo/{number}")
 def undo_trade(number: int):
     """Delete an entry and take its effect out of the position."""
+    put_setting("example", "")
     found = sql("select platform, symbol, name, side, quantity, cost_eur from trades where id=?", [number])
     if not found:
         raise HTTPException(404, "This entry no longer exists.")
@@ -1310,6 +1549,7 @@ def reset_portfolio(body: dict = Body()):
     if body.get("confirm") is not True:
         raise HTTPException(400, "Confirm first.")
     back_up()
+    put_setting("example", "")
     sql("delete from positions")
     sql("delete from trades")
     if body.get("watchlist"):
@@ -1324,6 +1564,7 @@ def restore_portfolio():
     row = sql("select saved, data from backups order by saved desc limit 1")
     if not row:
         raise HTTPException(404, "There is no saved copy.")
+    put_setting("example", "")
     saved, data = row[0][0], json.loads(row[0][1])
     back_up()
     for t, columns in SAVED.items():

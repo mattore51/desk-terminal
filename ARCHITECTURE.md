@@ -19,6 +19,9 @@ app.py (window) -> updater.py (new version?) -> server.py (API) -> static/ (page
 | --- | --- |
 | `app.py` | Desktop window, welcome screen, taskbar alerts, restart |
 | `server.py` | API, database, cache, portfolio, alerts, access control |
+| `importer.py` | Reads bank and broker files (CSV, text, xlsx, HTML tables). No network, no database |
+| `examples.py` | The model portfolios and their funds |
+| `tests/` | `python -m unittest discover tests` |
 | `live.py` | `Hub`: one Yahoo stream shared by every open page, plus fallback polling |
 | `research.py` | News sources, screener, market map, large holders |
 | `updater.py` | Download, check, install and roll back versions |
@@ -28,6 +31,15 @@ app.py (window) -> updater.py (new version?) -> server.py (API) -> static/ (page
 | `static/welcome.html` | Startup screen, shown before the server is ready |
 | `requirements.txt`, `app-requirements.txt` | Locked Windows libraries with hashes |
 | `vendor/` | Small wheels installed offline |
+
+## Portfolio import and examples
+
+- `POST /api/import/read` understands a file and returns a preview. `POST /api/import/apply` saves it, after a backup. Files stay in memory, never on disk.
+- Columns are recognised by name in several languages (`FIELDS` in `importer.py`). To support a new broker, add its column names there and a test with invented data.
+- An operation already saved with the same platform, symbol, date, side and quantity is skipped, so a file can be read twice. Identical rows inside one file are all kept.
+- Two operations that match on all of those but come from different files are taken as one.
+- An example lives in `example_positions`, and the `example` setting says which one is on screen. Pages read the table given by `shown()`; everything that writes uses `positions` and closes the example.
+- Candle sizes: `CANDLES` in `server.py` and `FITS` in `static/app.js` must stay the same.
 
 ## Data sources
 

@@ -3,15 +3,15 @@
 Priorities, not promises. The owner decides what is built. Move finished items to `CHANGELOG.md`.
 
 ## Now
-- Confirm 2.3.0 on the owner's Windows computer and phone (see `HANDOFF.md`).
+- Confirm 2.4.0 on the owner's Windows computer and phone (see `HANDOFF.md`).
 
 ## Next
-- Automated tests: updater, portfolio arithmetic, preference migration and stream ordering.
+- More automated tests: updater, portfolio arithmetic, preference migration and stream ordering.
 - A GitHub Actions check for Python and JavaScript syntax and the tests on each pull request.
 - A Windows check of `INSTALL APP.bat` from a clean machine.
 
 ## Later
-- Easier portfolio import, for example from a file, without storing broker credentials.
+- Import of the old binary `.xls` format, dividends and futures.
 - Clearer messages and fallbacks when Yahoo throttles the market map and the screener.
 - Updates that remove files no longer used.
 - Choose a license.

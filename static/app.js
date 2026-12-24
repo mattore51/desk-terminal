@@ -234,17 +234,36 @@ async function heading(extra = '') {
 
 // ---------- chart
 let range = store.get('range2', 'LIVE');
+let size = store.get('candle', 'auto');  // the length of one candle, chosen by hand or by the terminal
+const SIZES = { auto: 'Auto', '1m': '1 min', '2m': '2 min', '5m': '5 min', '15m': '15 min', '30m': '30 min', '1h': '1 hour', '4h': '4 hours', '1d': '1 day', '1w': '1 week', '1mo': '1 month' };
+const FITS = {  // the sizes that the data source has for each period, the same as CANDLES in server.py
+  LIVE: ['1m', '2m', '5m', '15m', '30m'], '1D': ['1m', '2m', '5m', '15m', '30m', '1h'], '5D': ['1m', '2m', '5m', '15m', '30m', '1h', '4h'], '1M': ['5m', '15m', '30m', '1h', '4h', '1d'],
+  '6M': ['1h', '4h', '1d', '1w'], YTD: ['1h', '4h', '1d', '1w'], '1Y': ['1h', '4h', '1d', '1w'], '5Y': ['1d', '1w', '1mo'], MAX: ['1d', '1w', '1mo'],
+};
+const NORMAL = { LIVE: '1m', '1D': '5m', '5D': '15m', '1M': '1h' };  // what Auto means, one day elsewhere
 const RANGES = { 'LIVE': 0, '1D': 0, '5D': 0, '1M': 0, '6M': 182, 'YTD': -1, '1Y': 365, '5Y': 1826, 'MAX': 99999 };
 let refill = null;
+const chartUrl = () => `chart/${encodeURIComponent(state.symbol)}?range=${range}&candle=${size}&tz=${encodeURIComponent(prefs.tz)}`;
+function pickRange(r) { range = r; if (size !== 'auto' && !FITS[r].includes(size)) size = 'auto'; store.set('range2', range); store.set('candle', size); }
+function pickSize(x) {  // a size that does not fit moves to the closest period that has it
+  size = x;
+  if (x !== 'auto' && !FITS[range].includes(x)) {
+    const all = Object.keys(RANGES), at = all.indexOf(range);
+    range = all.filter(r => FITS[r].includes(x)).sort((a, b) => Math.abs(all.indexOf(a) - at) - Math.abs(all.indexOf(b) - at))[0];
+  }
+  store.set('range2', range); store.set('candle', size);
+}
 async function showChart(alive, quiet) {
   if (quiet) return refill?.();
-  const [head, d] = await Promise.all([heading(), api(`chart/${encodeURIComponent(state.symbol)}?range=${range}&tz=${encodeURIComponent(prefs.tz)}`).catch(e => e)]);
+  const [head, d] = await Promise.all([heading(), api(chartUrl()).catch(e => e)]);
   if (!alive()) return;
   dropChart(); refill = null;
-  const bar = `<div class="bar" role="group" aria-label="Time range">${Object.keys(RANGES).map(r => `<button class="btn" data-range="${r}" aria-pressed="${r === range}">${r}</button>`).join('')}</div>`;
+  const unit = { '1w': 'week', '1mo': 'month' }[d.size] || 'day';
+  const bar = `<div class="bar" role="group" aria-label="Time range">${Object.keys(RANGES).map(r => `<button class="btn" data-range="${r}" aria-pressed="${r === range}">${r}</button>`).join('')}</div>
+    <div class="bar sizes" role="group" aria-label="Candle size"><span class="dim">Candle</span>${Object.entries(SIZES).map(([k, n]) => `<button class="btn ${k === 'auto' || FITS[range].includes(k) ? '' : 'far'}" data-size="${k}" aria-pressed="${k === size}"${k === 'auto' || FITS[range].includes(k) ? '' : ' title="Changes the period too"'}>${n}</button>`).join('')}</div>`;
   if (d instanceof Error) { view.innerHTML = head + bar + `<p class="empty">${esc(d.message)}</p>`; return; }
-  view.innerHTML = head + bar + '<div id="chart"></div>' + (d.intraday ? `<p class="note">${range === 'LIVE' ? 'One candle per minute, including trading before and after hours. The last one moves with every price. ' : ''}Times are ${zoneName()}.</p>`
-    : `<p class="note"><span style="color:var(--blue)">Blue: 50-day average.</span> <span style="color:#c792ea">Violet: 200-day average.</span> All-time high ${px(d.ath)} on ${day(d.ath_date)}. The −60% level is ${px(d.ath * .4)}.</p>`);
+  view.innerHTML = head + bar + '<div id="chart"></div>' + (d.intraday ? `<p class="note">One candle is ${SIZES[size === 'auto' ? NORMAL[range] : size]}. ${range === 'LIVE' ? 'Includes trading before and after hours. The last candle moves with every price. ' : ''}Times are ${zoneName()}.</p>`
+    : `<p class="note"><span style="color:var(--blue)">Blue: 50-${unit} average.</span> <span style="color:#c792ea">Violet: 200-${unit} average.</span> All-time high ${px(d.ath)} on ${day(d.ath_date)}. The −60% level is ${px(d.ath * .4)}.</p>`);
   const L = LightweightCharts;
   chart = L.createChart($('#chart'), {
     ...LOOK, autoSize: true,
@@ -262,7 +281,7 @@ async function showChart(alive, quiet) {
   wire(d);
   const mine = turn;
   if (d.intraday) refill = async () => {  // volumes and any missed minute, without losing the zoom
-    const x = await api(`chart/${encodeURIComponent(state.symbol)}?range=${range}&tz=${encodeURIComponent(prefs.tz)}`).catch(() => null);
+    const x = await api(chartUrl()).catch(() => null);
     if (!x || !chart || !x.intraday || state.fn !== 'GP' || turn < mine) return;
     c.setData(x.bars.map(candle)); v.setData(x.bars.map(vol)); wire(x);
   };
@@ -277,7 +296,7 @@ async function showChart(alive, quiet) {
     const from = back < 0 ? end.slice(0, 4) + '-01-01' : new Date(Date.parse(end) - back * 864e5).toISOString().slice(0, 10);
     const i = d.bars.findIndex(b => b[0] >= from);
     if (i > 0) chart.timeScale().setVisibleLogicalRange({ from: i, to: d.bars.length + 2 }); else chart.timeScale().fitContent();
-  } else if (range === 'LIVE') chart.timeScale().setVisibleLogicalRange({ from: d.bars.length - 120, to: d.bars.length + 4 });
+  } else if (range === 'LIVE' && d.step <= 120) chart.timeScale().setVisibleLogicalRange({ from: d.bars.length - 120, to: d.bars.length + 4 });
   else chart.timeScale().fitContent();
 }
 
@@ -390,12 +409,15 @@ function mover(series, bars, meta, shape) {
       if (!t.time) return;
       if (meta.intraday) {
         if (meta.range !== 'LIVE' && t.session !== 'regular') return;
-        const slot = Math.floor((t.time + meta.offset) / meta.step) * meta.step;
+        const now = t.time + meta.offset;
+        const slot = meta.step > 300 && now >= last[0] ? last[0] + Math.floor((now - last[0]) / meta.step) * meta.step : Math.floor(now / meta.step) * meta.step;
         if (slot < last[0] - meta.step) return;
         if (slot > last[0] && (meta.step <= 300 || slot - last[0] >= meta.step)) last = [slot, t.price, t.price, t.price, t.price, 0];
       } else {
         if (t.session !== 'regular') return;
-        const d = new Date(t.time * 1000).toISOString().slice(0, 10);
+        let d = new Date(t.time * 1000).toISOString().slice(0, 10);
+        if (meta.size === '1mo') d = d.slice(0, 8) + '01';
+        if (meta.size === '1w') { const w = new Date(d); w.setUTCDate(w.getUTCDate() - (w.getUTCDay() + 6) % 7); d = w.toISOString().slice(0, 10); }
         if (d < last[0]) return;
         if (d > last[0]) last = [d, t.price, t.price, t.price, t.price, 0];
       }
@@ -784,27 +806,88 @@ function folioTick(t) {
     if (p === '*') { setCell('hvalue', eur(s.value)); setCell('hday', `${eurS(s.day)} last session (${pct(s.dayPct)})`, s.day); setCell('hgain', eurS(s.gain), s.gain); setCell('hgp', `${pct(s.pct)} since purchase`, s.gain); }
   }
 }
+// ---------- files from banks, and example portfolios
+let imported = null, examples = null;
+async function changedFolio() { held = new Set(); xrPlat = ''; await loadBoard(); await render(); loadNews(); }
+function paintDemo(name) {
+  const el = $('#demo'); el.hidden = !name;
+  el.innerHTML = name ? `<span>You are looking at an example: <b>${esc(name)}</b>. It is not your money.</span><button class="btn" data-example="">Back to my portfolio</button>` : '';
+}
+const importBox = () => `<div id="drop"><b>Bring in a file from your bank or broker</b><p>Download your operations or your positions as CSV, Excel (.xlsx) or text, then choose the file here or drop it on this box. You see everything before it is added, and the file stays on this computer.</p><button class="btn go" data-pickfile="1">Choose a file</button><input id="file" type="file" accept=".csv,.txt,.tsv,.xlsx,.xls,.html,.htm" hidden></div><p class="note" id="folmsg" role="status"></p>`;
+const exampleCards = current => `<div class="examples">${(examples || []).map(x => `<article><h3>${esc(x.name)}</h3><p>${esc(x.about)}</p><div class="mix" aria-hidden="true">${x.parts.map(([n, w], i) => `<i class="m${i}" style="flex:${w}"></i>`).join('')}</div><ul>${x.parts.map(([n, w], i) => `<li><i class="m${i}"></i>${esc(n)}<b>${w}%</b></li>`).join('')}</ul><button class="btn ${x.id === current ? '' : 'go'}" data-example="${x.id}" ${x.id === current ? 'disabled' : ''}>${x.id === current ? 'On screen now' : 'Try it'}</button></article>`).join('')}</div><p class="note">Each one is $10,000 invested a year ago at real prices, in European funds listed in euro. Your own portfolio is not touched. Dividends that a fund paid out are not counted. These are examples, not advice.</p>`;
+async function readFile(file) {
+  const m = $('#folmsg'), say = (t, bad) => { if (m) { m.textContent = t; m.className = 'note' + (bad ? ' down' : ''); } };
+  if (!file) return;
+  if (file.size > 8e6) return say('The file is larger than 8 MB. Export a shorter period.', true);
+  say('Reading the file and looking for each company');
+  try {
+    const data = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result.split(',')[1] || ''); r.onerror = () => no(new Error('This file cannot be opened.')); r.readAsDataURL(file); });
+    imported = await api('import/read', { data }); imported.file = file.name; await render(); view.scrollTop = 0;
+  } catch (x) { say(x.message, true); }
+}
+function showImport() {
+  const d = imported, none = !d.assets.length, need = d.kind === null;
+  const cols = f => `<option value="">Not in the file</option>${d.headers.map((h, i) => `<option value="${i}" ${d.columns[f] === i ? 'selected' : ''}>${esc(h)}</option>`).join('')}`;
+  const own = d.platform ?? d.platforms.find(p => d.file.toLowerCase().includes(p.toLowerCase())) ?? '';
+  view.innerHTML = `<h1>Check before adding</h1><p>${esc(d.file)}: ${none ? 'nothing to add was found yet' : `${fmt(d.count, 0)} ${d.kind === 'holdings' ? 'positions' : 'purchases and sales'}${d.from ? `, from ${day(d.from)} to ${day(d.to)}` : ''}`}. Nothing has been saved.</p>
+    ${none ? '' : `<form class="edit" id="imp"><label>Bank or broker<input name="platform" list="implat" required size="18" maxlength="40" value="${esc(own)}" placeholder="Its name"><datalist id="implat">${d.platforms.map(p => `<option value="${esc(p)}">`).join('')}</datalist></label><label>If it is already in the portfolio<select name="mode"><option value="add">${d.kind === 'holdings' ? 'Update the positions in the file' : 'Add only what is new'}</option><option value="replace">Replace everything of this broker</option></select></label></form>
+    <div class="scroll"><table class="imp"><thead><tr><th>Add</th><th>In the file</th><th>Symbol for live prices</th><th class="n">${d.kind === 'holdings' ? 'Quantity' : 'Held at the end'}</th>${d.kind === 'holdings' ? '' : '<th class="n">Purchases</th><th class="n">Sales</th>'}</tr></thead><tbody>${d.assets.map((a, i) => `<tr><td><input type="checkbox" data-imp="${i}" checked aria-label="Add ${esc(a.name)}"></td><td>${esc(a.name)}${a.isin && a.isin !== a.name ? ` <span class="dim">${esc(a.isin)}</span>` : ''}${a.guessed ? ' <span class="chip">cost missing, today\'s value used</span>' : ''}</td><td><input class="field" data-impsym="${i}" value="${esc(a.symbol || '')}" size="12" placeholder="none" aria-label="Symbol of ${esc(a.name)}"> <span class="dim">${a.symbol ? esc(a.found || '') : 'not found: the last price in the file is used'}</span>${a.symbol && !a.sure ? ' <span class="chip">check this one</span>' : ''}</td><td class="n ${a.quantity < 0 ? 'down' : ''}">${a.quantity.toLocaleString('en-GB', { maximumFractionDigits: 6 })}</td>${d.kind === 'holdings' ? '' : `<td class="n">${a.buys}</td><td class="n">${a.sells}</td>`}</tr>`).join('')}</tbody></table></div>
+    ${d.assets.some(a => a.quantity < 0) ? '<p class="note down">Some shares were sold without their purchase in the file, so those sales are left out. Export a longer period if you can.</p>' : ''}`}
+    ${d.skipped.length ? `<p class="note">Left out: ${d.skipped.map(([t, n]) => `${esc(t.toLowerCase())} (${n})`).join('; ')}.</p>` : ''}
+    <div class="bar">${none ? '' : '<button class="btn go" data-impapply="1">Add to my portfolio</button>'}<button class="btn" data-impcancel="1">Cancel</button></div><p class="note" id="folmsg" role="status"></p>
+    <details ${none || need ? 'open' : ''}><summary>Something looks wrong? Say what each column is</summary><form class="edit" id="impcols">${Object.entries(d.labels).map(([f, n]) => `<label>${n}<select name="${f}">${cols(f)}</select></label>`).join('')}<label>Dates like 03/04<select name="month_first"><option value="">Day first</option><option value="1" ${d.month_first ? 'selected' : ''}>Month first</option></select></label><button class="btn go">Read again</button></form>
+    <div class="scroll"><table><thead><tr>${d.headers.map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${d.sample.map(r => `<tr>${d.headers.map((_, i) => `<td class="nw">${esc(r[i] || '')}</td>`).join('')}</tr>`).join('')}</tbody></table></div></details>`;
+  $('#impcols').onsubmit = async e => {
+    e.preventDefault(); const f = Object.fromEntries(new FormData(e.target)), month_first = !!f.month_first; delete f.month_first;
+    const columns = Object.fromEntries(Object.entries(f).filter(([, v]) => v !== '').map(([k, v]) => [k, +v])), platform = $('#imp')?.platform.value;
+    $('#folmsg').textContent = 'Reading the file again';
+    try { imported = { ...await api('import/read', { id: d.id, columns, month_first }), file: d.file, platform }; await render(); } catch (x) { $('#folmsg').textContent = x.message; $('#folmsg').className = 'note down'; }
+  };
+  if ($('#imp')) $('#imp').onsubmit = e => { e.preventDefault(); applyImport($('[data-impapply]')); };
+}
+async function applyImport(b) {
+  const f = $('#imp'), m = $('#folmsg'); if (!f.reportValidity()) return;
+  const symbols = {};
+  imported.assets.forEach((a, i) => { if ($(`[data-imp="${i}"]`).checked) symbols[a.key] = $(`[data-impsym="${i}"]`).value.trim().toUpperCase(); });
+  if (f.mode.value === 'replace' && !confirm(`Remove everything under ${f.platform.value.trim()} and put this file in its place? A copy is kept.`)) return;
+  b.disabled = true; m.className = 'note'; m.textContent = 'Adding';
+  try {
+    const { notes } = await api('import/apply', { id: imported.id, platform: f.platform.value, mode: f.mode.value, symbols });
+    imported = null; await changedFolio();
+    const t = Object.entries(notes).map(([k, n]) => `${n} ${k}`).join(', ');
+    if ($('#folmsg')) { $('#folmsg').textContent = `Done: ${t}. A copy of the portfolio as it was before is at the bottom of this page.`; $('#folmsg').className = 'note up'; $('#folmsg').scrollIntoView({ block: 'center' }); }
+  } catch (x) { m.textContent = x.message; m.className = 'note down'; b.disabled = false; }
+}
+document.addEventListener('change', e => { if (e.target.id === 'file') readFile(e.target.files[0]); });
+document.addEventListener('dragover', e => { if (state.fn === 'PORT' && e.dataTransfer?.types.includes('Files')) { e.preventDefault(); $('#drop')?.classList.add('over'); } });
+document.addEventListener('dragleave', () => $('#drop')?.classList.remove('over'));
+document.addEventListener('drop', e => { if (!e.dataTransfer?.files.length) return; e.preventDefault(); $('#drop')?.classList.remove('over'); if ($('#drop')) readFile(e.dataTransfer.files[0]); });
+
 async function showPortfolio(alive, quiet) {
+  if (imported) return quiet ? undefined : showImport();
+  if (quiet && $('details.more[open]')?.contains(document.activeElement)) return;
   if (quiet && view.contains(document.activeElement) && document.activeElement.closest('form')) return;
-  const [{ rows }, tr] = await Promise.all([api('portfolio'), api('trades')]);
+  const [{ rows, example }, tr] = await Promise.all([api('portfolio'), api('trades'), examples || api('examples').then(x => { examples = x; }).catch(() => 0)]);
   if (!alive()) return;
   folio = rows; follow(rows.filter(r => r.turbo).map(r => r.turbo.symbol), rows.filter(r => !r.manual).map(r => r.symbol)); held = new Set(rows.map(r => r.symbol));
   const total = folioSum;
   const all = total(rows), names = [...new Set(rows.map(r => r.platform))];
   const slim = small.matches && !store.get('wide', false);
   const line = (t, label, k) => `<tr class="sum"><td colspan="${slim ? 1 : 4}">${label}${t.missing ? ` <span class="dim">(${t.missing} without price, not counted)</span>` : ''}</td><td class="n ${tone(t.day)}" data-f="sday${esc(k)}">${eurS(t.day)}</td><td class="n" data-f="svalue${esc(k)}">${eur(t.value)}</td><td class="n">${eur(t.cost)}</td><td class="n ${tone(t.gain)}" data-f="sgain${esc(k)}">${eurS(t.gain)}</td><td class="n ${tone(t.gain)}" data-f="sgp${esc(k)}">${pct(t.pct)}</td><td></td></tr>`;
-  view.innerHTML = `<div class="top"><div><h1>Portfolio</h1><p>${rows.length ? 'All platforms, in euro, without cash' : 'Empty. Add your first purchase below.'}</p></div>
+  const exampleHead = `${importBox()}<h2>Or look around with a famous portfolio</h2>`;
+  view.innerHTML = `<div class="top"><div><h1>${example ? esc(example.name) : 'Portfolio'}</h1><p>${example ? `${esc(example.about)} $10,000 invested on ${day(example.date)}, shown in euro.` : rows.length ? 'All platforms, in euro, without cash' : 'Empty for now. Bring in a file, add a purchase by hand, or look at an example.'}</p></div>
     <div class="price"><span data-f="hvalue">${eur(all.value)}</span><small data-f="hday" class="${tone(all.day)}">${eurS(all.day)} last session (${pct(all.dayPct)})</small></div>
-    <div class="price"><span data-f="hgain" class="${tone(all.gain)}">${eurS(all.gain)}</span><small data-f="hgp" class="${tone(all.gain)}">${pct(all.pct)} since purchase</small></div><button class="btn go" data-fn="PIE">See what is inside</button></div>
-    ${small.matches ? `<div class="bar"><button class="btn" data-wide="1">${slim ? 'Show all columns and Edit' : 'Show fewer columns'}</button></div>` : ''}<div class="scroll"><table class="folio ${slim ? 'slim' : ''}"><thead><tr><th>Position</th><th class="n">Quantity</th><th class="n">Price</th><th class="n">Day %</th><th class="n">Day €</th><th class="n">Value</th><th class="n">Paid</th><th class="n">Gain</th><th class="n">Gain %</th><th></th></tr></thead><tbody>${names.map(p => { const l = rows.filter(r => r.platform === p).sort((a, b) => (b.value ?? 0) - (a.value ?? 0)); return `<tr class="head"><td colspan="10">${esc(p)}</td></tr>` + l.map(r => { const g = r.value == null ? null : r.value - r.cost, k = rows.indexOf(r); return `<tr><td>${r.manual ? esc(r.name) : `<button class="linkish" data-go="${esc(r.symbol)} GP">${esc(r.name)}</button>`} ${r.manual ? `<span class="chip">${r.turbo ? (r.price > 0 ? 'estimated from' : 'may be knocked out, check') : 'price typed'} ${day(r.manual_date)}</span>` : ''}</td><td class="n">${r.quantity.toLocaleString('en-GB', { maximumFractionDigits: 6 })}</td><td class="n">${r.manual ? `<span data-f="price${k}">${px(r.price)}</span>` : pxs(r.symbol, r.price)} ${esc(r.currency)}</td><td class="n">${r.manual ? '–' : pcts(r.symbol, r.pct)}</td><td class="n ${tone(r.day)}" data-f="day${k}">${eurS(r.day)}</td><td class="n" data-f="value${k}">${eur(r.value)}</td><td class="n">${eur(r.cost)}</td><td class="n ${tone(g)}" data-f="gain${k}">${eurS(g)}</td><td class="n ${tone(g)}" data-f="gp${k}">${pct(g == null || !r.cost ? null : g / r.cost * 100)}</td><td class="nw">${r.manual ? '' : `<button class="linkish" data-buy="${k}">Buy/sell</button> &nbsp;`}<button class="linkish" data-edit="${k}">Edit</button></td></tr>`; }).join('') + line(total(l), esc(p) + ' total', p); }).join('')}${line(all, 'Total of all platforms', '*')}</tbody></table></div>
-    <h2>Add a purchase or a sale</h2><form class="edit" id="trade"><label>Operation<select name="side"><option value="buy">Purchase</option><option value="sell">Sale</option></select></label><label>Company, fund or symbol<input name="symbol" list="found" required size="22" autocomplete="off" placeholder="Apple, VWCE.DE, Bitcoin"><datalist id="found"></datalist></label><label>Platform<input name="platform" list="platforms" required size="14"></label><label>Quantity<input name="quantity" inputmode="decimal" required size="9"></label><label>Price (empty: that day's market price)<input name="amount" inputmode="decimal" size="12"></label><label>That price is<select name="per"><option value="share">per share</option><option value="total">the total</option></select></label><label>Currency<select name="currency">${['EUR', 'USD', 'GBP', 'CHF', 'JPY', 'CAD', 'AUD', 'HKD', 'SEK', 'NOK', 'DKK', 'PLN'].map(c => `<option>${c}</option>`).join('')}</select></label><label>Date<input name="date" type="date" value="${new Date().toLocaleDateString('en-CA')}" max="${new Date().toLocaleDateString('en-CA')}"></label><button class="btn go">Add</button></form>
+    <div class="price"><span data-f="hgain" class="${tone(all.gain)}">${eurS(all.gain)}</span><small data-f="hgp" class="${tone(all.gain)}">${pct(all.pct)} since purchase</small></div>${rows.length ? '<button class="btn go" data-fn="PIE">See what is inside</button>' : ''}</div>
+    ${!rows.length ? '' : small.matches ? `<div class="bar"><button class="btn" data-wide="1">${slim ? 'Show all columns and Edit' : 'Show fewer columns'}</button></div>` : ''}<div class="scroll" ${rows.length ? '' : 'hidden'}><table class="folio ${slim ? 'slim' : ''}"><thead><tr><th>Position</th><th class="n">Quantity</th><th class="n">Price</th><th class="n">Day %</th><th class="n">Day €</th><th class="n">Value</th><th class="n">Paid</th><th class="n">Gain</th><th class="n">Gain %</th><th></th></tr></thead><tbody>${names.map(p => { const l = rows.filter(r => r.platform === p).sort((a, b) => (b.value ?? 0) - (a.value ?? 0)); return `<tr class="head"><td colspan="10">${esc(p)}</td></tr>` + l.map(r => { const g = r.value == null ? null : r.value - r.cost, k = rows.indexOf(r); return `<tr><td>${r.manual ? esc(r.name) : `<button class="linkish" data-go="${esc(r.symbol)} GP">${esc(r.name)}</button>`} ${r.manual ? `<span class="chip">${r.turbo ? (r.price > 0 ? 'estimated from' : 'may be knocked out, check') : 'price typed'} ${day(r.manual_date)}</span>` : ''}</td><td class="n">${r.quantity.toLocaleString('en-GB', { maximumFractionDigits: 6 })}</td><td class="n">${r.manual ? `<span data-f="price${k}">${px(r.price)}</span>` : pxs(r.symbol, r.price)} ${esc(r.currency)}</td><td class="n">${r.manual ? '–' : pcts(r.symbol, r.pct)}</td><td class="n ${tone(r.day)}" data-f="day${k}">${eurS(r.day)}</td><td class="n" data-f="value${k}">${eur(r.value)}</td><td class="n">${eur(r.cost)}</td><td class="n ${tone(g)}" data-f="gain${k}">${eurS(g)}</td><td class="n ${tone(g)}" data-f="gp${k}">${pct(g == null || !r.cost ? null : g / r.cost * 100)}</td><td class="nw">${example ? '' : `${r.manual ? '' : `<button class="linkish" data-buy="${k}">Buy/sell</button> &nbsp;`}<button class="linkish" data-edit="${k}">Edit</button>`}</td></tr>`; }).join('') + line(total(l), esc(p) + ' total', p); }).join('')}${line(all, 'Total of all platforms', '*')}</tbody></table></div>
+    ${rows.length ? '' : exampleHead + exampleCards()}<div ${example ? 'hidden' : ''}><h2>Add a purchase or a sale</h2><form class="edit" id="trade"><label>Operation<select name="side"><option value="buy">Purchase</option><option value="sell">Sale</option></select></label><label>Company, fund or symbol<input name="symbol" list="found" required size="22" autocomplete="off" placeholder="Apple, VWCE.DE, Bitcoin"><datalist id="found"></datalist></label><label>Platform<input name="platform" list="platforms" required size="14"></label><label>Quantity<input name="quantity" inputmode="decimal" required size="9"></label><label>Price (empty: that day's market price)<input name="amount" inputmode="decimal" size="12"></label><label>That price is<select name="per"><option value="share">per share</option><option value="total">the total</option></select></label><label>Currency<select name="currency">${['EUR', 'USD', 'GBP', 'CHF', 'JPY', 'CAD', 'AUD', 'HKD', 'SEK', 'NOK', 'DKK', 'PLN'].map(c => `<option>${c}</option>`).join('')}</select></label><label>Date<input name="date" type="date" value="${new Date().toLocaleDateString('en-CA')}" max="${new Date().toLocaleDateString('en-CA')}"></label><button class="btn go">Add</button></form>
     <p class="note" id="posmsg" role="status">A purchase is added to what you already hold. Other currencies are turned into euro at that day's rate. From then on the gain follows live prices.</p>
     ${tr.rows.length ? `<h2>Your entries</h2>${tr.rows.some(t => t.side === 'sell') ? `<p>Gain already cashed in: <b class="${tone(tr.realised)}">${eurS(tr.realised)}</b></p>` : ''}<div class="scroll"><table><thead><tr><th>Date</th><th>Operation</th><th>Name</th><th>Platform</th><th class="n">Quantity</th><th class="n">Amount</th><th class="n">In euro</th><th class="n">Gain</th><th></th></tr></thead><tbody>${tr.rows.map(t => `<tr><td class="nw">${day(t.date)}</td><td>${t.side === 'buy' ? 'Purchase' : 'Sale'}</td><td>${esc(t.name)}</td><td>${esc(t.platform)}</td><td class="n">${t.quantity.toLocaleString('en-GB', { maximumFractionDigits: 6 })}</td><td class="n">${fmt(t.amount)} ${esc(t.currency)}</td><td class="n">${eur(t.euro)}</td><td class="n ${t.side === 'sell' ? tone(t.euro - t.cost) : ''}">${t.side === 'sell' ? eurS(t.euro - t.cost) : '–'}</td><td><button class="linkish" data-trundo="${t.id}">Delete</button></td></tr>`).join('')}</tbody></table></div>` : ''}
     <h2 id="edith">Correct a position, or add a certificate</h2>
     <form class="edit" id="pos"><label>Platform<input name="platform" list="platforms" required size="14"><datalist id="platforms">${names.map(p => `<option value="${esc(p)}">`).join('')}</datalist></label><label>Symbol<input name="symbol" required size="13"></label><label>Name (optional)<input name="name" size="20"></label><label>Quantity<input name="quantity" inputmode="decimal" required size="10"></label><label>Total paid €<input name="cost" inputmode="decimal" required size="10"></label><label>Turbo: its price now €<input name="manual" inputmode="decimal" size="10"></label><label>Turbo follows<input name="under" list="unders" size="11" placeholder="NQ=F"><datalist id="unders"><option value="NQ=F">Nasdaq 100</option><option value="ES=F">S&P 500</option><option value="NVDA">NVIDIA</option><option value="GC=F">Gold</option><option value="CL=F">Oil</option></datalist></label><label>Direction<select name="side"><option value="-1">Short</option><option value="1">Long</option></select></label><label>Ratio<input name="ratio" inputmode="decimal" size="6" placeholder="0.01"></label><button class="btn go">Save position</button><button class="btn" type="button" id="del" hidden>Delete</button></form>
     <p class="note">This list does not update from your brokers: change it here when you buy or sell. A turbo has no free price feed: type its price once, say what it follows, its direction and its ratio (often 0.01 for an index, 0.1 for a share), and the terminal estimates it live. The estimate drifts by a few cents a day and does not suit factor certificates (such as 5x), so check your broker before selling.</p>
+    ${rows.length && !example ? `<h2>Bring in a file</h2>${importBox()}<details class="more"><summary>Look at famous example portfolios</summary>${exampleCards()}</details>` : ''}
     <h2>Start from zero</h2><p class="note" style="margin-top:0">Empties the portfolio so that anyone can enter their own. A copy is kept and can come back.</p><div class="bar" style="margin-top:10px"><button class="btn" data-preset2="reset">Empty the portfolio</button>${tr.backup ? `<button class="btn" data-restore="1">Bring back the copy of ${at(tr.backup, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</button>` : ''}</div>
-    <div id="resetbox" hidden><p>This removes all ${fmt(rows.length, 0)} positions and ${fmt(tr.rows.length, 0)} entries from this terminal. Your brokers are not touched.</p><label class="tick"><input type="checkbox" id="resetwatch"> Empty the watchlist too</label><p style="padding-top:8px"><button class="btn go" data-resetgo="1">Yes, empty it</button></p></div>`;
+    <div id="resetbox" hidden><p>This removes all ${fmt(rows.length, 0)} positions and ${fmt(tr.rows.length, 0)} entries from this terminal. Your brokers are not touched.</p><label class="tick"><input type="checkbox" id="resetwatch"> Empty the watchlist too</label><p style="padding-top:8px"><button class="btn go" data-resetgo="1">Yes, empty it</button></p></div></div>${example ? `<h2>Other examples</h2>${exampleCards(example.id)}<h2>${example.own ? 'Add to your own portfolio' : 'Ready to use yours?'}</h2>${importBox()}` : ''}`;
   const buy = $('#trade'); let look, foundList = [];
   buy.symbol.oninput = () => { delete buy.dataset.name; clearTimeout(look); const q = buy.symbol.value.trim(); if (q.length > 1) look = setTimeout(async () => { foundList = await api('search?q=' + encodeURIComponent(q)).catch(() => []); $('#found').innerHTML = foundList.map(x => `<option value="${esc(x.symbol)}">${esc(x.name)} (${esc(x.type)}, ${esc(x.exchange)})</option>`).join(''); }, 250); };
   buy.onsubmit = async e => {
@@ -844,7 +927,7 @@ async function showSql() {
   };
 }
 async function showHelp() {
-  const what = { PORT: 'All your positions, with totals. Add purchases and sales here, or start from zero', SET: 'Order, hide, first page, time zone, clocks and version', HOUR: 'When the New York Stock Exchange is open or closed, day by day', PIE: 'Your whole portfolio in pie charts, with every company inside your funds', MON: 'Up to 12 charts moving at once', NEWS: 'News by topic, with search and a switch for every source', SRCH: 'Search companies, news and SEC documents for any words', HEAT: 'The US market at a glance', RULE: 'How far each share is from 60% below its all-time high', GP: 'Price chart with averages and volume', DES: 'What the company does and its key numbers', FA: 'Income, balance sheet and cash flow', CF: 'Official documents filed with the SEC', INS: 'Managers buying or selling their own shares', CN: 'Latest headlines about one company', MOV: 'Biggest rises and falls in the latest US session', SCR: 'Find shares by size, price, fall, growth and more', COMP: 'Several companies on one chart, side by side', HOLD: 'What Berkshire and others own, and what they bought or sold', ECO: 'Coming results and economic data', ALRT: 'A sound and a notification when a price is reached', SQL: 'Query the saved data' };
+  const what = { PORT: 'All your positions, with totals. Bring in a file from your bank, add purchases by hand, or try a famous example', SET: 'Order, hide, first page, time zone, clocks and version', HOUR: 'When the New York Stock Exchange is open or closed, day by day', PIE: 'Your whole portfolio in pie charts, with every company inside your funds', MON: 'Up to 12 charts moving at once', NEWS: 'News by topic, with search and a switch for every source', SRCH: 'Search companies, news and SEC documents for any words', HEAT: 'The US market at a glance', RULE: 'How far each share is from 60% below its all-time high', GP: 'Price chart, with candles from 1 minute to 1 month', DES: 'What the company does and its key numbers', FA: 'Income, balance sheet and cash flow', CF: 'Official documents filed with the SEC', INS: 'Managers buying or selling their own shares', CN: 'Latest headlines about one company', MOV: 'Biggest rises and falls in the latest US session', SCR: 'Find shares by size, price, fall, growth and more', COMP: 'Several companies on one chart, side by side', HOLD: 'What Berkshire and others own, and what they bought or sold', ECO: 'Coming results and economic data', ALRT: 'A sound and a notification when a price is reached', SQL: 'Query the saved data' };
   view.innerHTML = `<h1>How to use it</h1><p class="text" style="margin:8px 0 14px">Press / to jump to the command line. Type a company name and choose it, or type a symbol and a function together, such as <b>IONQ INS</b>. For a search, start with the function: <b>SRCH solid state battery</b> or <b>COMP NVDA INTC</b>. Click any symbol to open its chart.</p>
     <table><thead><tr><th>Function</th><th>What it shows</th><th>Try it</th></tr></thead><tbody>${Object.entries(what).map(([k, t]) => `<tr><td><b>${k}</b></td><td>${t}</td><td><button class="linkish" data-go="${FN[k].sym ? 'NVDA ' : ''}${k}">${FN[k].sym ? 'NVDA ' : ''}${k}</button></td></tr>`).join('')}</tbody></table>`;
 }
@@ -966,7 +1049,7 @@ async function loadBoard() {
       if (old.has(r.symbol)) Object.assign(r,old.get(r.symbol),{label:r.label});
     }
     const top = $('#board').scrollTop; paintBoard(); $('#board').scrollTop = top;
-    connect(); paintTape(); getTrends(); await fillBoard();
+    paintDemo(layout.example); connect(); paintTape(); getTrends(); await fillBoard();
   } catch (e) { $('#status').textContent = e.message; if (!board) $('#board').innerHTML = `<p class="empty">${esc(e.message)}</p>`; }
 }
 let newsRequest = 0;
@@ -1238,7 +1321,12 @@ document.addEventListener('click', async e => {
   else if (d.resetgo) { try { await api('portfolio/reset', { confirm: true, watchlist: $('#resetwatch').checked }); held = new Set(); xrPlat = ''; await loadBoard(); await render(); loadNews(); $('#posmsg').textContent = 'The portfolio is empty. Add your first purchase, or bring the old one back below.'; } catch (x) { $('#posmsg').textContent = x.message; } }
   else if (d.restore) { if (confirm('Swap the present portfolio and watchlist with the last saved copy? The present one is saved in its place.')) { await api('portfolio/restore', {}); held = new Set(); await loadBoard(); await render(); loadNews(); } }
   else if (d.setTab) { setTab = d.setTab; pane = ''; if (setTab === 'news') sources = (await api('ui').catch(() => ({ sources }))).sources; go('SET'); }
-  else if (d.range) { range = d.range; store.set('range2', range); render(); }
+  else if (d.range) { pickRange(d.range); render(); }
+  else if (d.size) { pickSize(d.size); render(); }
+  else if (d.example !== undefined) { const m = $('#folmsg'); b.disabled = true; if (m && d.example) m.textContent = 'Reading the prices of a year ago'; try { await api('example', { id: d.example }); await changedFolio(); if (d.example && state.fn !== 'PORT') go('PORT'); } catch (x) { (m || $('#status')).textContent = x.message; b.disabled = false; } }
+  else if (d.pickfile) $('#file').click();
+  else if (d.impcancel) { imported = null; render(); }
+  else if (d.impapply) applyImport(b);
   else if (d.xplat !== undefined) { xrPlat = d.xplat; xrPick = null; render(); }
   else if (d.xpick) { xrPick = d.xpick.split('|'); xrShow = 100; paintHoldings(); $('#xall').scrollIntoView({ block: 'start' }); }
   else if (d.xclear) { xrPick = null; paintHoldings(); }

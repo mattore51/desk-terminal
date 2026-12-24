@@ -7,7 +7,7 @@ Then open Desk Terminal from its icon on the Desktop. Right-click the icon in th
 START.bat does the same in the browser, without the app window.
 Closing the window stops everything, alerts included: minimise it to keep them working.
 
-PRICES IN VERSION 2.3.0
+PRICES
 Commodity funds and US index ETFs lead the Prices column and its default ticker.
 On phones Prices opens first. Change this in Customize > General.
   UNG   US natural gas       USO   WTI crude oil       BNO   Brent crude oil
@@ -33,8 +33,14 @@ trade. The app checks snapshots when streaming is quiet and rejects older prices
 The US funds may be inactive while their underlying futures still trade.
 
 YOUR PORTFOLIO
-The PORT page starts empty. Add each purchase or sale: what, how many, at what price, when.
+The PORT page starts empty. The quickest way to fill it is a file from your bank or broker:
+download your operations or positions as CSV, Excel (.xlsx) or text, then press Choose a file.
+A page shows what was understood. Correct it if needed, then add it. The file stays on this computer.
+The same file can be read again later: only the new operations are added.
+You can also add each purchase or sale by hand: what, how many, at what price, when.
 Leave the price empty to use the market price of that day. The gain then follows live prices.
+Want to look around first? Try a famous portfolio, such as the Golden Butterfly, with $10,000 invested a year ago.
+Your own positions are not touched. "Back to my portfolio" closes the example.
 "Start from zero" empties everything and keeps a copy that can come back.
 
 MAKE IT YOURS
@@ -71,7 +77,8 @@ To uninstall, delete that folder and this one.
 
 GOOD TO KNOW
 - Prices stream from Yahoo Finance. Some exchanges send them 15 minutes late or more. Do not use them to place orders.
-- The portfolio does not update from your brokers.
+- The portfolio does not update from your brokers. Read a new file when you buy or sell.
+- In GP choose the period and the size of each candle, from 1 minute to 1 month. Yahoo keeps 1-minute candles for a few days only.
 - Totals are in euro.
 - PIE opens many popular UCITS funds completely. For the others Yahoo gives the ten largest holdings and the sectors, or nothing.
 - Certificates have no free price feed. Type their price by hand on the PORT page.
