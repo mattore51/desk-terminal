@@ -2,6 +2,12 @@
 
 Newest first. The version number lives in `VERSION` and must be `MAJOR.MINOR.PATCH`.
 
+## 2.5.1 - 2026-12-24
+
+### Fixed
+- On the chart page the change under the price always showed the day's, whatever period was picked. It now follows the period (5D, 1M, 6M, YTD, 1Y, 5Y, MAX), measured from the close before it, with the day's change kept on the line below. LIVE and 1D are unchanged. Dividends are not counted.
+- 1M with one-day candles opened zoomed on a single candle.
+
 ## 2.5.0 - 2026-12-24
 
 ### Added

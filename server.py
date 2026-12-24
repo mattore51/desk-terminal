@@ -591,6 +591,30 @@ def four_hours(h):
     return out
 
 
+def period_base(closes, period, first_day=None):
+    """The close a period's change is measured from, and its date.
+
+    closes holds (date, close) pairs, oldest first. LIVE and 1D have no base of their own:
+    they keep the change since the previous close that comes with every price.
+    """
+    if period in ("LIVE", "1D") or not len(closes):
+        return {}
+    last = closes.index[-1]
+    days = {"6M": 182, "1Y": 365, "5Y": 1826}
+    if period == "5D":
+        start = first_day
+    elif period == "1M":
+        start = (pd.Timestamp(last) - pd.DateOffset(months=1)).date()
+    elif period == "YTD":
+        start = last.replace(month=1, day=1)
+    else:
+        start = last - timedelta(days=days[period]) if period in days else None
+    before = closes[closes.index < start] if start else closes.iloc[:0]
+    # A listing younger than the period is measured from its first close.
+    day, close = (before.index[-1], before.iloc[-1]) if len(before) else (closes.index[0], closes.iloc[0])
+    return {"base": float(close), "since": str(day)} if close > 0 else {}
+
+
 @app.get("/api/chart/{s}")
 def chart(s: str, range: str = "1Y", tz: str = "America/New_York", candle: str = "auto"):
     s, zone = sym(s), time_zone(tz)
@@ -616,17 +640,26 @@ def chart(s: str, range: str = "1Y", tz: str = "America/New_York", candle: str =
                 scale = 0.01 if yf_currency(s) == "GBp" else 1
                 bars = [[int(i.timestamp()) + offset, clean(r.Open * scale), clean(r.High * scale), clean(r.Low * scale), clean(r.Close * scale), clean(r.Volume)]
                         for i, r in zip(h.index, h.itertuples())]
-                return {"intraday": True, "offset": offset, "step": STEPS[size], "bars": bars}
-            return cached(("i", s, range, tz, size), 20, run)
+                return {"intraday": True, "offset": offset, "step": STEPS[size], "bars": bars, "first_day": h.index[0].date()}
+            out = dict(cached(("i", s, range, tz, size), 20, run))
+            first_day = out.pop("first_day")
+            if range not in ("LIVE", "1D"):
+                try:
+                    out.update(period_base(daily(s)["close"], range, first_day))
+                except Exception:
+                    pass  # the chart still works, with the day's change only
+            return out
         df = daily(s)
     except Exception:
         raise HTTPException(404, "No price history is available for this listing. The latest price still works.")
     ath, ath_date = float(df["high"].max()), str(df["high"].idxmax())
+    first_day = df.index[max(0, len(df) - 5)]
+    since = period_base(df["close"], range, first_day)
     if candle in ("1w", "1mo"):
         days = pd.to_datetime(pd.Series(df.index))
         first = (days - pd.to_timedelta(days.dt.weekday, unit="D") if candle == "1w" else days.dt.to_period("M").dt.to_timestamp()).dt.date.to_numpy()
         df = df.groupby(first).agg(open=("open", "first"), high=("high", "max"), low=("low", "min"), close=("close", "last"), volume=("volume", "sum"))
-    return {"intraday": False, "size": candle if candle in ("1w", "1mo") else "1d", "ath": ath, "ath_date": ath_date,
+    return {"intraday": False, "size": candle if candle in ("1w", "1mo") else "1d", "ath": ath, "ath_date": ath_date, **since,
             "bars": [[str(i), clean(r.open), clean(r.high), clean(r.low), clean(r.close), clean(r.volume)]
                      for i, r in zip(df.index, df.itertuples())]}
 
