@@ -3,10 +3,13 @@
 Last updated: 2026-12-24, by Claude.
 
 ## Status
-`main` holds 2.5.0. Version 2.6.0, events on the chart, is in an open pull request: **the owner wants to try 2.5.0 on Windows first, so do not merge it without their approval.**
-Tested on Linux: unit tests, desktop and phone width, update from 2.5.0 with positions and preferences kept, rollback. Not tested: Windows, the phone through Tailscale, SEC filing marks against the live SEC (no contact email; only a stand-in).
+`main` holds 2.5.1. Version 2.6.0, events on the chart, is in pull request 4, updated with `main`: **do not merge it without the owner's approval.**
+Tested on Linux: unit tests, desktop and phone width, update from 2.5.1 with positions and preferences kept, rollback. Not tested: Windows, the phone through Tailscale, SEC filing marks against the live SEC (no contact email; only a stand-in).
 
 The latest GitHub Release is still not `v2.5.0`: Claude sessions get error 403 on releases, so the owner (or ChatGPT) publishes it on the merge commit `4d28b9b` with `DeskTerminal-2.5.0-Windows.zip`.
+
+## 2.5.1
+The change on the chart follows the picked period (pull request 5), approved by the owner on 2026-12-24. Pull request 4 (2.6.0) has `main` merged into it.
 
 ## Done in this session
 - File import, example portfolios and candle size. See `CHANGELOG.md` and the import section of `ARCHITECTURE.md`.

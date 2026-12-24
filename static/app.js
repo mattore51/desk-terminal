@@ -223,13 +223,22 @@ async function render(quiet) {
 }
 function dropChart() { active = null; if (chart) { chart.remove(); chart = null; } }
 
-async function heading(extra = '') {
+const chg = q => `${signed(q.change, Math.abs(q.price) < 10 ? 3 : 2)} (${pct(q.pct)})`;
+// The price change over the period picked on the chart, measured from the close before it.
+const sinceQuote = (price, base) => ({ price, change: price - base, pct: (price / base - 1) * 100 });
+const periodChange = (price, p) => `${chg(sinceQuote(price, p.base))} <span class="dim">${p.range}, since ${day(p.since)}</span>`;
+async function heading(extra = '', period = null) {
   let q = await api('quote/' + encodeURIComponent(state.symbol)).catch(() => null);
   if (!q) return `<div class="top"><h1>${esc(state.symbol)}</h1>${extra}</div>`;
   if (isNewer(live.get(q.symbol), q)) q = {...q, ...live.get(q.symbol)};
   const watched = board?.watchlist.some(r => r.symbol === q.symbol);
+  const p = await period;
+  const day1 = `data-chg="${esc(q.symbol)}" class="${tone(q.pct)}">${chg(q)}`;
+  const changes = p?.base && q.price != null
+    ? `<small data-since="${esc(q.symbol)}" data-base="${p.base}" data-period="${p.range}" data-from="${p.since}" class="${tone(q.price - p.base)}">${periodChange(q.price, p)}</small><small><span class="dim">Day</span> <span ${day1}</span></small>`
+    : `<small ${day1}</small>`;
   return `<div class="top"><div><h1>${esc(q.name)}</h1><p>${esc(q.symbol)}, <span data-when="${esc(q.symbol)}">${when(q)}</span></p></div>
-    <div class="price"><span data-px="${esc(q.symbol)}">${px(q.price)}</span> <small>${esc(q.currency || '')}</small><small data-chg="${esc(q.symbol)}" class="${tone(q.pct)}">${signed(q.change, Math.abs(q.price) < 10 ? 3 : 2)} (${pct(q.pct)})</small></div>
+    <div class="price"><span data-px="${esc(q.symbol)}">${px(q.price)}</span> <small>${esc(q.currency || '')}</small>${changes}</div>
     <button class="btn" data-watch="${esc(q.symbol)}" data-remove="${watched ? 1 : ''}">${watched ? 'Remove from watchlist' : 'Add to watchlist'}</button><button class="btn" data-bell="${esc(q.symbol)}">Set an alert</button>${extra}</div>`;
 }
 
@@ -319,7 +328,7 @@ const FITS = {  // the sizes that the data source has for each period, the same 
   '6M': ['1h', '4h', '1d', '1w'], YTD: ['1h', '4h', '1d', '1w'], '1Y': ['1h', '4h', '1d', '1w'], '5Y': ['1d', '1w', '1mo'], MAX: ['1d', '1w', '1mo'],
 };
 const NORMAL = { LIVE: '1m', '1D': '5m', '5D': '15m', '1M': '1h' };  // what Auto means, one day elsewhere
-const RANGES = { 'LIVE': 0, '1D': 0, '5D': 0, '1M': 0, '6M': 182, 'YTD': -1, '1Y': 365, '5Y': 1826, 'MAX': 99999 };
+const RANGES = { 'LIVE': 0, '1D': 0, '5D': 0, '1M': 31, '6M': 182, 'YTD': -1, '1Y': 365, '5Y': 1826, 'MAX': 99999 };
 let refill = null;
 const chartUrl = () => `chart/${encodeURIComponent(state.symbol)}?range=${range}&candle=${size}&tz=${encodeURIComponent(prefs.tz)}`;
 function pickRange(r) { range = r; if (size !== 'auto' && !FITS[r].includes(size)) size = 'auto'; store.set('range2', range); store.set('candle', size); }
@@ -333,7 +342,8 @@ function pickSize(x) {  // a size that does not fit moves to the closest period 
 }
 async function showChart(alive, quiet) {
   if (quiet) return refill?.();
-  const [head, d] = await Promise.all([heading(), api(chartUrl()).catch(e => e)]);
+  const shown = range, data = api(chartUrl()).catch(e => e);
+  const [head, d] = await Promise.all([heading('', data.then(x => ({ ...x, range: shown }))), data]);
   if (!alive()) return;
   dropChart(); refill = null;
   const unit = { '1w': 'week', '1mo': 'month' }[d.size] || 'day';
@@ -451,7 +461,8 @@ function onTick(t) {
   const way = old && t.price !== old.price ? (t.price > old.price ? 'flash-up' : 'flash-down') : '';
   document.querySelectorAll(`[data-px="${CSS.escape(t.symbol)}"]`).forEach(e => { e.textContent = px(t.price); if (way) { e.classList.remove('flash-up', 'flash-down'); void e.offsetWidth; e.classList.add(way); } });
   document.querySelectorAll(`[data-pct="${CSS.escape(t.symbol)}"]`).forEach(e => { e.textContent = pct(t.pct); e.classList.remove('up', 'down'); if (tone(t.pct)) e.classList.add(tone(t.pct)); });
-  document.querySelectorAll(`[data-chg="${CSS.escape(t.symbol)}"]`).forEach(e => { e.textContent = `${signed(t.change, Math.abs(t.price) < 10 ? 3 : 2)} (${pct(t.pct)})`; e.classList.remove('up', 'down'); if (tone(t.pct)) e.classList.add(tone(t.pct)); });
+  document.querySelectorAll(`[data-chg="${CSS.escape(t.symbol)}"]`).forEach(e => { e.textContent = chg(t); e.classList.remove('up', 'down'); if (tone(t.pct)) e.classList.add(tone(t.pct)); });
+  document.querySelectorAll(`[data-since="${CSS.escape(t.symbol)}"]`).forEach(e => { const p = { base: +e.dataset.base, range: e.dataset.period, since: e.dataset.from }; e.innerHTML = periodChange(t.price, p); e.classList.remove('up', 'down'); const way = tone(t.price - p.base); if (way) e.classList.add(way); });
   document.querySelectorAll(`[data-when="${CSS.escape(t.symbol)}"]`).forEach(e => { e.textContent = when(t); });
   if (state.fn === 'HEAT') updateCell(t);
   const mini = document.querySelectorAll(`#board [data-px="${CSS.escape(t.symbol)}"]`);

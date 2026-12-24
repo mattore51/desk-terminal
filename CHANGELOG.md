@@ -8,6 +8,12 @@ Newest first. The version number lives in `VERSION` and must be `MAJOR.MINOR.PAT
 - Events on the chart: your own trades, earnings results, SEC filings and company news as marks in `GP`. All off until you switch them on, above the chart or in Customize > General. Press a mark to read what happened, when, and from which source.
 - An event after the close keeps its own place at its real time. A record with only a date, such as a trade, is never given a time: candles shorter than a day list it under the chart.
 
+## 2.5.1 - 2026-12-24
+
+### Fixed
+- On the chart page the change under the price always showed the day's, whatever period was picked. It now follows the period (5D, 1M, 6M, YTD, 1Y, 5Y, MAX), measured from the close before it, with the day's change kept on the line below. LIVE and 1D are unchanged. Dividends are not counted.
+- 1M with one-day candles opened zoomed on a single candle.
+
 ## 2.5.0 - 2026-12-24
 
 ### Added
