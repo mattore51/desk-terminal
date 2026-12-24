@@ -8,6 +8,9 @@ Tested on Linux: unit tests, desktop and phone width, update from 2.4.1 with pos
 
 The latest GitHub Release is still `v2.4.0`; a new installation from it updates itself at its first start. Claude sessions get error 403 on releases, so the owner (or ChatGPT) publishes `v2.5.0` on the merge commit `4d28b9b` with `DeskTerminal-2.5.0-Windows.zip`.
 
+## Waiting for the owner
+2.5.1 (the change on the chart follows the picked period) is in a pull request, not merged. Pull request 4 (2.6.0) touches the same chart code and will need `main` merged into it, keeping 2.6.0 in `VERSION`.
+
 ## Done in this session
 - File import, example portfolios and candle size. See `CHANGELOG.md` and the import section of `ARCHITECTURE.md`.
 
