@@ -3,7 +3,8 @@
 The weights are the published ones. The funds are European UCITS funds (and a gold ETC) listed in euro
 that come close to each asset class. They are examples, not advice.
 """
-START = 10_000  # US dollars, invested one year ago
+START = 10_000  # euro
+YEARS = (1, 5, 10)  # how long ago it was invested; the first one is the default
 
 WORLD = ("EUNL.DE", "iShares Core MSCI World", "World shares")
 SP500 = ("SXR8.DE", "iShares Core S&P 500", "US shares")
@@ -14,6 +15,12 @@ MIDDLE = ("IUSM.DE", "iShares $ Treasury Bond 7-10yr", "Intermediate US Treasuri
 LONG = ("IS04.DE", "iShares $ Treasury Bond 20+yr", "Long US Treasuries")
 GOLD = ("4GLD.DE", "Xetra-Gold", "Gold")
 GOODS = ("SXRS.DE", "iShares Diversified Commodity Swap", "Commodities")
+
+# Funds too young for the longest periods, and an older one close to each for the dates before they existed.
+OLDER = {
+    "EUNA.DE": ("DBZB.DE", "Xtrackers Global Government Bond EUR Hedged", "World bonds"),
+    "SXRS.DE": ("EXXY.DE", "iShares Diversified Commodity Swap (DE)", "Commodities"),
+}
 
 EXAMPLES = {
     "buffett": ("Warren Buffett 90/10", "The mix he described for his wife's inheritance: almost everything in a cheap S&P 500 fund.", [(SP500, 90), (SHORT, 10)]),

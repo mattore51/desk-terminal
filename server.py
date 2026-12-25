@@ -1479,7 +1479,7 @@ def portfolio():
     out = valued(shown())
     example = setting("example")
     return {"rows": out, "example": example and {"id": example, "name": examples.EXAMPLES[example][0], "about": examples.EXAMPLES[example][1], "date": setting("example_date"),
-                                                 "own": sql("select count(*) from positions")[0][0]}}
+                                                 "years": int(setting("example_years") or 1), "own": sql("select count(*) from positions")[0][0]}}
 
 
 # ---------------------------------------------------------------- since the last visit
@@ -1569,17 +1569,31 @@ def show_example(body: dict = Body()):
     if which not in examples.EXAMPLES:
         raise HTTPException(404, "Unknown example.")
     name, _, parts = examples.EXAMPLES[which]
-    start = date.today() - timedelta(days=365)
+    years = body.get("years", examples.YEARS[0])
+    if years not in examples.YEARS:
+        raise HTTPException(400, "Choose 1, 5 or 10 years.")
+    today = date.today()
+    start = today.replace(year=today.year - years, day=min(today.day, 28) if today.month == 2 else today.day)
+
+    def bought(part):
+        fund = part[0]
+        try:
+            return fund, price_on(fund[0], start)[0]
+        except IndexError:  # no prices that far back: the fund did not exist yet
+            if fund[0] not in examples.OLDER:
+                raise
+            fund = examples.OLDER[fund[0]]
+            return fund, price_on(fund[0], start)[0]
     try:
-        euro = examples.START * eur_rate("USD", start)
-        prices = list(pool.map(lambda part: price_on(part[0][0], start)[0], parts))
+        funds = list(pool.map(bought, parts))
     except Exception:
-        raise HTTPException(502, "Yahoo Finance did not send the prices of a year ago. Try again in a minute.")
+        raise HTTPException(502, "Yahoo Finance did not send the prices of that date. Try again in a minute.")
     sql("delete from example_positions")
-    for ((s, fund, _), weight), price in zip(parts, prices):
-        cost = euro * weight / 100
+    for (_, weight), ((s, fund, _), price) in zip(parts, funds):
+        cost = examples.START * weight / 100
         sql("insert into example_positions(platform, symbol, name, quantity, cost_eur) values(?,?,?,?,?)", ["Example: " + name, s, fund, cost / price, cost])
     put_setting("example_date", str(start))
+    put_setting("example_years", str(years))
     put_setting("example", which)
     return {"ok": True}
 
