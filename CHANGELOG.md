@@ -2,6 +2,11 @@
 
 Newest first. The version number lives in `VERSION` and must be `MAJOR.MINOR.PATCH`.
 
+## 2.9.0 - 2026-12-25
+
+### Changed
+- The famous example portfolios can be seen as invested 1, 5 or 10 years ago (it was one year only). Each starts with €10,000 (it was $10,000). World bonds and commodities use a similar older fund for dates before the usual one existed.
+
 ## 2.8.0 - 2026-12-25
 
 ### Added
