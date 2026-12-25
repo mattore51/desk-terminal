@@ -3,7 +3,7 @@
 Last updated: 2026-12-24, by Claude.
 
 ## Status
-`main` holds 2.9.0; 2.10.0 (cash and money market) waits for the owner's approval. 2.5.0 was approved by the owner on 2026-12-24: the import fix (2.4.1, pull request 2) and Since last visit, `SINC` (pull request 1). Installed copies update to it at their next start.
+`main` holds 2.10.0 (cash and money market, pull request 10), approved by the owner on 2026-12-25. 2.5.0 was approved by the owner on 2026-12-24: the import fix (2.4.1, pull request 2) and Since last visit, `SINC` (pull request 1). Installed copies update to it at their next start.
 Tested on Linux: unit tests, desktop and phone width, update from 2.4.1 with positions and preferences kept, rollback. Not tested: Windows, the phone through Tailscale, real overlapping broker exports, a real overnight gap between two visits.
 
 The latest GitHub Release is still `v2.4.0`; a new installation from it updates itself at its first start. Claude sessions get error 403 on releases, so the owner (or ChatGPT) publishes `v2.5.0` on the merge commit `4d28b9b` with `DeskTerminal-2.5.0-Windows.zip`.
