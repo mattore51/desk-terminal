@@ -2,6 +2,12 @@
 
 Newest first. The version number lives in `VERSION` and must be `MAJOR.MINOR.PATCH`.
 
+## 2.11.0 - 2026-12-25
+
+### Added
+- "Other" holdings, for derivatives and whatever cannot be priced automatically, may be below zero.
+- "Closed gain or loss" records a finished turbo, future or other derivative. It is listed apart, leaves the value unchanged and counts in the total gain.
+
 ## 2.10.0 - 2026-12-25
 
 ### Added

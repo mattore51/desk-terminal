@@ -45,7 +45,7 @@ app.py (window) -> updater.py (new version?) -> server.py (API) -> static/ (page
 
 ## Cash and other holdings
 
-What has no market price lives in the `holdings` table, apart from `positions`, so imports and earlier versions never touch it. `valued("positions")` appends them as rows with `kind`, symbol `@<id>`, one unit of its currency each at price 1: only the exchange rate moves them. For `cash` and `deposit` the amount paid is the value when saved. Listed money market funds are ordinary positions, recognised by name (`MONEY_MARKET` in `xray.py`).
+What has no market price lives in the `holdings` table, apart from `positions`, so imports and earlier versions never touch it. `valued("positions")` appends them as rows with `kind`, symbol `@<id>`, one unit of its currency each at price 1: only the exchange rate moves them. For `cash` and `deposit` the amount paid is the value when saved. `closed` rows are realised results: value zero, `result` in euro fixed when recorded (kept in `cost_eur`), left out of Since last visit. Only `other` and `closed` may be negative. Listed money market funds are ordinary positions, recognised by name (`MONEY_MARKET` in `xray.py`).
 
 ## Since the last visit
 

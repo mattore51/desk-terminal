@@ -8,6 +8,9 @@ Tested on Linux: unit tests, desktop and phone width, update from 2.4.1 with pos
 
 The latest GitHub Release is still `v2.4.0`; a new installation from it updates itself at its first start. Claude sessions get error 403 on releases, so the owner (or ChatGPT) publishes `v2.5.0` on the merge commit `4d28b9b` with `DeskTerminal-2.5.0-Windows.zip`.
 
+## 2.11.0 (branch claude/project-thread-wsiehj)
+Negative "Other" holdings and closed gains or losses; waits for the owner's approval. Tested on Linux, and as an update from 2.10.0. Not tested: Windows, the phone through Tailscale.
+
 ## 2.10.0 (branch claude/project-thread-wsiehj)
 Cash and other holdings (`holdings` table, `/api/holding`). Not found on Yahoo and to be typed by hand: Italian government bonds (BOT, BTP) by ISIN, several bank money market funds. Pull request 4 must keep 2.10.0 or higher in `VERSION` if merged later.
 Tested on Linux with live data and an update from 2.9.0. Not tested: Windows, the phone through Tailscale.
