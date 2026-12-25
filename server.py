@@ -697,6 +697,78 @@ def profile(s: str):
     return out
 
 
+# ---------------------------------------------------------------- quick details next to a name
+
+def in_euro(value, currency):
+    """An amount of the company's currency in euro, or None without an exchange rate."""
+    if not value or not currency:
+        return None
+    code = "GBP" if currency == "GBp" else currency  # London quotes pence but reports market values in pounds
+    try:
+        rate = fx_to_eur(code, {} if code == "EUR" else {f"EUR{code}=X": quote(f"EUR{code}=X")})
+    except Exception:
+        return None
+    return value * rate if rate else None
+
+
+def holder_list(table):
+    if table is None or not len(table):
+        return []
+    rows = [{"name": x["Holder"], "pct": clean(x["pctHeld"] * 100)} for x in table.head(8).to_dict("records")]
+    return [r for r in rows if r["pct"] is not None]
+
+
+def fund_peek(s, name, info):
+    d = fund_data(s, name)
+    rows = sorted(d["rows"], key=lambda r: -r["weight"])[:10] if d else []
+    return {"kind": "fund", "name": name, "currency": info.get("currency"),
+            "assets": clean(info.get("totalAssets")), "assets_eur": in_euro(clean(info.get("totalAssets")), info.get("currency")),
+            "cost": clean(info.get("netExpenseRatio")),  # Yahoo gives a percentage
+            "category": info.get("category"), "family": info.get("fundFamily"),
+            "holdings": d and {"rows": [{"name": r["name"], "symbol": r.get("symbol"), "weight": r["weight"]} for r in rows],
+                               "issuer": d["issuer"], "date": d["date"], "count": d["count"]}}
+
+
+@app.get("/api/peek/{s}")
+def peek(s: str):
+    """A short summary of one security: its figures and who holds it, or what a fund holds."""
+    s = sym(s)
+
+    def run():
+        name = quote_name(s) or s
+        thing = xray.asset(s, name)
+        if thing:
+            return {"kind": "other", "about": f"This follows {thing[0]}, not a company, so there are no accounts or shareholders."}
+        t = yf.Ticker(s)
+        try:
+            info = t.info or {}
+        except Exception:
+            info = {}
+        kind = info.get("quoteType")
+        if kind in ("ETF", "MUTUALFUND") or s in xray.FUNDS:
+            return fund_peek(s, info.get("longName") or name, info)
+        if kind and kind != "EQUITY":
+            return {"kind": "other", "about": "This is not a company, so there are no accounts or shareholders."}
+        out = dict(profile(s))
+        out["kind"] = "company"
+        out["currency"] = info.get("currency") or out.get("currency")
+        out["market_cap_eur"] = in_euro(out.get("market_cap"), out["currency"])
+        share = lambda k: None if info.get(k) is None else clean(info[k] * 100)
+        out["insiders_pct"], out["institutions_pct"] = share("heldPercentInsiders"), share("heldPercentInstitutions")
+        out.pop("holders", None)
+        out.pop("long_description", None)
+        try:
+            out["institutions"], out["funds"] = holder_list(t.institutional_holders), holder_list(t.mutualfund_holders)
+        except Exception:
+            out["institutions"], out["funds"] = [], []
+        return out
+    out = cached(("peek", s), 3600, run)
+    partial = (out["kind"] == "company" and not out.get("market_cap")) or (out["kind"] == "fund" and not out["holdings"])
+    if partial:  # Yahoo or the issuer sent only a part: ask again in a minute
+        _cache[("peek", s)] = (time.time() - 3540, out)
+    return out
+
+
 _edgar_ready = None
 
 
