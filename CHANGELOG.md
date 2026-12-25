@@ -2,6 +2,16 @@
 
 Newest first. The version number lives in `VERSION` and must be `MAJOR.MINOR.PATCH`.
 
+## 2.12.0 - 2026-12-25
+
+### Changed
+- New blue colour theme: white symbols, blue accents and a tinted band over each group of prices. The old look is in Customize, General, Colours.
+- Under each symbol in the prices column there is now the name (or the symbol under the name) instead of the age of the price. Delayed futures still say DLY. The age is back with Customize, Prices column, Line underneath.
+
+### Added
+- Customize, Names: your own short code and name for anything you follow.
+- A security known only by its ISIN shows the code of what it follows with an asterisk, such as BTC* or NVDA*, when the terminal knows it.
+
 ## 2.11.0 - 2026-12-25
 
 ### Added

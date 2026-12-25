@@ -453,6 +453,12 @@ def board_trends(symbols: str, period: str):
     return dict(pool.map(one, want))
 
 
+def stand_ins():
+    """A short code, with an asterisk, for positions that are only known by an ISIN but follow something known."""
+    rows = sql(f"select symbol, name, turbo_symbol from {shown()}")
+    return {s: c for s, name, under in rows if (c := xray.stand_in(s, name, under))}
+
+
 @app.get("/api/board")
 def board(layout: bool = False):
     watch = sql("select symbol, name from watchlist order by pos, symbol")
@@ -462,6 +468,7 @@ def board(layout: bool = False):
     book = {} if layout else quotes([s for _, g in MARKETS for s, _ in g] + [s for s, _ in watch + mine + own])
     row = lambda s, n: {**(book.get(s) or {"symbol": s, "price": None}), "label": n}
     return {
+        "codes": stand_ins(),
         "example": examples.EXAMPLES[setting("example")][0] if setting("example") else None,
         "markets": [{"title": t, "rows": [row(s, n) for s, n in g]} for t, g in MARKETS],
         "watchlist": [row(s, n) for s, n in watch],
