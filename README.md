@@ -23,6 +23,7 @@ Requirements: 64-bit Windows and an internet connection. The app starts with an 
 | Prices column | Commodity funds (UNG, USO, BNO, GLD, SLV, CPER, PPLT, DBA) and US index ETFs (SPY, QQQ, DIA, IWM) first. Futures and indices are optional |
 | Quote freshness | Age of the last trade beside each symbol. `DLY` marks delayed futures |
 | Portfolio | `PORT` purchases, sales, gains in euro; `PIE` companies and sectors inside your funds |
+| Dividends | `DIV` received, announced and expected; a column and a total with dividends on `PORT`; history of any share on `DES` |
 | Markets | `MON` live wall, `HEAT` market map, `MOV` movers, `HOUR` NYSE hours, `ECO` calendar |
 | Companies | `GP` chart, `DES` profile, `FA` financials, `CN` news, `CF` SEC filings, `INS` insider trades |
 | Research | `SRCH` search, `SCR` screener, `COMP` compare, `RULE` -60% rule, `HOLD` big holders, `SQL` read-only queries |

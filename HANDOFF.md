@@ -11,6 +11,11 @@ The latest GitHub Release is still `v2.4.0`; a new installation from it updates 
 ## 2.5.1
 The change on the chart follows the picked period (pull request 5), approved by the owner on 2026-12-24. Pull request 4 (2.6.0) touches the same chart code and needs `main` merged into it, keeping 2.6.0 in `VERSION`.
 
+## 2.7.0 (branch, not merged)
+Dividends on `PORT`, `DIV`, `DES`, `GP` and `SINC` (see `CHANGELOG.md` and `ARCHITECTURE.md`). Waits for the owner's approval. Pull request 4 holds 2.6.0: whichever is merged second must keep 2.7.0 or higher in `VERSION`.
+Tested on Linux with live data and an update from 2.5.1. Not tested: Windows, the phone through Tailscale.
+Next: read the dividend rows of broker files, which would give the net amounts really paid.
+
 ## Done in this session
 - File import, example portfolios and candle size. See `CHANGELOG.md` and the import section of `ARCHITECTURE.md`.
 
@@ -31,8 +36,7 @@ The change on the chart follows the picked period (pull request 5), approved by 
 ## Known issues
 - Yahoo sometimes throttles the market map and the screener (error 502 with a message).
 - Yahoo finds some funds by ISIN only on one exchange, such as Stuttgart. The symbol can be changed in the preview.
-- Imports leave out dividends, futures and old binary `.xls` files. A split is not applied to past operations.
-- Examples do not count dividends paid out by their funds.
+- Imports leave out dividend rows (dividends are calculated from Yahoo), futures and old binary `.xls` files. A split is not applied to past operations.
 - There is no license.
 
 ## Next steps

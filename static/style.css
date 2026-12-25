@@ -218,7 +218,7 @@ h1{font-size:22px}td,th{padding:9px 7px}
 #view section,#view table,#view .scroll{max-width:100%}
 #view table{display:block;overflow-x:auto}#view table:not(.slim,.since) td:first-child{white-space:nowrap}#view table:is(.slim,.since){display:table}
 .since.moves tr>:nth-child(2){display:none}.since th,.since td{padding-left:4px;padding-right:4px}
-.slim tr:not(.sum):not(.head)>:is(:nth-child(2),:nth-child(3),:nth-child(5),:nth-child(7),:nth-child(8),:nth-child(10)),.slim .sum>:is(:nth-child(4),:nth-child(5),:nth-child(7)){display:none}
+.slim tr:not(.sum):not(.head)>:is(:nth-child(2),:nth-child(3),:nth-child(5),:nth-child(7),:nth-child(8),:nth-child(10),:nth-child(11)),.slim .sum>:is(:nth-child(4),:nth-child(5),:nth-child(7),:nth-child(8)){display:none}
 .slim .sum>:nth-child(3){text-align:right}
 .sizes{flex-wrap:nowrap;overflow-x:auto}.sizes .btn{flex:none}
 .cols,.pies,.cards,.examples{grid-template-columns:minmax(0,1fr)}
@@ -278,3 +278,4 @@ h1{font-size:22px}td,th{padding:9px 7px}
 .feedPick button:hover{background:#29292f}
 .feedPick button[aria-pressed=true]{color:#ffc266;background:#352813;border-color:#956a30}
 @media(max-width:820px){.feedPick button{min-height:36px}.ageLine,.ageLine [data-age]{font-size:12px}}
+.folio :is(th,td){padding-left:6px;padding-right:6px}.folio .acts button{display:block;white-space:nowrap;margin-left:auto}

@@ -57,6 +57,7 @@ import examples
 import importer
 import nyse
 import research
+import dividends
 import since
 import updater
 import xray
@@ -136,6 +137,7 @@ sql("create table if not exists backups(saved double primary key, data varchar)"
 sql("create table if not exists example_positions as select * from positions limit 0")
 sql("create table if not exists isins(isin varchar primary key, symbol varchar)")
 
+sql("create table if not exists holding_since(platform varchar, symbol varchar, since date, primary key(platform, symbol))")
 sql("create sequence if not exists visit_id")
 sql("create table if not exists visits(id integer default nextval('visit_id'), seen double, data varchar)")
 
@@ -615,6 +617,168 @@ def period_base(closes, period, first_day=None):
     return {"base": float(close), "since": str(day)} if close > 0 else {}
 
 
+# ---------------------------------------------------------------- dividends
+
+def dividend_data(s):
+    """What Yahoo knows about the dividends of a listing, refreshed every six hours."""
+    def run():
+        t = yf.Ticker(s)
+        h = t.history(period="max", auto_adjust=False, actions=True)
+        if not len(h):
+            raise ValueError("no history")
+        unit = (t.get_history_metadata() or {}).get("currency") or "EUR"
+        currency, scale = dividends.UNITS.get(unit, (unit, 1))
+        column = lambda name, k: [(i.date(), float(v) * k) for i, v in h[name].items() if v > 0] if name in h else []
+        out = {"currency": currency, "pays": column("Dividends", scale), "splits": column("Stock Splits", 1), "next_ex": None, "pay_date": None}
+        if out["pays"] and out["pays"][-1][0] > date.today() - timedelta(days=400):
+            try:
+                c = t.calendar or {}
+                out["next_ex"], out["pay_date"] = c.get("Ex-Dividend Date"), c.get("Dividend Date")
+            except Exception:
+                pass  # many listings have no calendar
+        return out
+    return cached(("div", s), 6 * 3600, run)
+
+
+def dividend_tax():
+    """The share of each dividend withheld as tax, as set in Customize."""
+    try:
+        v = float(str(ui_settings().get("dividendTax") or 0).replace(",", "."))
+    except ValueError:
+        return 0.0
+    return min(100.0, max(0.0, v)) if math.isfinite(v) else 0.0
+
+
+def dividend_report(table, only=None):
+    """Dividends of every holding of a table, in euro, including positions since sold."""
+    holdings, trades = {}, {}
+    for platform, s, name, qty, manual in sql(f"select platform, symbol, name, quantity, manual_price_eur from {table} order by platform, symbol"):
+        if manual is None:
+            holdings[platform, s] = [name, qty]
+    if table == "positions":
+        for platform, s, name, day, side, qty in sql("select platform, symbol, name, date, side, quantity from trades order by date, id"):
+            trades.setdefault((platform, s), []).append((day, side, qty))
+            holdings.setdefault((platform, s), [name, 0.0])
+        since_of = {(p, s): d for p, s, d in sql("select platform, symbol, since from holding_since")}
+    else:
+        start = date.fromisoformat(setting("example_date") or str(date.today()))
+        since_of = {k: start for k in holdings}
+    if only:
+        holdings = {k: v for k, v in holdings.items() if k[1] == only}
+
+    def fetch(s):
+        try:
+            d = dividend_data(s)
+            if d["pays"]:
+                euro_on(d["currency"], date.today())  # fails here rather than half way through
+            return s, d
+        except Exception:
+            return s, None
+    found = dict(pool.map(fetch, sorted({s for _, s in holdings})))
+
+    today, keep = date.today(), 1 - dividend_tax() / 100
+    rows, payments, failed = [], [], set()
+    for (platform, s), (name, qty) in holdings.items():
+        d, mine = found[s], trades.get((platform, s), [])
+        if d is None:
+            failed.add(s)
+            continue
+        if not d["pays"]:
+            continue
+        since_day = since_of.get((platform, s))
+        row = {"platform": platform, "symbol": s, "name": name, "quantity": qty, "received": 0.0, "pending": 0.0, "since": clean(since_day),
+               "currency": d["currency"], "year_per_share": dividends.last_year(d["pays"], today)}
+        base = dividends.untraced(qty, mine, d["splits"])
+        row["untraced"] = base
+        # After a split the recorded purchases add up to more shares than the position shows.
+        net = sum((q if side == "buy" else -q) * dividends.factor(d["splits"], day) for day, side, q in mine)
+        row["check_split"] = bool(net > qty * (1 + 1e-6) + 1e-6 and any(day > mine[0][0] for day, _ in d["splits"]))
+        row["needs_date"] = bool(base and not since_day and row["year_per_share"])
+        try:
+            row["yearly"] = qty * row["year_per_share"] * euro_on(d["currency"], today) * keep
+            for e in dividends.events(d, qty, mine, since_day, today):
+                euro = e["amount"] * euro_on(d["currency"], min(e["ex"], today)) * keep
+                pending = e["status"] in ("due", "announced")
+                row["pending" if pending else "received"] += euro
+                payments.append({"platform": platform, "symbol": s, "name": name, "currency": d["currency"], "euro": euro,
+                                 **{k: e[k] for k in ("shares", "per_share", "status", "estimated")}, "ex": str(e["ex"]), "pay": clean(e["pay"])})
+        except Exception:
+            failed.add(s)
+            continue
+        if qty > 0 or row["received"] or row["pending"]:
+            rows.append(row)
+    payments.sort(key=lambda p: p["ex"], reverse=True)
+    total = lambda k: sum(r[k] for r in rows)
+    return {"rows": rows, "payments": payments, "failed": sorted(failed), "tax": dividend_tax(), "received": total("received"),
+            "pending": total("pending"), "yearly": total("yearly"), "needs_date": sum(r["needs_date"] for r in rows)}
+
+
+@app.get("/api/dividends")
+def my_dividends():
+    return dividend_report(shown())
+
+
+@app.post("/api/dividends/since")
+def held_since(body: dict = Body()):
+    """Since when the shares without a recorded purchase have been held."""
+    platform, s = str(body.get("platform", "")).strip()[:40], sym(body.get("symbol"))
+    if not body.get("since"):
+        sql("delete from holding_since where platform=? and symbol=?", [platform, s])
+        return {"ok": True}
+    try:
+        day = date.fromisoformat(str(body["since"]))
+        if not date(1900, 1, 1) <= day <= date.today():
+            raise ValueError
+    except ValueError:
+        raise HTTPException(400, "Write a date that is not in the future.")
+    sql("insert or replace into holding_since values(?,?,?)", [platform, s, day])
+    return {"ok": True}
+
+
+@app.get("/api/dividends/{s}")
+def company_dividends(s: str):
+    """The dividends of any listing, and what the user's own holding of it received."""
+    s = sym(s)
+    try:
+        d = dividend_data(s)
+    except Exception:
+        raise HTTPException(404, "No dividend data for this symbol.")
+    today = date.today()
+    pays = [(day, v) for day, v in d["pays"] if day <= today]
+    years = Counter()
+    for day, v in pays:
+        years[day.year] += v
+    per_year = dividends.last_year(pays, today)
+    out = {"currency": d["currency"], "payments": [[str(day), v] for day, v in pays[::-1][:12]], "years": sorted(years.items(), reverse=True)[:6],
+           "year_per_share": per_year, "yield": None, "next_ex": None, "pay_date": None, "mine": None}
+    if d["next_ex"] and d["next_ex"] >= today:
+        out["next_ex"] = str(d["next_ex"])
+    if d["pay_date"] and d["pay_date"] >= today:
+        out["pay_date"] = str(d["pay_date"])
+    try:
+        q = quote(s)
+        if per_year and q["currency"] == d["currency"] and q["price"]:
+            out["yield"] = per_year / q["price"] * 100
+    except Exception:
+        pass
+    mine = dividend_report("positions", s)
+    if mine["rows"]:
+        out["mine"] = {k: mine[k] for k in ("received", "pending", "yearly", "needs_date", "tax")}
+    return out
+
+
+def with_dividends(s, out):
+    """Add the dividends per share that went ex after the start of the period."""
+    if "since" not in out:
+        return out
+    try:
+        start = date.fromisoformat(out["since"])
+        out["dividends"] = sum(v for day, v in dividend_data(s)["pays"] if start < day <= date.today())
+    except Exception:
+        pass  # the price change still shows
+    return out
+
+
 @app.get("/api/chart/{s}")
 def chart(s: str, range: str = "1Y", tz: str = "America/New_York", candle: str = "auto"):
     s, zone = sym(s), time_zone(tz)
@@ -646,6 +810,7 @@ def chart(s: str, range: str = "1Y", tz: str = "America/New_York", candle: str =
             if range not in ("LIVE", "1D"):
                 try:
                     out.update(period_base(daily(s)["close"], range, first_day))
+                    with_dividends(s, out)
                 except Exception:
                     pass  # the chart still works, with the day's change only
             return out
@@ -659,7 +824,7 @@ def chart(s: str, range: str = "1Y", tz: str = "America/New_York", candle: str =
         days = pd.to_datetime(pd.Series(df.index))
         first = (days - pd.to_timedelta(days.dt.weekday, unit="D") if candle == "1w" else days.dt.to_period("M").dt.to_timestamp()).dt.date.to_numpy()
         df = df.groupby(first).agg(open=("open", "first"), high=("high", "max"), low=("low", "min"), close=("close", "last"), volume=("volume", "sum"))
-    return {"intraday": False, "size": candle if candle in ("1w", "1mo") else "1d", "ath": ath, "ath_date": ath_date, **since,
+    return {"intraday": False, "size": candle if candle in ("1w", "1mo") else "1d", "ath": ath, "ath_date": ath_date, **with_dividends(s, since),
             "bars": [[str(i), clean(r.open), clean(r.high), clean(r.low), clean(r.close), clean(r.volume)]
                      for i, r in zip(df.index, df.itertuples())]}
 
@@ -1308,7 +1473,11 @@ def since_last_visit():
         return {**out, "then": None}
     then = rows[0][2]
     day = datetime.fromtimestamp(then["taken"]).date().isoformat()
-    return {**out, "then": then["taken"], **since.compare(then, now, day)}
+    try:
+        paid = [p["euro"] for p in dividend_report("positions")["payments"] if day < p["ex"] <= date.today().isoformat()]
+    except Exception:
+        paid = None
+    return {**out, "then": then["taken"], "dividends": None if paid is None else sum(paid), **since.compare(then, now, day)}
 
 
 # ---------------------------------------------------------------- example portfolios
@@ -1580,6 +1749,7 @@ def position(body: dict = Body()):
         raise HTTPException(400, "Choose the platform.")
     if body.get("remove"):
         sql("delete from positions where platform=? and symbol=?", [platform, s])
+        sql("delete from holding_since where platform=? and symbol=?", [platform, s])
         return {"ok": True}
     try:
         qty, cost = float(body["quantity"]), float(body["cost"])
@@ -1726,7 +1896,8 @@ def undo_trade(number: int):
 
 
 SAVED = {"positions": "platform, symbol, name, quantity, cost_eur, manual_price_eur, manual_date, turbo_symbol, turbo_side, turbo_ratio, turbo_start",
-         "trades": "id, platform, symbol, name, date, side, quantity, amount_eur, cost_eur, currency, amount, ref, account, at_time", "watchlist": "symbol, name, pos"}
+         "trades": "id, platform, symbol, name, date, side, quantity, amount_eur, cost_eur, currency, amount, ref, account, at_time", "watchlist": "symbol, name, pos",
+         "holding_since": "platform, symbol, since"}
 
 
 def back_up():
@@ -1744,6 +1915,7 @@ def reset_portfolio(body: dict = Body()):
     put_setting("example", "")
     sql("delete from positions")
     sql("delete from trades")
+    sql("delete from holding_since")
     sql("delete from visits")
     if body.get("watchlist"):
         sql("delete from watchlist")
@@ -1761,6 +1933,8 @@ def restore_portfolio():
     saved, data = row[0][0], json.loads(row[0][1])
     back_up()
     for t, columns in SAVED.items():
+        if t not in data:  # a copy made before this table existed
+            continue
         sql(f"delete from {t}")
         for r in data[t]:  # a copy made by an earlier version has fewer columns
             sql(f"insert into {t}({', '.join(columns.split(', ')[:len(r)])}) values({','.join('?' * len(r))})", r)

@@ -2,6 +2,16 @@
 
 Newest first. The version number lives in `VERSION` and must be `MAJOR.MINOR.PATCH`.
 
+## 2.7.0 - 2026-12-25
+
+### Added
+- Dividends. A new page, `DIV`, shows what each position received, what is announced and still to come, and what to expect per year, worked out from the shares held before each ex-date.
+- The portfolio has a Dividends column and a total with dividends and sales, with the sum written out.
+- The company page shows the dividends of any share or fund; the chart shows the change with dividends; Since last visit says how much went ex while you were away.
+- Customize > General sets the tax withheld on dividends (0 at first, so amounts are before tax).
+
+Positions without recorded purchases need a "held since" date on `DIV`. Dividends come from Yahoo Finance and are counted on the ex-date, not on the day the money arrives. An announced amount that Yahoo does not send is estimated and marked.
+
 ## 2.5.1 - 2026-12-24
 
 ### Fixed
