@@ -8,6 +8,10 @@ Tested on Linux: unit tests, desktop and phone width, update from 2.4.1 with pos
 
 The latest GitHub Release is still `v2.4.0`; a new installation from it updates itself at its first start. Claude sessions get error 403 on releases, so the owner (or ChatGPT) publishes `v2.5.0` on the merge commit `4d28b9b` with `DeskTerminal-2.5.0-Windows.zip`.
 
+## 2.12.0 (branch claude/project-thread-xtfzqo, waiting for the owner's approval)
+Blue theme (`prefs.colours`), line under each symbol (`prefs.qsub`), own names (`prefs.names`, Customize > Names) and ISIN stand-ins (`xray.stand_in`, `codes` in `/api/board`). Use `code()` and `nameOf()` in `static/app.js` wherever a symbol or a position name is shown. 2.11.0 (pull request 11) is separate: whoever merges later merges `main` first and keeps the higher `VERSION`.
+Tested on Linux with live data, desktop and phone width, on a database made by 2.10.0. Not tested: Windows, the phone through Tailscale, the updater itself (unchanged).
+
 ## 2.10.0 (branch claude/project-thread-wsiehj)
 Cash and other holdings (`holdings` table, `/api/holding`). Not found on Yahoo and to be typed by hand: Italian government bonds (BOT, BTP) by ISIN, several bank money market funds. Pull request 4 must keep 2.10.0 or higher in `VERSION` if merged later.
 Tested on Linux with live data and an update from 2.9.0. Not tested: Windows, the phone through Tailscale.

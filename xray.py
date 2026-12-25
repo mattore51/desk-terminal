@@ -39,6 +39,20 @@ COINS = {"bitcoin": "Bitcoin", "ethereum": "Ethereum", "solana": "Solana", "xrp"
 WRAPPER = re.compile(r"\b(physical|physisch|physically|etc|etp|etn|bullion|securities)\b")
 
 
+ISIN_LIKE = re.compile(r"[A-Z]{2}[A-Z0-9]{9}[0-9](\.[A-Z]{1,3})?")
+CODES = {"Bitcoin": "BTC", "Ethereum": "ETH", "Solana": "SOL", "XRP": "XRP", "Cardano": "ADA", "Gold": "GOLD", "Silver": "SILVER", "Platinum": "PLATINUM", "Palladium": "PALLADIUM"}
+
+
+def stand_in(symbol, name, underlying=None):
+    """The code of what an ISIN-only security follows, marked with an asterisk, or None."""
+    if not ISIN_LIKE.fullmatch(symbol):
+        return None
+    if underlying and not ISIN_LIKE.fullmatch(underlying):
+        return re.split(r"[.\-=]", underlying.lstrip("^"))[0] + "*"
+    thing = asset(symbol, name)
+    return CODES[thing[0]] + "*" if thing and thing[0] in CODES else None
+
+
 MONEY_MARKET = re.compile(r"money.?market|overnight|over\.?rate|\bovni\b|\bliquidity fund|\b(eur|euro|eo|usd|gbp) cash\b|\bcash (eur|euro|usd|gbp)\b")
 
 
