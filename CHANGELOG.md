@@ -2,6 +2,12 @@
 
 Newest first. The version number lives in `VERSION` and must be `MAJOR.MINOR.PATCH`.
 
+## 2.10.0 - 2026-12-25
+
+### Added
+- Cash, money market funds, deposit accounts, bonds, pension funds and other holdings can be written on the portfolio page, in any of the listed currencies. They count in the totals, in the breakdown and in Since last visit, and the eye button hides them.
+- The portfolio shows how much of the total is cash and money market. Money market funds with live prices are recognised by name and listed as such in the breakdown.
+
 ## 2.9.0 - 2026-12-25
 
 ### Changed
