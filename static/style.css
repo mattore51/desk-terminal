@@ -283,3 +283,8 @@ h1{font-size:22px}td,th{padding:9px 7px}
 .who{position:relative;min-width:0}.who h1{display:inline;margin-right:10px}.btn.peek{color:var(--amber);vertical-align:3px}
 #peek{position:absolute;top:100%;left:0;z-index:8;width:min(440px,calc(100vw - 24px));max-height:min(60vh,540px);overflow:auto;margin-top:6px;padding:4px 12px 12px;background:var(--raise);border:1px solid var(--amber);box-shadow:0 10px 30px #000c;text-align:left}
 #peek h3{font-size:14px;font-weight:600;color:var(--amber);padding:10px 0 4px}#peek h4{font-size:13px;font-weight:500;color:var(--dim);padding:8px 0 2px}#peek p{color:var(--dim)}#peek p.note{margin-top:6px}#peek table{width:100%}#peek .facts{grid-template-columns:1fr 1fr;gap:0 16px;margin-bottom:4px}
+/* Hide my amounts */
+#eye{min-width:42px;background:var(--panel);border-right:1px solid var(--line);display:grid;place-items:center;color:var(--amber);flex:none}
+#eye:hover{background:var(--raise)}
+#eye[aria-pressed=false] .slash{display:none}
+.veiled input[name=quantity],.veiled input[name=cost],.veiled .sample td{-webkit-text-security:disc}

@@ -2,6 +2,11 @@
 
 Newest first. The version number lives in `VERSION` and must be `MAJOR.MINOR.PATCH`.
 
+## 2.8.0 - 2026-12-25
+
+### Added
+- An eye button at the top, next to Customize, hides your own amounts: values, costs, gains, dividends received and quantities show as `*****`. Market prices, percentages and charts stay. The same switch is in Customize > General. The choice is kept and, being a preference, applies to the computer and to the phone when they are opened.
+
 ## 2.7.0 - 2026-12-25
 
 ### Added
