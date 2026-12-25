@@ -3,14 +3,17 @@
 Last updated: 2026-12-24, by Claude.
 
 ## Status
-`main` holds 2.10.0 (cash and money market, pull request 10), approved by the owner on 2026-12-25. 2.5.0 was approved by the owner on 2026-12-24: the import fix (2.4.1, pull request 2) and Since last visit, `SINC` (pull request 1). Installed copies update to it at their next start.
+`main` holds 2.12.0 (pull request 12), approved by the owner on 2026-12-25. 2.5.0 was approved by the owner on 2026-12-24: the import fix (2.4.1, pull request 2) and Since last visit, `SINC` (pull request 1). Installed copies update to it at their next start.
 Tested on Linux: unit tests, desktop and phone width, update from 2.4.1 with positions and preferences kept, rollback. Not tested: Windows, the phone through Tailscale, real overlapping broker exports, a real overnight gap between two visits.
 
 The latest GitHub Release is still `v2.4.0`; a new installation from it updates itself at its first start. Claude sessions get error 403 on releases, so the owner (or ChatGPT) publishes `v2.5.0` on the merge commit `4d28b9b` with `DeskTerminal-2.5.0-Windows.zip`.
 
-## 2.12.0 (branch claude/project-thread-xtfzqo, waiting for the owner's approval)
-Blue theme (`prefs.colours`), line under each symbol (`prefs.qsub`), own names (`prefs.names`, Customize > Names) and ISIN stand-ins (`xray.stand_in`, `codes` in `/api/board`). Use `code()` and `nameOf()` in `static/app.js` wherever a symbol or a position name is shown. 2.11.0 (pull request 11) is separate: whoever merges later merges `main` first and keeps the higher `VERSION`.
-Tested on Linux with live data, desktop and phone width, on a database made by 2.10.0. Not tested: Windows, the phone through Tailscale, the updater itself (unchanged).
+## 2.12.0 (branch claude/project-thread-xtfzqo, approved by the owner on 2026-12-25)
+Blue theme (`prefs.colours`), line under each symbol (`prefs.qsub`), own names (`prefs.names`, Customize > Names) and ISIN stand-ins (`xray.stand_in`, `codes` in `/api/board`). Use `code()` and `nameOf()` in `static/app.js` wherever a symbol or a position name is shown. Merged after 2.11.0 and tested with it.
+Tested on Linux with live data, desktop and phone width, and an update from the previous version that kept positions and preferences. Not tested: Windows, the phone through Tailscale.
+
+## 2.11.0 (branch claude/project-thread-wsiehj)
+Negative "Other" holdings and closed gains or losses (pull request 11), approved by the owner on 2026-12-25. Tested on Linux, and as an update from 2.10.0. Not tested: Windows, the phone through Tailscale.
 
 ## 2.10.0 (branch claude/project-thread-wsiehj)
 Cash and other holdings (`holdings` table, `/api/holding`). Not found on Yahoo and to be typed by hand: Italian government bonds (BOT, BTP) by ISIN, several bank money market funds. Pull request 4 must keep 2.10.0 or higher in `VERSION` if merged later.
