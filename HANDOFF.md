@@ -8,7 +8,7 @@ Tested on Linux: unit tests, desktop and phone width, update from 2.4.1 with pos
 
 The latest GitHub Release is still `v2.4.0`; a new installation from it updates itself at its first start. Claude sessions get error 403 on releases, so the owner (or ChatGPT) publishes `v2.5.0` on the merge commit `4d28b9b` with `DeskTerminal-2.5.0-Windows.zip`.
 
-## 2.8.0 (hide amounts, waiting for the owner's approval to merge)
+## 2.8.0 (pull request 8, approved by the owner on 2026-12-25)
 Eye button next to Customize and a tick in Customize > General (`prefs.hideAmounts`). `eur`, `eurS`, `qty` and `own` in `static/app.js` print `*****`; use them for any new figure that belongs to the user. Tested on Linux at desktop and phone width and as an update from 2.7.0. Not tested: Windows, the phone through Tailscale.
 
 ## 2.7.0 (pull request 6, approved by the owner on 2026-12-25)
