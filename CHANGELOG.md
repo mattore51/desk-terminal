@@ -12,6 +12,11 @@ Newest first. The version number lives in `VERSION` and must be `MAJOR.MINOR.PAT
 
 Positions without recorded purchases need a "held since" date on `DIV`. Dividends come from Yahoo Finance and are counted on the ex-date, not on the day the money arrives. An announced amount that Yahoo does not send is estimated and marked.
 
+## 2.5.2 - 2026-12-25
+
+### Added
+- A **Details** button next to the name on the company pages opens a small panel without leaving the page: the main figures (market value in euro), the share held by insiders and institutions and the largest institutions and funds. For a fund or ETF it shows its ten largest holdings instead. It can be hidden in Customize > General.
+
 ## 2.5.1 - 2026-12-24
 
 ### Fixed

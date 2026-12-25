@@ -126,7 +126,7 @@ const OPTIONAL = ['Futures', 'US indices', 'Europe & Asia', 'Rates & FX'];
 const DEFAULTS = { quoteLayout: 1, phonePrices: true, home: 'PORT', tz: NEWYORK, clocks: [HERE_TZ], menu: [], menuOff: [], panels: [...FAST], panelsOff: [...OPTIONAL], rows: {}, rowsOff: [], tape: true, board: true, news: true, tabs: ['PORT', 'PIE', 'NEWS'], newsOff: [], newsSeen: [], newsPlan: 0,
   panelsOn: [], swap: false, boardW: 318, newsW: 350, greeting: 'Welcome', trader: 'Trader', boardPeriod: '1D', wallSymbols: [], wallCols: 'auto', mini: 'line', miniGroups: {}, qname: 'name', qspark: true, qprice: true, qpct: true,
   newsTopic: 'All', newsSource: true, newsTags: true, newsSize: 'normal',
-  tapeMode: 'panels', tapeSets: [], tapeOff: [], tapeOwn: [], tapeSpeed: 'normal', tapePrice: true, tapePct: true, awayAfter: '30', dividendTax: '0' };
+  tapeMode: 'panels', tapeSets: [], tapeOff: [], tapeOwn: [], tapeSpeed: 'normal', tapePrice: true, tapePct: true, awayAfter: '30', dividendTax: '0', peek: true };
 const MINE = 'My portfolio';  // a panel that stays off until it is switched on
 let prefs = { ...DEFAULTS, ...store.get('prefs', {}) }, sources = [], sourceGroups = {}, topics = ['Markets'];
 const takePrefs = d => { const p = d.prefs || {}; for (const k in DEFAULTS) prefs[k] = p[k] != null && typeof p[k] === typeof DEFAULTS[k] && Array.isArray(p[k]) === Array.isArray(DEFAULTS[k]) ? p[k] : structuredClone(DEFAULTS[k]); try { new Date().toLocaleString('en-GB', { timeZone: prefs.tz }); } catch { prefs.tz = NEWYORK; } sources = d.sources; sourceGroups = d.groups;
@@ -229,9 +229,10 @@ const chg = q => `${signed(q.change, Math.abs(q.price) < 10 ? 3 : 2)} (${pct(q.p
 const sinceQuote = (price, base) => ({ price, change: price - base, pct: (price / base - 1) * 100 });
 const periodChange = (price, p) => `${chg(sinceQuote(price, p.base))} <span class="dim">${p.range}, since ${day(p.since)}</span>`;
 const totalChange = (price, p) => `<span class="dim">With dividends</span> <span class="${tone(price + p.dividends - p.base)}">${pct(((price + p.dividends) / p.base - 1) * 100)}</span>`;
+const peekButton = s => prefs.peek ? `<button class="btn peek" data-peek="${esc(s)}" aria-expanded="false" aria-controls="peek">Details ▾</button>` : '';
 async function heading(extra = '', period = null) {
   let q = await api('quote/' + encodeURIComponent(state.symbol)).catch(() => null);
-  if (!q) return `<div class="top"><h1>${esc(state.symbol)}</h1>${extra}</div>`;
+  if (!q) return `<div class="top"><div class="who"><h1>${esc(state.symbol)}</h1>${peekButton(state.symbol)}</div>${extra}</div>`;
   if (isNewer(live.get(q.symbol), q)) q = {...q, ...live.get(q.symbol)};
   const watched = board?.watchlist.some(r => r.symbol === q.symbol);
   const p = await period;
@@ -239,7 +240,7 @@ async function heading(extra = '', period = null) {
   const changes = p?.base && q.price != null
     ? `<small data-since="${esc(q.symbol)}" data-base="${p.base}" data-period="${p.range}" data-from="${p.since}" class="${tone(q.price - p.base)}">${periodChange(q.price, p)}</small>${p.dividends > 0 ? `<small data-total="${esc(q.symbol)}" data-base="${p.base}" data-dividends="${p.dividends}">${totalChange(q.price, p)}</small>` : ''}<small><span class="dim">Day</span> <span ${day1}</span></small>`
     : `<small ${day1}</small>`;
-  return `<div class="top"><div><h1>${esc(q.name)}</h1><p>${esc(q.symbol)}, <span data-when="${esc(q.symbol)}">${when(q)}</span></p></div>
+  return `<div class="top"><div class="who"><h1>${esc(q.name)}</h1>${peekButton(q.symbol)}<p>${esc(q.symbol)}, <span data-when="${esc(q.symbol)}">${when(q)}</span></p></div>
     <div class="price"><span data-px="${esc(q.symbol)}">${px(q.price)}</span> <small>${esc(q.currency || '')}</small>${changes}</div>
     <button class="btn" data-watch="${esc(q.symbol)}" data-remove="${watched ? 1 : ''}">${watched ? 'Remove from watchlist' : 'Add to watchlist'}</button><button class="btn" data-bell="${esc(q.symbol)}">Set an alert</button>${extra}</div>`;
 }
@@ -747,19 +748,62 @@ function onAlert(a) {
 }
 
 // ---------- company
+// The figures of one company, without the ones Yahoo did not send.
+function companyFacts(p) {
+  const share = v => v == null ? null : fmt(v * 100, 1) + '%';
+  return [['Market value', p.market_cap && big(p.market_cap)], ['Price / earnings', p.pe_ratio && fmt(p.pe_ratio, 1)], ['Forward P/E', p.forward_pe && fmt(p.forward_pe, 1)], ['Price / book', p.price_to_book && fmt(p.price_to_book, 1)],
+    ['Revenue growth', share(p.revenue_growth)], ['Earnings growth', share(p.earnings_growth)], ['Gross margin', share(p.gross_margin)], ['Net margin', share(p.profit_margin)], ['Return on equity', share(p.return_on_equity)],
+    ['Debt / equity', p.debt_to_equity != null ? fmt(p.debt_to_equity, 0) + '%' : null], ['Current ratio', p.current_ratio && fmt(p.current_ratio, 1)], ['Beta', p.beta && fmt(p.beta, 2)], ['Shares sold short', p.shares_short && big(p.shares_short)],
+    ['Short, of free float', p.shares_short && p.shares_float ? fmt(p.shares_short / p.shares_float * 100, 1) + '%' : null], ['Employees', p.employees && fmt(p.employees, 0)]].filter(x => x[1]);
+}
 async function showProfile(alive) {
   const paying = api('dividends/' + encodeURIComponent(state.symbol)).catch(() => null);
   const [head, p] = await Promise.all([heading(), api('profile/' + encodeURIComponent(state.symbol))]);
   if (!alive()) return;
   paying.then(d => { if (alive() && $('#paid')) $('#paid').innerHTML = companyDividends(d); });
-  const share = v => v == null ? null : fmt(v * 100, 1) + '%';
-  const facts = [['Market value', p.market_cap && big(p.market_cap)], ['Price / earnings', p.pe_ratio && fmt(p.pe_ratio, 1)], ['Forward P/E', p.forward_pe && fmt(p.forward_pe, 1)], ['Price / book', p.price_to_book && fmt(p.price_to_book, 1)],
-    ['Revenue growth', share(p.revenue_growth)], ['Earnings growth', share(p.earnings_growth)], ['Gross margin', share(p.gross_margin)], ['Net margin', share(p.profit_margin)], ['Return on equity', share(p.return_on_equity)],
-    ['Debt / equity', p.debt_to_equity != null ? fmt(p.debt_to_equity, 0) + '%' : null], ['Current ratio', p.current_ratio && fmt(p.current_ratio, 1)], ['Beta', p.beta && fmt(p.beta, 2)], ['Shares sold short', p.shares_short && big(p.shares_short)],
-    ['Short, of free float', p.shares_short && p.shares_float ? fmt(p.shares_short / p.shares_float * 100, 1) + '%' : null], ['Employees', p.employees && fmt(p.employees, 0)]].filter(x => x[1]);
+  const facts = companyFacts(p);
   view.innerHTML = head + `<p class="dim">${[p.sector, p.industry_category, p.hq_country].filter(Boolean).map(esc).join(', ')}</p><dl class="facts">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl><div id="paid"><h2>Dividends</h2>${wait('Reading the dividends')}</div>
     <p class="text">${esc(p.long_description || 'Yahoo did not send the description. Open this page again in a minute.')}</p>${p.targets ? `<h2>What analysts expect in a year</h2><dl class="facts"><div><dt>Lowest target</dt><dd>${px(p.targets.low)}</dd></div><div><dt>Average target</dt><dd>${px(p.targets.mean)}</dd></div><div><dt>Highest target</dt><dd>${px(p.targets.high)}</dd></div>${p.targets.current ? `<div><dt>Average against price</dt><dd class="${tone(p.targets.mean - p.targets.current)}">${pct((p.targets.mean / p.targets.current - 1) * 100)}</dd></div>` : ''}</dl><p class="note">Targets are opinions and are often wrong.</p>` : ''}${p.holders ? `<h2>Largest shareholders</h2><table><tbody>${p.holders.map(h => `<tr><td>${esc(h.name)}</td><td class="n">${fmt(h.pct, 1)}%</td><td class="n">$${big(h.value)}</td></tr>`).join('')}</tbody></table>` : ''}${p.company_url ? `<p class="note"><a class="linkish" href="${link(p.company_url)}" target="_blank" rel="noopener noreferrer">${esc(p.company_url)}</a></p>` : ''}`;
 }
+
+// ---------- quick details next to a name
+const factList = l => `<dl class="facts">${l.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>`;
+const shareRows = l => `<table><tbody>${l.map(h => `<tr><td>${esc(h.name)}</td><td class="n">${fmt(h.pct, 1)}%</td></tr>`).join('')}</tbody></table>`;
+const money = (euro, raw, currency) => euro ? '€' + big(euro) : raw && `${big(raw)} ${esc(currency || '')}`;
+function peekBody(s, p) {
+  if (p.kind === 'other') return `<p class="note">${esc(p.about)}</p>`;
+  if (p.kind === 'fund') {
+    const h = p.holdings;
+    const facts = [['Fund size', money(p.assets_eur, p.assets, p.currency)], ['Yearly cost', p.cost != null && fmt(p.cost, 2) + '%'], ['Category', p.category && esc(p.category)], ['Provider', p.family && esc(p.family)]].filter(x => x[1]);
+    return `${facts.length ? '<h3>Figures</h3>' + factList(facts) : ''}<h3>What the fund holds</h3>${h ? `<table><tbody>${h.rows.map(r => `<tr><td>${r.symbol ? `<button class="linkish" data-go="${esc(r.symbol)} GP">${esc(r.name)}</button>` : esc(r.name)}</td><td class="n">${fmt(r.weight, 1)}%</td></tr>`).join('')}</tbody></table>
+      <p class="note">Ten largest${h.count ? ` of ${fmt(h.count, 0)}` : ''}. Source: ${esc(h.issuer)}${h.date ? `, ${esc(h.date)}` : ''}.</p>` : '<p class="note">The list of holdings is not available right now.</p>'}`;
+  }
+  const facts = companyFacts({ ...p, market_cap: null });
+  const value = money(p.market_cap_eur, p.market_cap, p.currency);
+  if (value) facts.unshift(['Market value', value]);
+  const owned = [['Company insiders', p.insiders_pct], ['Institutions', p.institutions_pct]].filter(x => x[1] != null).map(([k, v]) => [k, fmt(v, 1) + '%']);
+  return `<h3>Figures</h3>${facts.length ? factList(facts) : '<p class="note">Yahoo did not send the figures.</p>'}<h3>Who holds the shares</h3>${owned.length ? factList(owned) : ''}
+    ${p.institutions.length ? '<h4>Largest institutions</h4>' + shareRows(p.institutions) : ''}${p.funds.length ? '<h4>Largest funds</h4>' + shareRows(p.funds) : ''}
+    ${p.institutions.length || p.funds.length ? '<p class="note">From Yahoo Finance, based on reports that can be some months old.</p>' : '<p class="note">Yahoo has no list of shareholders for this company.</p>'}
+    <p><button class="linkish" data-go="${esc(s)} DES">Open the company page</button></p>`;
+}
+function closePeek() {
+  $('#peek')?.remove();
+  view.querySelector('[data-peek]')?.setAttribute('aria-expanded', 'false');
+}
+async function togglePeek(b) {
+  if ($('#peek')) return closePeek();
+  const s = b.dataset.peek, box = document.createElement('div');
+  box.id = 'peek'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'Details of ' + s);
+  box.innerHTML = wait('Loading details'); b.parentElement.append(box); b.setAttribute('aria-expanded', 'true');
+  let html;
+  try { html = peekBody(s, await api('peek/' + encodeURIComponent(s))); } catch (e) { html = `<p class="note">${esc(e.message)}</p>`; }
+  if (box.isConnected) box.innerHTML = html;
+}
+// A click elsewhere or Escape closes the panel.
+document.addEventListener('pointerdown', e => { if (!e.target.closest('#peek, [data-peek]')) closePeek(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#peek')) { closePeek(); view.querySelector('[data-peek]')?.focus(); } });
+
 // ---------- dividends
 let divs = null;  // the last report, so the portfolio does not flicker while it is read again
 const perShare = (v, c) => `${fmt(v, v < 1 ? 4 : 2)} ${esc(c)}`;
@@ -1289,7 +1333,7 @@ async function showCustomize(alive) {
       <h2>Dividends</h2><form class="edit"><label>Tax withheld on dividends (%)<input data-pref="dividendTax" inputmode="decimal" size="6" value="${esc(prefs.dividendTax)}"></label></form>
       <p class="note">0 shows them before tax. In Italy the tax is 26%, plus a foreign tax on some shares.</p>
       <h2>Start and time</h2><form class="edit"><label>First page when it opens<select data-pref="home"><option value="last" ${prefs.home === 'last' ? 'selected' : ''}>The last page I used</option>${fnOpts(prefs.home)}</select></label><label>A new visit starts after<select data-pref="awayAfter">${opts(AWAY.map(([k, t]) => [k, t + ' away']), prefs.awayAfter)}</select></label><label>Time used everywhere<select data-pref="tz">${zoneOpts(prefs.tz)}</select></label>${[0, 1, 2].map(i => `<label>Extra clock ${i + 1}<select data-clock="${i}"><option value="">None</option>${zoneOpts(prefs.clocks[i])}</select></label>`).join('')}</form>
-      <h2>Parts of the screen</h2><div class="ticks">${tick('board', 'Prices column')}${tick('news', 'News column')}${tick('tape', 'Moving ticker')}${tick('swap', 'Swap the two columns')}${tick('phonePrices', 'Open Prices first on phones')}</div>
+      <h2>Parts of the screen</h2><div class="ticks">${tick('board', 'Prices column')}${tick('news', 'News column')}${tick('tape', 'Moving ticker')}${tick('swap', 'Swap the two columns')}${tick('phonePrices', 'Open Prices first on phones')}${tick('peek', 'Details button next to names')}</div>
       <h2>Buttons at the bottom of the phone</h2><form class="edit">${[0, 1, 2].map(i => `<label>Button ${i + 1}<select data-tabpick="${i}">${fnOpts(prefs.tabs[i])}</select></label>`).join('')}</form>
       <h2>Version</h2><p>Desk Terminal ${esc(v.version || '')}${v.new ? `. Version ${esc(v.new)} is ready.` : v.online ? ', up to date.' : '. GitHub is private or not reachable: new versions arrive directly in the program folder.'}</p>${v.note ? `<p class="note">${esc(v.note)}</p>` : ''}${v.new ? `<p style="padding-top:8px">${v.can_restart ? '<button class="btn go" data-update="1">Update and reopen</button>' : 'Close and reopen Desk Terminal to install it.'}</p>` : ''}<p class="note">An update never changes your portfolio or what you choose here.</p>
       <p style="padding-top:14px"><button class="btn" data-defaults="1">Back to the original layout</button></p>`],
@@ -1425,6 +1469,7 @@ $('#command').onsubmit = e => { e.preventDefault(); asked++; clearTimeout(timer)
 document.addEventListener('keydown', e => { if (e.key === '/' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); cmd.focus(); } });
 document.addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
+  if (d.peek) return togglePeek(b);
   if (d.resetWidth && state.fn === 'SET') { setWidth(d.resetWidth, DEFAULTS[d.resetWidth+'W']); return; }
   if (d.optional) {
     flip(prefs.panelsOff,d.optional);
