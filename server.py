@@ -136,6 +136,10 @@ sql("create table if not exists backups(saved double primary key, data varchar)"
 
 sql("create table if not exists example_positions as select * from positions limit 0")
 sql("create table if not exists isins(isin varchar primary key, symbol varchar)")
+# Cash and whatever else has no market price. A table of its own, so earlier versions are not disturbed.
+sql("create sequence if not exists holding_id")
+sql("""create table if not exists holdings(id integer default nextval('holding_id'), platform varchar, name varchar, kind varchar,
+    currency varchar, amount double, cost_eur double, updated date)""")
 
 sql("create table if not exists holding_since(platform varchar, symbol varchar, since date, primary key(platform, symbol))")
 sql("create sequence if not exists visit_id")
@@ -1449,6 +1453,8 @@ def valued(table):
                   from {table} order by platform, symbol""")
     book = quotes([r[1] for r in rows if r[5] is None] + [r[7] for r in rows if r[7]])
     need = {q["currency"] for q in book.values() if q and q["currency"] not in (None, "EUR")}
+    others = sql("select id, platform, name, kind, currency, amount, cost_eur, updated from holdings order by platform, name") if table == "positions" else []
+    need |= {r[4] for r in others if r[4] != "EUR"}
     book |= quotes([f"EUR{c}=X" for c in need])
     out = []
     for platform, s, name, qty, cost, manual, manual_date, under, side, ratio, start in rows:
@@ -1470,8 +1476,27 @@ def valued(table):
                 r["rate"] = rate
                 r["value"] = qty * q["price"] * rate
                 r["day"] = qty * q["change"] * rate if q["change"] is not None else None
+        r["money"] = (xray.asset(s, name) or ("", ""))[1] == "Money market"
         out.append(r)
-    return out
+    return out + [holding_row(r, book) for r in others]
+
+
+def holding_row(row, book):
+    """A holding counts one unit of its currency at a time: only the exchange rate can move it."""
+    number, platform, name, kind, currency, amount, cost, updated = row
+    rate = fx_to_eur(currency, book)
+    day = None
+    if rate and currency != "EUR":
+        q = book[f"EUR{currency}=X"]
+        if q.get("change") is not None and q["price"] != q["change"]:
+            day = amount * (rate - 1 / (q["price"] - q["change"]))
+    return {"platform": platform, "symbol": f"@{number}", "id": number, "kind": kind, "label": HOLDING_KINDS.get(kind, "Other"), "name": name,
+            "quantity": amount, "cost": cost, "manual": True, "manual_date": clean(updated), "manual_price": None, "price": 1.0,
+            "money": kind in BALANCES or kind == "money", "currency": currency, "value": amount * rate if rate else None, "day": day, "pct": None, "rate": rate or 1, "time": None}
+
+
+BALANCES = ("cash", "deposit")
+HOLDING_KINDS = {"cash": "Cash", "money": "Money market", "deposit": "Deposit account", "bond": "Bond", "pension": "Pension fund", "other": "Other"}
 
 
 @app.get("/api/portfolio")
@@ -1492,7 +1517,7 @@ def snapshot_now():
     """The user's own positions and entries as they are now. Never an example."""
     positions = []
     for r in valued("positions"):
-        note = "estimated" if r.get("turbo") else "typed price" if r["manual"] else "delayed" if r["symbol"].endswith("=F") else ""
+        note = "" if r.get("kind") else "estimated" if r.get("turbo") else "typed price" if r["manual"] else "delayed" if r["symbol"].endswith("=F") else ""
         positions.append({"platform": r["platform"], "symbol": r["symbol"], "name": r["name"], "quantity": r["quantity"], "currency": r["currency"],
                           "price": r["price"] if r["value"] is not None else None, "rate": r["rate"], "time": r["time"], "note": note})
     trades = [{"platform": p, "symbol": s, "name": n, "date": str(d), "side": side, "quantity": q, "euro": e}
@@ -1869,6 +1894,46 @@ def position(body: dict = Body()):
     return {"ok": True}
 
 
+@app.post("/api/holding")
+def holding(body: dict = Body()):
+    """Add, change or delete cash and other holdings that have no market price."""
+    put_setting("example", "")
+    number = body.get("id")
+    old = None
+    if number not in (None, "") and not (old := sql("select kind, cost_eur from holdings where id=?", [number := int(number)])):
+        raise HTTPException(404, "This holding no longer exists.")
+    if body.get("remove"):
+        sql("delete from holdings where id=?", [number])
+        return {"ok": True}
+    platform, kind = str(body.get("platform") or "").strip()[:40], body.get("kind")
+    currency = str(body.get("currency") or "EUR").upper()
+    if not platform:
+        raise HTTPException(400, "Write the bank, broker or place where it is held.")
+    if kind not in HOLDING_KINDS or currency not in CURRENCIES:
+        raise HTTPException(400, "Choose the type and the currency.")
+    try:
+        amount = float(body["amount"])
+        cost = None if body.get("cost") in (None, "") else float(body["cost"])
+        if not 0 <= amount < 1e12 or (cost is not None and not 0 <= cost < 1e12):
+            raise ValueError
+    except (KeyError, TypeError, ValueError):
+        raise HTTPException(400, "Write the value as a number, zero or more.")
+    if cost is None and old and kind not in BALANCES and old[0][0] not in BALANCES:
+        cost = old[0][1]  # left empty while editing: what was paid does not change
+    if cost is None or kind in BALANCES:  # money on an account: what was put in is what is there
+        try:
+            cost = amount * eur_rate(currency, date.today())
+        except Exception:
+            raise HTTPException(502, f"No exchange rate was found for {currency}. Try again in a minute.")
+    name = str(body.get("name") or "").strip()[:80] or HOLDING_KINDS[kind]
+    values = [platform, name, kind, currency, amount, cost, date.today()]
+    if number in (None, ""):
+        sql("insert into holdings(platform, name, kind, currency, amount, cost_eur, updated) values(?,?,?,?,?,?,?)", values)
+    else:
+        sql("update holdings set platform=?, name=?, kind=?, currency=?, amount=?, cost_eur=?, updated=? where id=?", values + [number])
+    return {"ok": True}
+
+
 def eur_rate(currency, day):
     """Euro for one unit of a currency on a given day."""
     if currency == "EUR":
@@ -1983,7 +2048,7 @@ def undo_trade(number: int):
 
 SAVED = {"positions": "platform, symbol, name, quantity, cost_eur, manual_price_eur, manual_date, turbo_symbol, turbo_side, turbo_ratio, turbo_start",
          "trades": "id, platform, symbol, name, date, side, quantity, amount_eur, cost_eur, currency, amount, ref, account, at_time", "watchlist": "symbol, name, pos",
-         "holding_since": "platform, symbol, since"}
+         "holding_since": "platform, symbol, since", "holdings": "id, platform, name, kind, currency, amount, cost_eur, updated"}
 
 
 def back_up():
@@ -2002,6 +2067,7 @@ def reset_portfolio(body: dict = Body()):
     sql("delete from positions")
     sql("delete from trades")
     sql("delete from holding_since")
+    sql("delete from holdings")
     sql("delete from visits")
     if body.get("watchlist"):
         sql("delete from watchlist")
@@ -2111,7 +2177,9 @@ def look_through(platform: str = ""):
 
     for r in sorted(rows, key=lambda r: r["symbol"] in inside):  # direct holdings first, so their names win
         s, v = r["symbol"], r["value"]
-        if s in assets:
+        if r.get("kind"):
+            add(s, r["name"], v, r["label"], r["label"], "No country", r["name"])
+        elif s in assets:
             name, group = assets[s]
             add(name, name, v, group, group, "No country", r["name"])
         elif s in inside:
@@ -2151,7 +2219,7 @@ def look_through(platform: str = ""):
     kinds, sectors, countries = {}, {}, {}
     for r in rows:
         s = r["symbol"]
-        kind = assets[s][1] if s in assets else "Funds" if s in inside else "Certificates" if r["manual"] else "Crypto" if s.endswith(("-EUR", "-USD")) else "Single shares"
+        kind = r["label"] if r.get("kind") else assets[s][1] if s in assets else "Funds" if s in inside else "Certificates" if r["manual"] else "Crypto" if s.endswith(("-EUR", "-USD")) else "Single shares"
         kinds[kind] = kinds.get(kind, 0) + r["value"]
     for x in items.values():
         x["sector"], x["country"] = x["sector"] or "Unknown", x["country"] or "Unknown"

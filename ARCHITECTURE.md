@@ -43,6 +43,10 @@ app.py (window) -> updater.py (new version?) -> server.py (API) -> static/ (page
 - An example lives in `example_positions`, and the `example` setting says which one is on screen. Pages read the table given by `shown()`; everything that writes uses `positions` and closes the example.
 - Candle sizes: `CANDLES` in `server.py` and `FITS` in `static/app.js` must stay the same.
 
+## Cash and other holdings
+
+What has no market price lives in the `holdings` table, apart from `positions`, so imports and earlier versions never touch it. `valued("positions")` appends them as rows with `kind`, symbol `@<id>`, one unit of its currency each at price 1: only the exchange rate moves them. For `cash` and `deposit` the amount paid is the value when saved. Listed money market funds are ordinary positions, recognised by name (`MONEY_MARKET` in `xray.py`).
+
 ## Since the last visit
 
 - While someone uses a page, it calls `POST /api/visit` (at most every two minutes). The server saves the user's own positions, quotes, exchange rates and entries in `visits`; a gap longer than `awayAfter` starts a new row. Ten rows are kept, on this computer only. Emptying the portfolio deletes them.

@@ -39,10 +39,12 @@ A page shows what was understood. Correct it if needed, then add it. The file st
 The same file can be read again later: only the new operations are added.
 You can also add each purchase or sale by hand: what, how many, at what price, when.
 Leave the price empty to use the market price of that day. The gain then follows live prices.
+Cash, money market funds, deposits, bonds and pensions without a market price go in their own form on PORT.
+Listed money market funds, such as XEON, are added as purchases and follow live prices.
 DIV shows the dividends of your positions: received, announced and expected. Positions without recorded
 purchases need the date since when you have held them. Set the tax withheld in Customize.
 
-Want to look around first? Try a famous portfolio, such as the Golden Butterfly, with $10,000 invested a year ago.
+Want to look around first? Try a famous portfolio, such as the Golden Butterfly, with EUR 10,000 invested a year ago.
 Your own positions are not touched. "Back to my portfolio" closes the example.
 "Start from zero" empties everything and keeps a copy that can come back.
 
