@@ -23,6 +23,8 @@ app.py (window) -> updater.py (new version?) -> server.py (API) -> static/ (page
 | `examples.py` | The model portfolios and their funds |
 | `dividends.py` | Who received which dividend. No network, no database |
 | `since.py` | What changed between two snapshots of the portfolio. No network, no database |
+| `marks.py` | Events drawn on the price chart. No network, no database |
+| `volatility.py` | Implied and real volatility from prices. No network, no database |
 | `tests/` | `python -m unittest discover tests` |
 | `live.py` | `Hub`: one Yahoo stream shared by every open page, plus fallback polling |
 | `research.py` | News sources, screener, market map, large holders |
@@ -43,6 +45,12 @@ app.py (window) -> updater.py (new version?) -> server.py (API) -> static/ (page
 - An example lives in `example_positions`, and the `example` setting says which one is on screen. Pages read the table given by `shown()`; everything that writes uses `positions` and closes the example.
 - Candle sizes: `CANDLES` in `server.py` and `FITS` in `static/app.js` must stay the same.
 
+## Events on the chart
+
+- `GET /api/events/{symbol}?kinds=` reads only the kinds that are switched on (`prefs.marks`). An event has a `day` in the exchange time zone and `at` only when the source gives a time.
+- Markers sit on a hidden line series, so an event outside trading hours adds its own slot to the time axis instead of moving onto a candle.
+- Yahoo gives earnings times by the hour, and only the latest headlines. SEC times come from each filing's header, so the first load is slow. Broker files state no time zone, so trades stay date only.
+
 ## Cash and other holdings
 
 What has no market price lives in the `holdings` table, apart from `positions`, so imports and earlier versions never touch it. `valued("positions")` appends them as rows with `kind`, symbol `@<id>`, one unit of its currency each at price 1: only the exchange rate moves them. For `cash` and `deposit` the amount paid is the value when saved. `closed` rows are realised results: value zero, `result` in euro fixed when recorded (kept in `cost_eur`), left out of Since last visit. Only `other` and `closed` may be negative. Listed money market funds are ordinary positions, recognised by name (`MONEY_MARKET` in `xray.py`).
@@ -60,11 +68,21 @@ What has no market price lives in the `holdings` table, apart from `positions`, 
 - Yahoo adjusts amounts for splits, so recorded quantities are converted to today's shares first. Payment dates are known only for the latest dividend of some listings.
 - The tax rate is the `dividendTax` preference. Tests are in `tests/test_dividends.py`.
 
+## Implied volatility
+
+- `volatility.py` inverts Black-76 on the middle of bid and ask. The forward price comes from calls and puts of the same strike, so dividends and rates need no estimate. Only options out of the money are used. Dates are joined in total variance to get a 30-day figure (`iv30`).
+- Wide or missing quotes are left out. When there are no live quotes, trades of the last 12 hours are used and the figure is marked as estimated. With too few of either there is no figure.
+- `option_source` decides whose options describe a security: its own, those of the same company in New York, or those of the index, gold or Bitcoin it follows (`volatility.follows`). The page always names the source.
+- `iv_history` holds one reading a day for each symbol, saved by `keep_volatility` and whenever a page reads options with live quotes. The rank needs 60 readings (`LEAST_HISTORY`). Symbols with an official index (`GAUGE_OF`) use its past instead, and the index is compared only with itself.
+- The expected move is the volatility times the square root of the time: about two chances out of three. Tests are in `tests/test_volatility.py`.
+
 ## Data sources
 
 | Data | Source |
 | --- | --- |
 | Quotes, streaming, charts, screener | Yahoo Finance through yfinance (unofficial, can be throttled) |
+| Options, VIX family | Yahoo Finance, options delayed about 15 minutes. None for European listings |
+| VSTOXX, VDAX-NEW | Daily text files of STOXX |
 | Company data | OpenBB with the yfinance provider |
 | Filings, insider trades, holdings | SEC EDGAR through edgartools. SEC requires a contact email |
 | News | RSS feeds listed in `research.py` |
