@@ -37,6 +37,7 @@ Requirements: 64-bit Windows and an internet connection. The app starts with an 
 
 - Type a company, a symbol or a function code in the search box and press Enter. Press `/` to reach it.
 - **Portfolio:** open `PORT` and choose a CSV, Excel (.xlsx) or text file from your bank or broker, or add each purchase by hand. You check everything before it is added. Positions do not update from your brokers.
+- **Export:** **Export portfolio** on `PORT` saves everything you entered in one file (format in [EXPORT.md](EXPORT.md)).
 - **Examples:** with an empty portfolio, try one of five famous model portfolios with €10,000 invested 1, 5 or 10 years ago.
 - **Charts:** in `GP`, choose the period and the candle size, from 1 minute to 1 month.
 - **Customize:** top left. Preferences are shared by the computer and the phone.

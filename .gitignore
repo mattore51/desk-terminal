@@ -1,4 +1,5 @@
 seed.json
+desk-terminal-export-*.json
 __pycache__/
 .ruff_cache/
 data/

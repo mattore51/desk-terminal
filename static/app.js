@@ -1056,7 +1056,8 @@ async function showPortfolio(alive, quiet) {
   if (example) store.set('exyears', example.years);  // the period on screen, also when it was picked on another device
   view.innerHTML = `<div class="top"><div><h1>${example ? esc(example.name) : 'Portfolio'}</h1><p>${example ? `${esc(example.about)} €10,000 invested on ${day(example.date)}.` : rows.length ? 'All platforms, in euro' : 'Empty for now. Bring in a file, add a purchase by hand, or look at an example.'}</p></div>
     <div class="price"><span data-f="hvalue">${eur(all.value)}</span><small data-f="hday" class="${tone(all.day)}">${eurS(all.day)} last session (${pct(all.dayPct)})</small></div>
-    <div class="price"><span data-f="hgain" class="${tone(all.gain)}">${eurS(all.gain)}</span><small data-f="hgp" class="${tone(all.gain)}">${pct(all.pct)} since purchase</small></div>${cash.length ? `<div class="price"><span>${eur(folioSum(cash).value)}</span><small>cash and money market, included</small></div>` : ''}${rows.length ? `<div class="price"><span data-f="dtotal">–</span><small>total with dividends and sales${closed.length ? ', closed results included' : ''}</small></div>` : ''}${rows.length ? `<button class="btn go" data-fn="PIE">See what is inside</button>${example ? '' : '<button class="btn" data-fn="SINC">What changed</button>'}` : ''}</div>
+    <div class="price"><span data-f="hgain" class="${tone(all.gain)}">${eurS(all.gain)}</span><small data-f="hgp" class="${tone(all.gain)}">${pct(all.pct)} since purchase</small></div>${cash.length ? `<div class="price"><span>${eur(folioSum(cash).value)}</span><small>cash and money market, included</small></div>` : ''}${rows.length ? `<div class="price"><span data-f="dtotal">–</span><small>total with dividends and sales${closed.length ? ', closed results included' : ''}</small></div>` : ''}${rows.length ? `<button class="btn go" data-fn="PIE">See what is inside</button>${example ? '' : '<button class="btn" data-fn="SINC">What changed</button>'}` : ''}<button class="btn" data-export="1">${example ? 'Export my portfolio' : 'Export portfolio'}</button></div>
+    <p class="note" id="exportmsg" role="status"></p>
     ${example ? yearPick() : ''}
     ${rows.length ? '<p class="note" id="dsum">Reading the dividends</p>' : ''}
     ${!rows.length ? '' : small.matches ? `<div class="bar"><button class="btn" data-wide="1">${slim ? 'Show all columns and Edit' : 'Show fewer columns'}</button></div>` : ''}<div class="scroll" ${rows.length ? '' : 'hidden'}><table class="folio ${slim ? 'slim' : ''}"><thead><tr><th>Position</th><th class="n">Quantity</th><th class="n">Price</th><th class="n">Day %</th><th class="n">Day €</th><th class="n">Value</th><th class="n">Paid</th><th class="n">Gain</th><th class="n">Gain %</th><th class="n">Dividends</th><th></th></tr></thead><tbody>${names.map(p => { const l = rows.filter(r => r.platform === p && r.kind !== 'closed').sort((a, b) => (b.value ?? 0) - (a.value ?? 0)); return `<tr class="head"><td colspan="11">${esc(p)}</td></tr>` + l.map(r => { const g = r.value == null ? null : r.value - r.cost, k = rows.indexOf(r); return `<tr><td>${r.kind ? `${esc(r.name)} <span class="chip">${esc(r.label)}, ${day(r.manual_date)}</span>` : r.manual ? esc(nameOf(r.symbol, r.name)) : `<button class="linkish" data-go="${esc(r.symbol)} GP">${esc(nameOf(r.symbol, r.name))}</button>`} ${r.manual && !r.kind ? `<span class="chip">${r.turbo ? (r.price > 0 ? 'estimated from' : 'may be knocked out, check') : 'price typed'} ${day(r.manual_date)}</span>` : ''}</td><td class="n">${qty(r.quantity)}</td><td class="n">${r.kind ? '' : r.manual ? `<span data-f="price${k}">${px(r.price)}</span>` : pxs(r.symbol, r.price)} ${esc(r.currency)}</td><td class="n">${r.manual ? '–' : pcts(r.symbol, r.pct)}</td><td class="n ${tone(r.day)}" data-f="day${k}">${eurS(r.day)}</td><td class="n" data-f="value${k}">${eur(r.value)}</td><td class="n">${eur(r.cost)}</td><td class="n ${tone(g)}" data-f="gain${k}">${eurS(g)}</td><td class="n ${tone(g)}" data-f="gp${k}">${pct(g == null || !r.cost ? null : g / r.cost * 100)}</td><td class="n" data-f="div${k}">–</td><td class="acts">${example ? '' : r.kind ? `<button class="linkish" data-hold="${k}">Edit</button>` : `${r.manual ? '' : `<button class="linkish" data-buy="${k}">Buy/sell</button> `}<button class="linkish" data-edit="${k}">Edit</button>`}</td></tr>`; }).join('') + line(total(l), esc(p) + ' total', p); }).join('')}${line(all, 'Total of all platforms', '*')}</tbody></table></div>
@@ -1113,6 +1114,21 @@ async function showPortfolio(alive, quiet) {
     document.activeElement.blur(); send(b, 'Position saved.');
   };
   $('#del').onclick = () => { if (confirm(`Delete ${form.symbol.value} from ${form.platform.value}?`)) { document.activeElement.blur(); send({ platform: form.platform.value, symbol: form.symbol.value, remove: true }, 'Position deleted.'); } };
+}
+async function exportPortfolio(button) {
+  const say = text => { if ($('#exportmsg')) $('#exportmsg').textContent = text; };
+  button.disabled = true;
+  try {
+    const data = await api('export'), name = `desk-terminal-export-${data.exported_at.slice(0, 10)}.json`;
+    const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' }));
+    const a = Object.assign(document.createElement('a'), { href: url, download: name });
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    say(`Saving ${name}. It holds your real amounts, even when they are hidden on screen: keep it private.`);
+  } catch (e) { say(e.message); }
+  button.disabled = false;
 }
 // ---------- since the last visit
 const AWAY = [['15', '15 minutes'], ['30', '30 minutes'], ['120', '2 hours'], ['480', '8 hours'], ['1440', '1 day']];
@@ -1563,6 +1579,7 @@ document.addEventListener('click', async e => {
   else if (d.hold) { const r = folio[+d.hold], f = $('#holding'); f.elements.id.value = r.id; f.elements.kind.value = r.kind; f.platform.value = r.platform; f.elements.name.value = r.name; f.amount.value = prefs.hideAmounts ? '' : r.quantity; f.currency.value = r.currency; f.cost.value = prefs.hideAmounts || ['cash', 'deposit', 'closed'].includes(r.kind) ? '' : +r.cost.toFixed(2); $('#holddel').hidden = $('#holdnew').hidden = false; f.scrollIntoView({ block: 'center' }); f.amount.focus(); }
   else if (d.preset2 === 'reset') { $('#resetbox').hidden = false; }
   else if (d.resetgo) { try { await api('portfolio/reset', { confirm: true, watchlist: $('#resetwatch').checked }); held = new Set(); xrPlat = ''; await loadBoard(); await render(); loadNews(); $('#posmsg').textContent = 'The portfolio is empty. Add your first purchase, or bring the old one back below.'; } catch (x) { $('#posmsg').textContent = x.message; } }
+  else if (d.export) exportPortfolio(b);
   else if (d.restore) { if (confirm('Swap the present portfolio and watchlist with the last saved copy? The present one is saved in its place.')) { await api('portfolio/restore', {}); held = new Set(); await loadBoard(); await render(); loadNews(); } }
   else if (d.setTab) { setTab = d.setTab; pane = ''; if (setTab === 'news') sources = (await api('ui').catch(() => ({ sources }))).sources; go('SET'); }
   else if (d.range) { pickRange(d.range); render(); }

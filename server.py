@@ -2111,6 +2111,24 @@ def restore_portfolio():
     return {"ok": True}
 
 
+# ---------------------------------------------------------------- export
+
+# Everything the owner put in, or changed by hand, as described in EXPORT.md. Caches can be downloaded again,
+# and the e-mail for the SEC and the phone address belong to this computer: none of them is exported.
+EXPORT_VERSION = 1
+EXPORTED = {**SAVED, "alerts": "id, symbol, name, kind, level, note, fired, fired_price, seen", "isins": "isin, symbol"}
+
+
+@app.get("/api/export")
+def export_portfolio():
+    """The user's own data in a form that does not depend on the database. Never an example."""
+    with db_lock:  # all the tables as they are at the same moment
+        data = {t: [dict(zip(c.split(", "), map(clean, r))) for r in sql(f"select {c} from {t}")] for t, c in EXPORTED.items()}
+        preferences = ui_settings()
+    return {"format": "desk-terminal-export", "version": EXPORT_VERSION, "app_version": STARTED,
+            "exported_at": datetime.now().astimezone().isoformat(timespec="seconds"), "data": data, "preferences": preferences}
+
+
 # ---------------------------------------------------------------- look inside the funds
 
 def fund_data(s, name):
