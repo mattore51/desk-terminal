@@ -45,9 +45,9 @@
 .app #tabs button[aria-current=page] i{background:var(--on);color:var(--hi)}
 
 /* "More": everything, as tiles */
-.app body[data-pane=menu] nav{display:block;padding:4px var(--side) 24px}
+.app body[data-pane=menu] nav{display:block;padding:4px var(--side) 24px;background:var(--bg)}
 .app nav section{margin-top:14px}
-.app nav h2{font-size:14px;font-weight:600;color:var(--dim);margin:0 0 8px}
+.app nav h2{font-size:14px;font-weight:600;color:var(--dim);margin:0 0 8px;padding:0;background:none;position:static}
 .app nav section>div{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .app nav button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;min-height:82px;padding:10px 4px;text-align:center;font-size:13px;line-height:1.2;background:var(--panel);border:0;border-radius:var(--r);color:var(--text)}
 .app nav button svg{color:var(--accent)}
@@ -83,7 +83,7 @@
 .app .fold{margin-top:8px;background:var(--soft);border-radius:var(--r);padding:0 14px}
 .app .fold>summary{list-style:none;display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:52px;font-weight:600;font-size:15px}
 .app .fold>summary::-webkit-details-marker{display:none}
-.app .fold>summary h2{margin:0;font-size:15px;color:var(--text);padding:0}
+.app #view .fold>summary h2{margin:0;font-size:15px;color:var(--text);padding:0;background:none}
 .app .fold>summary::after{content:"";width:8px;height:8px;border:solid var(--dim);border-width:0 2px 2px 0;transform:rotate(45deg);flex:none;margin-right:4px}
 .app .fold[open]>summary::after{transform:rotate(-135deg)}
 .app .fold[open]{padding-bottom:14px}
