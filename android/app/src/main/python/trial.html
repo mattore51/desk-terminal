@@ -1,0 +1,57 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Desk Terminal Trial</title>
+<style>
+body{margin:0;padding:14px;background:#000;color:#e8edf4;font:16px sans-serif}
+h1{font-size:20px;margin:0 0 4px;color:#4da3ff}p{color:#8b95a5;margin:0 0 14px;font-size:13px}
+table{width:100%;border-collapse:collapse}td{padding:9px 0;border-bottom:1px solid #1d232d}
+td.num{text-align:right;white-space:nowrap;padding-left:8px;font-size:15px;font-variant-numeric:tabular-nums}small{display:block;color:#8b95a5;font-size:12px}
+.up{color:#3ddc84}.down{color:#ff5d5d}
+form{display:flex;gap:8px;margin:16px 0}input{flex:1;min-width:0;background:#10141b;color:inherit;border:1px solid #2a3340;border-radius:6px;padding:10px;font:inherit}
+button{background:#1d4f8c;color:#fff;border:0;border-radius:6px;padding:10px 14px;font:inherit}
+td button{background:none;color:#8b95a5;padding:4px 0 4px 10px}
+#checks{font-size:13px;color:#8b95a5;white-space:pre-wrap}#error{color:#ff5d5d}
+</style>
+<h1>Desk Terminal Trial</h1>
+<p>Everything runs on this phone. Prices come from Yahoo Finance and can be delayed.</p>
+<table id="rows"></table>
+<form id="add"><input id="symbol" placeholder="Symbol, e.g. ENI.MI" autocapitalize="characters" autocomplete="off"><button>Add</button></form>
+<div id="error"></div>
+<h1>Checks</h1>
+<div id="checks">Loading...</div>
+<script>
+const token = new URLSearchParams(location.search).get('token');
+const $ = id => document.getElementById(id);
+const make = (tag, text, cls) => { const e = document.createElement(tag); e.textContent = text ?? ''; if (cls) e.className = cls; return e; };
+const age = s => s < 60 ? `${Math.max(0, Math.round(s))}s` : s < 3600 ? `${Math.round(s / 60)}m` : s < 172800 ? `${Math.round(s / 3600)}h` : `${Math.round(s / 86400)}d`;
+
+async function change(action, symbol) {
+  const r = await fetch(`/api/${action}?token=${token}&symbol=${encodeURIComponent(symbol)}`, {method: 'POST'});
+  $('error').textContent = r.ok ? '' : await r.text();
+  refresh();
+}
+
+async function refresh() {
+  try {
+    const d = await (await fetch(`/api/state?token=${token}`)).json();
+    $('rows').replaceChildren(...d.rows.map(q => {
+      const tr = make('tr'), left = make('td', q.symbol), price = make('td', null, 'num'), last = make('td', null, 'num'), x = make('button', '✕');
+      left.append(make('small', q.name));
+      price.append(make('div', q.price == null ? '…' : `${q.price.toLocaleString('en-GB', {maximumFractionDigits: q.price < 10 ? 4 : 2})} ${q.currency}`),
+        make('small', q.price == null ? '' : `${q.how === 'stream' ? 'live' : 'checked'} · ${age(d.now - q.time)} ago`));
+      const move = make('td', q.pct == null ? '' : `${q.pct >= 0 ? '+' : ''}${q.pct.toFixed(2)}%`, 'num ' + (q.pct >= 0 ? 'up' : 'down'));
+      x.onclick = () => change('remove', q.symbol);
+      last.append(x);
+      tr.append(left, price, move, last);
+      return tr;
+    }));
+    $('checks').textContent = Object.entries(d.checks).map(([k, v]) => `${k}: ${v}`).join('\n');
+  } catch (e) {
+    $('checks').textContent = 'The app is not answering: close it and open it again.';
+  }
+}
+$('add').onsubmit = e => { e.preventDefault(); change('add', $('symbol').value); $('symbol').value = ''; };
+refresh();
+setInterval(refresh, 1000);
+</script>

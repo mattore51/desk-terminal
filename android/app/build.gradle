@@ -1,0 +1,63 @@
+plugins {
+    id "com.android.application"
+    id "com.chaquo.python"
+}
+
+// The price stream is the same file the Windows app uses.
+def shared = layout.buildDirectory.dir("shared-python")
+def copyShared = tasks.register("copyShared", Copy) {
+    from(rootProject.file("../live.py"))
+    into(shared)
+}
+
+// curl_cffi (used to talk to Yahoo) asks for a newer cffi than exists for Android.
+def curl = layout.buildDirectory.file("wheels/curl_cffi-0.17.1-cp313-cp313-android_24_arm64_v8a.whl").get().asFile
+def made = providers.exec { commandLine "python3", file("patch_curl.py"), curl }.result.get()
+made.assertNormalExitValue()
+
+android {
+    namespace "io.github.mattore51.deskterminal"
+    compileSdk 35
+    defaultConfig {
+        applicationId "io.github.mattore51.deskterminal.trial"
+        minSdk 24
+        targetSdk 35
+        versionCode 1
+        versionName "0.1-trial"
+        ndk { abiFilters "arm64-v8a" }
+    }
+    signingConfigs {
+        // The key is private and stays outside the repository; without it the debug key is used.
+        if (System.getenv("DESK_KEYSTORE")) {
+            release {
+                storeFile file(System.getenv("DESK_KEYSTORE"))
+                storePassword System.getenv("DESK_KEYSTORE_PASSWORD")
+                keyAlias "desk"
+                keyPassword System.getenv("DESK_KEYSTORE_PASSWORD")
+            }
+        }
+    }
+    buildTypes {
+        release { signingConfig signingConfigs.findByName("release") ?: signingConfigs.debug }
+    }
+}
+
+chaquopy {
+    defaultConfig {
+        version "3.13"
+        pip {
+            install curl.absolutePath
+            install "yfinance==1.9.0"
+            install "starlette==1.11.2"
+            install "uvicorn==0.58.0"
+            install "tzdata"
+        }
+    }
+    sourceSets {
+        main { srcDir shared.get().asFile }
+    }
+}
+
+tasks.configureEach {
+    if (name.startsWith("merge") && name.endsWith("PythonSources")) dependsOn copyShared
+}
