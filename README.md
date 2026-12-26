@@ -40,6 +40,7 @@ Requirements: 64-bit Windows and an internet connection. The app starts with an 
 - **Export:** **Export portfolio** on `PORT` saves everything you entered in one file (format in [EXPORT.md](EXPORT.md)).
 - **Examples:** with an empty portfolio, try one of five famous model portfolios with €10,000 invested 1, 5 or 10 years ago.
 - **Charts:** in `GP`, choose the period and the candle size, from 1 minute to 1 month.
+- **Events on the chart:** switch on marks for your trades, earnings, SEC filings and news, and press one to see its source.
 - **Customize:** top left. Preferences are shared by the computer and the phone.
 - **Phone:** install Tailscale on both devices with the same account, then run `CONNECT PHONE.bat` once. The computer must be on with Desk Terminal open.
 - Closing the window stops everything, alerts included. Minimise it to keep them working.
