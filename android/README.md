@@ -19,7 +19,7 @@ A change to the server must keep working with these stand-ins (SQLite, pydantic 
 
 ## Differences from the Windows app
 
-- SEC filings, insider trades and large holders are not available.
+- SEC filings (also as marks on the price chart), insider trades and large holders are not available.
 - Price alerts ring only while the app is open (see `ROADMAP.md`).
 - Updates arrive as a new package, not from GitHub by themselves.
 - No desktop welcome screen.

@@ -8,6 +8,12 @@ Newest first. The version number lives in `VERSION` and must be `MAJOR.MINOR.PAT
 - A first version of the Android app (`android/`), which runs the terminal on the phone with no computer.
 - **Import export file** on the portfolio page replaces the data with a file saved by Export portfolio, after a confirmation. A safety copy of the previous data is made first (alerts and matched ISINs are not part of it).
 
+## 2.14.0 - 2026-12-26
+
+### Added
+- Events on the chart: your own trades, earnings results, SEC filings and company news as marks in `GP`. All off until you switch them on, above the chart or in Customize > General. Press a mark to read what happened, when, and from which source.
+- An event after the close keeps its own place at its real time. A record with only a date, such as a trade, is never given a time: candles shorter than a day list it under the chart.
+
 ## 2.13.0 - 2026-12-26
 
 ### Added

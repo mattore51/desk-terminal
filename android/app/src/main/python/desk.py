@@ -95,6 +95,10 @@ def start(folder):
         import server
 
         server.updater.available = lambda: None  # a new version arrives as a new Android package
+
+        def no_filing_marks(symbol, zone):  # the "Filings" marks on the price chart
+            raise server.HTTPException(501, "SEC filings are not in the phone version yet.")
+        server.filing_marks = no_filing_marks
         server.hub.start()
         threading.Thread(target=server.watch_alerts, daemon=True).start()
         web = uvicorn.Server(uvicorn.Config(guard(server.app), log_level="warning", loop="asyncio", http="h11", ws="none", lifespan="off"))

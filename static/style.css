@@ -291,3 +291,4 @@ h1{font-size:22px}td,th{padding:9px 7px}
 #eye:hover{background:var(--raise)}
 #eye[aria-pressed=false] .slash{display:none}
 .veiled input[name=quantity],.veiled input[name=cost],.veiled .sample td{-webkit-text-security:disc}
+#events{max-width:85ch}#events .bar{margin:10px 0 0}.events{list-style:none}.events li{border-top:1px solid #2b2b31;padding:8px 0}.events .kind{font-weight:600;margin-right:10px}.events time{color:var(--dim)}.events p{margin-top:2px;overflow-wrap:anywhere}.events small{display:block;color:var(--dim)}.bar [data-mark][aria-pressed=false]{color:var(--dim)}
