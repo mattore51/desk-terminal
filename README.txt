@@ -43,6 +43,8 @@ Cash, money market funds, deposits, bonds and pensions without a market price go
 Listed money market funds, such as XEON, are added as purchases and follow live prices.
 DIV shows the dividends of your positions: received, announced and expected. Positions without recorded
 purchases need the date since when you have held them. Set the tax withheld in Customize.
+VOL shows how nervous the markets are and how far your shares are expected to move. IV shows one share, fund or index.
+Option prices are delayed about 15 minutes. Most European shares have none for free: there you see only the real volatility.
 
 Want to look around first? Try a famous portfolio, such as the Golden Butterfly, with EUR 10,000 invested a year ago.
 Your own positions are not touched. "Back to my portfolio" closes the example.

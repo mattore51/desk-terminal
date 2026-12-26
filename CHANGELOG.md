@@ -8,6 +8,14 @@ Newest first. The version number lives in `VERSION` and must be `MAJOR.MINOR.PAT
 - A first version of the Android app (`android/`), which runs the terminal on the phone with no computer.
 - **Import export file** on the portfolio page replaces the data with a file saved by Export portfolio, after a confirmation. A safety copy of the previous data is made first (alerts and matched ISINs are not part of it).
 
+## 2.15.0 - 2026-12-26
+
+### Added
+- `VOL`, the volatility of the markets: VIX, VXN, VSTOXX, VDAX-NEW, gold, oil, bonds, VVIX and SKEW against their last year, the VIX further ahead, and a table with every share and fund you hold or watch.
+- `IV`, the implied volatility of one share, fund or index: the expected range for the next 30 days on the price chart, expected against real movement, and the figures by expiry date and by strike price. A summary is on `DES`.
+- The figures are worked out from option prices on Yahoo Finance, delayed about 15 minutes. European shares use the options of the same company in New York when there are any. Funds on well known indices, gold and Bitcoin use the options of what they follow. Everything else shows only its real volatility.
+- The terminal saves one reading a day for each share you follow, because nobody gives that history for free. After 60 days it can say whether today is high or low. Customize, Volatility switches this off and chooses the indices.
+
 ## 2.14.0 - 2026-12-26
 
 ### Added

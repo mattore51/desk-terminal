@@ -25,6 +25,7 @@ Requirements: 64-bit Windows and an internet connection. The app starts with an 
 | Portfolio | `PORT` purchases, sales, gains in euro; `PIE` companies and sectors inside your funds |
 | Dividends | `DIV` received, announced and expected; a column and a total with dividends on `PORT`; history of any share on `DES` |
 | Markets | `MON` live wall, `HEAT` market map, `MOV` movers, `HOUR` NYSE hours, `ECO` calendar |
+| Volatility | `VOL` volatility indices and your own shares; `IV` implied volatility of one share, fund or index, with the expected range. A summary on `DES` |
 | Companies | `GP` chart, `DES` profile, `FA` financials, `CN` news, `CF` SEC filings, `INS` insider trades |
 | Research | `SRCH` search, `SCR` screener, `COMP` compare, `RULE` -60% rule, `HOLD` big holders, `SQL` read-only queries |
 | News | More than 100 sources in groups. Foreign headlines are translated into English |
