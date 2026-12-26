@@ -2457,22 +2457,26 @@ def year_closes(s):
     """About fourteen months of closes, enough for one year of 20-day volatility."""
     def run():
         h = yf.Ticker(s).history(period="2y", auto_adjust=True)["Close"].dropna()
+        if h.empty:
+            raise ValueError(f"No prices for {s}")
         return [(str(d.date()), float(v)) for d, v in h.items()][-300:]
     return cached(("closes", s), 1800, run)
 
 
 def volatility_of(s, name=None, whole=False):
-    source, how = option_source(s, name)
+    source = how = read = None
+    silent = False  # Yahoo did not answer, which is not the same as having no options
     try:
+        source, how = option_source(s, name)
         read = read_options(source, whole) if source and option_dates(source) else None
     except Exception:
-        read = None
+        silent = True
     past = volatility.realised(year_closes(s))
     index, history = past_volatility(source or s)
     now = read["iv30"] if read else history[-1][1] if index and history else None
     # The rank compares like with like: an index against its own past, never against our figure.
     place = volatility.standing([v for _, v in history], history[-1][1] if index and history else now)
-    return {"symbol": s, "source": source, "how": how, "index": index and GAUGE_NAMES.get(index, index.lstrip("^")), "iv30": now, "from_index": not read and now is not None,
+    return {"symbol": s, "source": source, "how": how, "silent": silent, "index": index and GAUGE_NAMES.get(index, index.lstrip("^")), "iv30": now, "from_index": not read and now is not None,
             "move": volatility.move(now, 30) if now else None, "realised": past[-1][1] if past else None, "place": place, "least": volatility.LEAST_HISTORY,
             "options": read, "past": past, "history": history}
 
@@ -2514,14 +2518,17 @@ def volatility_rows():
         except Exception:
             return {"symbol": s, "name": names[s], "failed": True}
         o = v["options"] or {}
-        return {**{k: v[k] for k in ("symbol", "source", "how", "index", "iv30", "from_index", "move", "realised", "place")}, "name": names[s],
+        return {**{k: v[k] for k in ("symbol", "source", "how", "silent", "index", "iv30", "from_index", "move", "realised", "place")}, "name": names[s],
                 "skew": o.get("skew"), "results": o.get("results"), "results_estimated": o.get("results_estimated"), "estimated": o.get("estimated", False), "time": o.get("time")}
     return list(option_pool.map(one, list(names)[:80]))
 
 
 @app.get("/api/volatility/mine")
 def volatility_mine():
-    rows = cached(("ivmine", ",".join(sorted(followed()))), 600, volatility_rows)
+    key = ("ivmine", ",".join(sorted(followed())))
+    rows = cached(key, 600, volatility_rows)
+    if any(r.get("failed") or r.get("silent") for r in rows):
+        _cache.pop(key, None)  # an incomplete answer is not remembered, so the next request tries again
     held = {}
     for r in portfolio()["rows"]:
         if r["value"] and not r["manual"]:
