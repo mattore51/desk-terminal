@@ -4,6 +4,7 @@ The terminal itself (server.py and static/) is the same as on the computer. It i
 desk.zip when the app is built and unpacked into the app's private folder. The modules next to
 this file stand in for the libraries that do not exist on Android.
 """
+import json
 import os
 import secrets
 import shutil
@@ -20,7 +21,8 @@ NOT_HERE = {"/api/filings/": "SEC filings", "/api/insiders/": "Insider trades", 
 
 token = secrets.token_urlsafe(24)
 url = None
-starting = threading.Lock()
+server = None
+starting = threading.RLock()
 
 
 def unpack(folder):
@@ -73,6 +75,29 @@ def free_port():
     return listener
 
 
+def prepare(folder):
+    """Unpack the program and load it, without starting anything. The news widget needs only this."""
+    global server
+    with starting:
+        if server:
+            return server
+        program = unpack(folder)
+        os.environ["DESK_DATA"] = str(Path(folder) / "data")
+        sys.path.insert(0, str(program))
+        import yfinance as yf
+
+        yf.set_tz_cache_location(str(Path(folder) / "yfinance"))
+        import server as terminal
+
+        terminal.updater.available = lambda: None  # a new version arrives as a new Android package
+
+        def no_filing_marks(symbol, zone):  # the "Filings" marks on the price chart
+            raise terminal.HTTPException(501, "SEC filings are not in the phone version yet.")
+        terminal.filing_marks = no_filing_marks
+        server = terminal
+        return server
+
+
 def start(folder):
     """Start the server once and return the address of its page. Android may call this again.
 
@@ -82,26 +107,16 @@ def start(folder):
     with starting:
         if url:
             return url
-        program = unpack(folder)
+        terminal = prepare(folder)
+        import uvicorn
+
         listener = free_port()
         port = listener.getsockname()[1]
-        os.environ["DESK_DATA"] = str(Path(folder) / "data")
         os.environ["DESK_PORT"] = str(port)
-        sys.path.insert(0, str(program))
-        import uvicorn
-        import yfinance as yf
-
-        yf.set_tz_cache_location(str(Path(folder) / "yfinance"))
-        import server
-
-        server.updater.available = lambda: None  # a new version arrives as a new Android package
-
-        def no_filing_marks(symbol, zone):  # the "Filings" marks on the price chart
-            raise server.HTTPException(501, "SEC filings are not in the phone version yet.")
-        server.filing_marks = no_filing_marks
-        server.hub.start()
-        threading.Thread(target=server.watch_alerts, daemon=True).start()
-        web = uvicorn.Server(uvicorn.Config(guard(server.app), log_level="warning", loop="asyncio", http="h11", ws="none", lifespan="off"))
+        terminal.PORT, terminal.URL = port, f"http://127.0.0.1:{port}"  # requests are checked against it
+        terminal.hub.start()
+        threading.Thread(target=terminal.watch_alerts, daemon=True).start()
+        web = uvicorn.Server(uvicorn.Config(guard(terminal.app), log_level="warning", loop="asyncio", http="h11", ws="none", lifespan="off"))
         threading.Thread(target=web.run, kwargs={"sockets": [listener]}, daemon=True).start()
         for _ in range(200):
             if web.started:
@@ -111,3 +126,20 @@ def start(folder):
             raise RuntimeError("The local server did not start")
         url = f"http://127.0.0.1:{port}/?key={token}"
         return url
+
+
+def widget_news(folder):
+    """The headlines for the Home screen widget, as JSON, following the choices made in Customize."""
+    terminal = prepare(folder)
+    prefs = terminal.ui_settings()
+    choice = prefs.get("widgetNews", "All")
+    if choice == "My shares":
+        found = terminal.news_mine()
+    elif choice in terminal.research.TOPICS:
+        found = terminal.topic_news(choice)
+    else:
+        found = terminal.news()
+    names = prefs.get("names") if isinstance(prefs.get("names"), dict) else {}
+    items = [{"title": n["title"], "url": n["url"], "source": n["source"], "time": n["time"], "from": n.get("from", ""),
+              "symbols": [(names.get(s) or {}).get("code") or s for s in n["symbols"][:3]]} for n in found["items"][:60]]
+    return json.dumps({"items": items, "text": prefs.get("widgetText", "normal")})

@@ -13,6 +13,11 @@ in a WebView. It starts empty; "Import export file" on `PORT` loads a file saved
 - `duckdb.py`, `openbb.py`, `edgar.py` in the same folder stand in for libraries with no Android build:
   SQLite instead of DuckDB, yfinance instead of OpenBB, and no `edgartools`.
 - `MainActivity.java` shows the page, opens articles in the browser and handles the file picker and saving.
+- `static/phone.js` and `static/phone.css` are the phone layout. They act only inside the app (`window.DeskAndroid`);
+  `phone.js` wraps functions of `app.js`, so look at it after renaming any of them.
+- `NewsWidget.java`, `NewsService.java` and `OpenLink.java` are the Home screen widget. The list is filled by
+  `desk.widget_news`, which loads `server.py` without starting the server. Android calls it about every 30 minutes,
+  when the app is closed and from the refresh button.
 - `patch_curl.py` lets `curl_cffi` use the older `cffi` available on Android.
 
 A change to the server must keep working with these stand-ins (SQLite, pydantic 1, pandas 2.1).
@@ -23,6 +28,7 @@ A change to the server must keep working with these stand-ins (SQLite, pydantic 
 - Price alerts ring only while the app is open (see `ROADMAP.md`).
 - Updates arrive as a new package, not from GitHub by themselves.
 - No desktop welcome screen.
+- A layout of its own, and a Home screen widget with the news.
 
 ## Build
 

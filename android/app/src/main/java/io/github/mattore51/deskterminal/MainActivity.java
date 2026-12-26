@@ -1,9 +1,12 @@
 package io.github.mattore51.deskterminal;
 
 import android.app.Activity;
+import android.appwidget.AppWidgetManager;
 import android.content.ActivityNotFoundException;
+import android.content.ComponentName;
 import android.content.Intent;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.util.Base64;
 import android.webkit.JavascriptInterface;
@@ -34,7 +37,7 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         web = new WebView(this);
-        web.setBackgroundColor(0xFF000000);
+        web.setBackgroundColor(0xFF0A0E16);
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
@@ -69,7 +72,7 @@ public class MainActivity extends Activity {
 
         // Keep the page clear of the status bar, the navigation bar and the keyboard.
         FrameLayout frame = new FrameLayout(this);
-        frame.setBackgroundColor(0xFF000000);
+        frame.setBackgroundColor(0xFF0A0E16);
         frame.setFitsSystemWindows(true);
         frame.addView(web);
         setContentView(frame);
@@ -89,7 +92,7 @@ public class MainActivity extends Activity {
     }
 
     private void show(String body) {
-        String html = "<meta name='viewport' content='width=device-width'><body style='background:#000;color:#ccc;font-family:sans-serif;padding:24px'>" + body;
+        String html = "<meta name='viewport' content='width=device-width'><body style='background:#0a0e16;color:#ccc;font-family:sans-serif;padding:24px'>" + body;
         web.loadData(Base64.encodeToString(html.getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP), "text/html; charset=utf-8", "base64");
     }
 
@@ -100,6 +103,23 @@ public class MainActivity extends Activity {
         Intent create = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                 .setType("application/json").putExtra(Intent.EXTRA_TITLE, name);
         runOnUiThread(() -> startActivityForResult(create, SAVE_FILE));
+    }
+
+    /** Called by the page: offer to put the news widget on the Home screen. */
+    @JavascriptInterface
+    public void addWidget() {
+        runOnUiThread(() -> {
+            AppWidgetManager manager = getSystemService(AppWidgetManager.class);
+            if (Build.VERSION.SDK_INT < 26 || !manager.isRequestPinAppWidgetSupported()
+                    || !manager.requestPinAppWidget(new ComponentName(this, NewsWidget.class), null, null))
+                Toast.makeText(this, "Touch and hold the Home screen, then Widgets, Desk Terminal", Toast.LENGTH_LONG).show();
+        });
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        NewsWidget.refresh(this);  // show the choices just made in Customize
     }
 
     @Override
@@ -125,6 +145,9 @@ public class MainActivity extends Activity {
     @Override
     @SuppressWarnings("deprecation")
     public void onBackPressed() {
-        moveTaskToBack(true);  // leave the terminal running, as when a computer window is minimised
+        // First back inside the page; from the first page, leave the terminal running in the background.
+        web.evaluateJavascript("window.phoneBack ? window.phoneBack() : false", went -> {
+            if (!"true".equals(went)) moveTaskToBack(true);
+        });
     }
 }

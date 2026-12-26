@@ -18,5 +18,19 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- The news widget: its frame, the service that fills the list, and what a tap on a headline opens. -->
+        <receiver android:name=".NewsWidget" android:label="@string/widget_name" android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/news_widget" />
+        </receiver>
+        <service android:name=".NewsService" android:exported="false" android:permission="android.permission.BIND_REMOTEVIEWS" />
+        <activity
+            android:name=".OpenLink"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay" />
     </application>
 </manifest>
