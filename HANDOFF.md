@@ -8,6 +8,12 @@ Tested on Linux: unit tests, desktop and phone width, update from 2.4.1 with pos
 
 The latest GitHub Release is still `v2.4.0`; a new installation from it updates itself at its first start. Claude sessions get error 403 on releases, so the owner (or ChatGPT) publishes `v2.5.0` on the merge commit `4d28b9b` with `DeskTerminal-2.5.0-Windows.zip`.
 
+## Android app and import of the export file (pull request 14, not merged)
+The whole terminal runs inside `android/` (see `android/README.md`). `server.py` has `POST /api/export/restore` and `PORT` has **Import export file**; both reach Windows only after a merge with a higher `VERSION`. The safety copy made before an import does not cover `alerts` and `isins`.
+Tested on Linux: unit tests with the desktop libraries and with the phone's library versions plus the Android stand-ins, the pages at phone width against the server as the app starts it, import and export with invented data, data kept after a restart and a changed package. The package is built and signed; its native libraries resolve.
+Not tested: any Android device or emulator, Windows, the SEC document search, an update from 2.13.0 to the next desktop version (needed before merging).
+Next: price alerts while the app is closed (`ROADMAP.md`).
+
 ## 2.13.0 (pull request 13, approved by the owner on 2026-12-26)
 **Export portfolio** on `PORT` (`/api/export`, format in `EXPORT.md`). `app.py` now allows downloads in the window, which pywebview blocks by default. The Android app is meant to restore this file.
 Tested on Linux, desktop and phone width, and an update from 2.12.0. Not tested: Windows (including the save dialog of the window), a real phone.

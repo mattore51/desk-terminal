@@ -1,18 +1,37 @@
-# Android trial
+# Desk Terminal for Android
 
-A first test of Desk Terminal running on an Android phone by itself, with no computer.
-It shows live prices for a few symbols and a list of checks. It is not the full terminal
-and it does not read or write any Windows data. The Windows app does not use this folder.
+The whole terminal running on the phone, with no computer. It runs the same `server.py` and
+`static/` as the Windows app inside an Android package (Chaquopy, Python 3.13) and shows the page
+in a WebView. It starts empty; "Import export file" on `PORT` loads a file saved with
+"Export portfolio". The two copies do not sync.
 
-- `app/src/main/python/trial.py`: local server and SQLite list; the price stream is the shared `live.py`.
-- `MainActivity.java`: starts Python and shows the page.
-- `patch_curl.py`: lets `curl_cffi` use the older `cffi` available on Android (checked on Linux only).
+## How it is put together
 
-Build (JDK 17+, Gradle 8.14, Android SDK 35, Python 3.13 on the PATH):
+- At build time the shared `*.py`, `static/`, `VERSION` and `sectors.json` are packed into `desk.zip`.
+- `app/src/main/python/desk.py` unpacks it, starts the server on `127.0.0.1` and returns the page address.
+  Other apps can reach a local port, so only the page holding the key of this launch gets in.
+- `duckdb.py`, `openbb.py`, `edgar.py` in the same folder stand in for libraries with no Android build:
+  SQLite instead of DuckDB, yfinance instead of OpenBB, and no `edgartools`.
+- `MainActivity.java` shows the page, opens articles in the browser and handles the file picker and saving.
+- `patch_curl.py` lets `curl_cffi` use the older `cffi` available on Android.
+
+A change to the server must keep working with these stand-ins (SQLite, pydantic 1, pandas 2.1).
+
+## Differences from the Windows app
+
+- SEC filings, insider trades and large holders are not available.
+- Price alerts ring only while the app is open (see `ROADMAP.md`).
+- Updates arrive as a new package, not from GitHub by themselves.
+- No desktop welcome screen.
+
+## Build
+
+JDK 17+, Gradle 8.14, Android SDK 35, Python 3.13 on the PATH:
 
     ANDROID_HOME=<sdk> gradle -p android assembleRelease
 
 Set `DESK_KEYSTORE` and `DESK_KEYSTORE_PASSWORD` to sign with a private key (alias `desk`).
-An update installs over the old app only if it is signed with the same key. Never commit the key.
+An update installs over the old app only if it is signed with the same key and `versionCode`
+(in `app/build.gradle`) is not lower. Never commit the key.
 
 The package is 64-bit ARM only (`arm64-v8a`), Android 7 or newer.

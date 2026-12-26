@@ -2,6 +2,12 @@
 
 Newest first. The version number lives in `VERSION` and must be `MAJOR.MINOR.PATCH`.
 
+## Unreleased
+
+### Added
+- A first version of the Android app (`android/`), which runs the terminal on the phone with no computer.
+- **Import export file** on the portfolio page replaces the data with a file saved by Export portfolio, after a confirmation. A safety copy of the previous data is made first (alerts and matched ISINs are not part of it).
+
 ## 2.13.0 - 2026-12-26
 
 ### Added

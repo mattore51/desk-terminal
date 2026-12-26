@@ -3,7 +3,7 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <application
         android:name="com.chaquo.python.android.PyApplication"
-        android:label="Desk Terminal Trial"
+        android:label="Desk Terminal"
         android:icon="@drawable/icon"
         android:allowBackup="false"
         android:networkSecurityConfig="@xml/network">

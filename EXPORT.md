@@ -15,6 +15,8 @@
 
 A reader must check `format`, refuse a `version` higher than it knows and ignore unknown keys. `version` changes only when an existing field changes meaning or disappears; new fields and tables do not change it.
 
+**Import export file** on the same page reads this file back (`/api/export/restore`): it replaces every `data` table with the file's one, lays the file's preferences over the current ones and gives rows new ids.
+
 ## Conventions
 
 - Dates are `YYYY-MM-DD`. Times in `fired` are seconds since 1970 (UTC).

@@ -2129,6 +2129,85 @@ def export_portfolio():
             "exported_at": datetime.now().astimezone().isoformat(timespec="seconds"), "data": data, "preferences": preferences}
 
 
+# What each field of an export file must hold, and the fields a row cannot do without.
+NUMBERS = {"id", "quantity", "cost_eur", "manual_price_eur", "turbo_side", "turbo_ratio", "turbo_start", "amount_eur", "amount",
+           "pos", "level", "fired", "fired_price"}
+DATES = {"manual_date", "date", "since", "updated"}
+NEEDED = {"positions": ("platform", "symbol", "quantity"), "trades": ("platform", "symbol", "date", "side", "quantity"),
+          "watchlist": ("symbol",), "holding_since": ("platform", "symbol", "since"),
+          "holdings": ("platform", "name", "kind", "currency", "amount"), "alerts": ("symbol", "kind", "level"),
+          "isins": ("isin", "symbol")}
+UNIQUE = {"positions": ("platform", "symbol"), "watchlist": ("symbol",), "holding_since": ("platform", "symbol"), "isins": ("isin",)}
+
+
+def read_export(body):
+    """The rows of an export file, all checked before anything is written."""
+    bad = HTTPException(400, "This is not a complete Desk Terminal export file. Nothing was changed.")
+    if not isinstance(body, dict) or body.get("format") != "desk-terminal-export":
+        raise HTTPException(400, "This is not a Desk Terminal export file.")
+    version, data, preferences = body.get("version"), body.get("data"), body.get("preferences", {})
+    if type(version) is not int or version > EXPORT_VERSION:
+        raise HTTPException(400, "This file comes from a newer Desk Terminal. Update this one first.")
+    if not isinstance(data, dict) or not isinstance(preferences, dict):
+        raise bad
+    tables = {}
+    for table, listed in EXPORTED.items():
+        columns, rows, seen = listed.split(", "), data.get(table, []), set()
+        if not isinstance(rows, list):
+            raise bad
+        if "id" in columns and all(isinstance(r, dict) and type(r.get("id")) is int for r in rows):
+            rows = sorted(rows, key=lambda r: r["id"])  # keeps the order of the entries
+        columns = [c for c in columns if c != "id"]  # new numbers are given here, so later entries never repeat one
+        tables[table] = (columns, [])
+        for row in rows:
+            if not isinstance(row, dict) or any(row.get(c) in (None, "") for c in NEEDED[table]):
+                raise bad
+            for c in columns:
+                v = row.get(c)
+                if v is None:
+                    continue
+                if c in NUMBERS:
+                    if type(v) not in (int, float) or not math.isfinite(v):
+                        raise bad
+                elif c == "seen":
+                    if not isinstance(v, bool):
+                        raise bad
+                elif not isinstance(v, str) or len(v) > 300:
+                    raise bad
+                elif c in DATES:
+                    try:
+                        date.fromisoformat(v)
+                    except ValueError:
+                        raise bad
+            if table in UNIQUE:
+                key = tuple(row[c] for c in UNIQUE[table])
+                if key in seen:
+                    raise bad
+                seen.add(key)
+            tables[table][1].append([row.get(c) for c in columns])
+    return tables, preferences
+
+
+@app.post("/api/export/restore")
+def import_export_file(body: dict = Body()):
+    """Put the content of an export file in place of the present data. A copy of the portfolio is kept."""
+    tables, preferences = read_export(body)
+    merged = json.dumps({**ui_settings(), **preferences})
+    if len(merged) > 30000:
+        raise HTTPException(400, "Too many settings in this file. Nothing was changed.")
+    with db_lock:
+        back_up()
+        put_setting("example", "")
+        for table, (columns, rows) in tables.items():
+            sql(f"delete from {table}")
+            for row in rows:
+                sql(f"insert into {table}({', '.join(columns)}) values({','.join('?' * len(columns))})", row)
+        sql("delete from visits")
+        put_setting("own", "1")
+        put_setting("ui", merged)
+    return {"positions": len(tables["positions"][1]), "holdings": len(tables["holdings"][1])}
+
+
 # ---------------------------------------------------------------- look inside the funds
 
 def fund_data(s, name):
