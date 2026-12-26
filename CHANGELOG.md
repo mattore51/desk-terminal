@@ -2,6 +2,11 @@
 
 Newest first. The version number lives in `VERSION` and must be `MAJOR.MINOR.PATCH`.
 
+## 2.13.0 - 2026-12-26
+
+### Added
+- An **Export portfolio** button on the portfolio page saves one file with everything you entered: positions, purchases and sales, cash and other holdings, closed results, watchlist, alerts and preferences. The format is described in `EXPORT.md`. The file holds real amounts, so keep it private.
+
 ## 2.12.0 - 2026-12-25
 
 ### Changed
