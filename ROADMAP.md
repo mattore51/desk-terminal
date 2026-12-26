@@ -11,7 +11,7 @@ Priorities, not promises. The owner decides what is built. Move finished items t
 - A Windows check of `INSTALL APP.bat` from a clean machine.
 
 ## Later
-- Import of the old binary `.xls` format, dividends and futures.
+- Import of the old binary `.xls` format, the dividend rows of broker files, and futures.
 - Clearer messages and fallbacks when Yahoo throttles the market map and the screener.
 - Updates that remove files no longer used.
 - Choose a license.

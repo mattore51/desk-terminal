@@ -58,6 +58,7 @@ import examples
 import importer
 import nyse
 import research
+import dividends
 import since
 import updater
 import xray
@@ -136,7 +137,12 @@ sql("create table if not exists backups(saved double primary key, data varchar)"
 
 sql("create table if not exists example_positions as select * from positions limit 0")
 sql("create table if not exists isins(isin varchar primary key, symbol varchar)")
+# Cash and whatever else has no market price. A table of its own, so earlier versions are not disturbed.
+sql("create sequence if not exists holding_id")
+sql("""create table if not exists holdings(id integer default nextval('holding_id'), platform varchar, name varchar, kind varchar,
+    currency varchar, amount double, cost_eur double, updated date)""")
 
+sql("create table if not exists holding_since(platform varchar, symbol varchar, since date, primary key(platform, symbol))")
 sql("create sequence if not exists visit_id")
 sql("create table if not exists visits(id integer default nextval('visit_id'), seen double, data varchar)")
 
@@ -448,6 +454,12 @@ def board_trends(symbols: str, period: str):
     return dict(pool.map(one, want))
 
 
+def stand_ins():
+    """A short code, with an asterisk, for positions that are only known by an ISIN but follow something known."""
+    rows = sql(f"select symbol, name, turbo_symbol from {shown()}")
+    return {s: c for s, name, under in rows if (c := xray.stand_in(s, name, under))}
+
+
 @app.get("/api/board")
 def board(layout: bool = False):
     watch = sql("select symbol, name from watchlist order by pos, symbol")
@@ -457,6 +469,7 @@ def board(layout: bool = False):
     book = {} if layout else quotes([s for _, g in MARKETS for s, _ in g] + [s for s, _ in watch + mine + own])
     row = lambda s, n: {**(book.get(s) or {"symbol": s, "price": None}), "label": n}
     return {
+        "codes": stand_ins(),
         "example": examples.EXAMPLES[setting("example")][0] if setting("example") else None,
         "markets": [{"title": t, "rows": [row(s, n) for s, n in g]} for t, g in MARKETS],
         "watchlist": [row(s, n) for s, n in watch],
@@ -616,6 +629,168 @@ def period_base(closes, period, first_day=None):
     return {"base": float(close), "since": str(day)} if close > 0 else {}
 
 
+# ---------------------------------------------------------------- dividends
+
+def dividend_data(s):
+    """What Yahoo knows about the dividends of a listing, refreshed every six hours."""
+    def run():
+        t = yf.Ticker(s)
+        h = t.history(period="max", auto_adjust=False, actions=True)
+        if not len(h):
+            raise ValueError("no history")
+        unit = (t.get_history_metadata() or {}).get("currency") or "EUR"
+        currency, scale = dividends.UNITS.get(unit, (unit, 1))
+        column = lambda name, k: [(i.date(), float(v) * k) for i, v in h[name].items() if v > 0] if name in h else []
+        out = {"currency": currency, "pays": column("Dividends", scale), "splits": column("Stock Splits", 1), "next_ex": None, "pay_date": None}
+        if out["pays"] and out["pays"][-1][0] > date.today() - timedelta(days=400):
+            try:
+                c = t.calendar or {}
+                out["next_ex"], out["pay_date"] = c.get("Ex-Dividend Date"), c.get("Dividend Date")
+            except Exception:
+                pass  # many listings have no calendar
+        return out
+    return cached(("div", s), 6 * 3600, run)
+
+
+def dividend_tax():
+    """The share of each dividend withheld as tax, as set in Customize."""
+    try:
+        v = float(str(ui_settings().get("dividendTax") or 0).replace(",", "."))
+    except ValueError:
+        return 0.0
+    return min(100.0, max(0.0, v)) if math.isfinite(v) else 0.0
+
+
+def dividend_report(table, only=None):
+    """Dividends of every holding of a table, in euro, including positions since sold."""
+    holdings, trades = {}, {}
+    for platform, s, name, qty, manual in sql(f"select platform, symbol, name, quantity, manual_price_eur from {table} order by platform, symbol"):
+        if manual is None:
+            holdings[platform, s] = [name, qty]
+    if table == "positions":
+        for platform, s, name, day, side, qty in sql("select platform, symbol, name, date, side, quantity from trades order by date, id"):
+            trades.setdefault((platform, s), []).append((day, side, qty))
+            holdings.setdefault((platform, s), [name, 0.0])
+        since_of = {(p, s): d for p, s, d in sql("select platform, symbol, since from holding_since")}
+    else:
+        start = date.fromisoformat(setting("example_date") or str(date.today()))
+        since_of = {k: start for k in holdings}
+    if only:
+        holdings = {k: v for k, v in holdings.items() if k[1] == only}
+
+    def fetch(s):
+        try:
+            d = dividend_data(s)
+            if d["pays"]:
+                euro_on(d["currency"], date.today())  # fails here rather than half way through
+            return s, d
+        except Exception:
+            return s, None
+    found = dict(pool.map(fetch, sorted({s for _, s in holdings})))
+
+    today, keep = date.today(), 1 - dividend_tax() / 100
+    rows, payments, failed = [], [], set()
+    for (platform, s), (name, qty) in holdings.items():
+        d, mine = found[s], trades.get((platform, s), [])
+        if d is None:
+            failed.add(s)
+            continue
+        if not d["pays"]:
+            continue
+        since_day = since_of.get((platform, s))
+        row = {"platform": platform, "symbol": s, "name": name, "quantity": qty, "received": 0.0, "pending": 0.0, "since": clean(since_day),
+               "currency": d["currency"], "year_per_share": dividends.last_year(d["pays"], today)}
+        base = dividends.untraced(qty, mine, d["splits"])
+        row["untraced"] = base
+        # After a split the recorded purchases add up to more shares than the position shows.
+        net = sum((q if side == "buy" else -q) * dividends.factor(d["splits"], day) for day, side, q in mine)
+        row["check_split"] = bool(net > qty * (1 + 1e-6) + 1e-6 and any(day > mine[0][0] for day, _ in d["splits"]))
+        row["needs_date"] = bool(base and not since_day and row["year_per_share"])
+        try:
+            row["yearly"] = qty * row["year_per_share"] * euro_on(d["currency"], today) * keep
+            for e in dividends.events(d, qty, mine, since_day, today):
+                euro = e["amount"] * euro_on(d["currency"], min(e["ex"], today)) * keep
+                pending = e["status"] in ("due", "announced")
+                row["pending" if pending else "received"] += euro
+                payments.append({"platform": platform, "symbol": s, "name": name, "currency": d["currency"], "euro": euro,
+                                 **{k: e[k] for k in ("shares", "per_share", "status", "estimated")}, "ex": str(e["ex"]), "pay": clean(e["pay"])})
+        except Exception:
+            failed.add(s)
+            continue
+        if qty > 0 or row["received"] or row["pending"]:
+            rows.append(row)
+    payments.sort(key=lambda p: p["ex"], reverse=True)
+    total = lambda k: sum(r[k] for r in rows)
+    return {"rows": rows, "payments": payments, "failed": sorted(failed), "tax": dividend_tax(), "received": total("received"),
+            "pending": total("pending"), "yearly": total("yearly"), "needs_date": sum(r["needs_date"] for r in rows)}
+
+
+@app.get("/api/dividends")
+def my_dividends():
+    return dividend_report(shown())
+
+
+@app.post("/api/dividends/since")
+def held_since(body: dict = Body()):
+    """Since when the shares without a recorded purchase have been held."""
+    platform, s = str(body.get("platform", "")).strip()[:40], sym(body.get("symbol"))
+    if not body.get("since"):
+        sql("delete from holding_since where platform=? and symbol=?", [platform, s])
+        return {"ok": True}
+    try:
+        day = date.fromisoformat(str(body["since"]))
+        if not date(1900, 1, 1) <= day <= date.today():
+            raise ValueError
+    except ValueError:
+        raise HTTPException(400, "Write a date that is not in the future.")
+    sql("insert or replace into holding_since values(?,?,?)", [platform, s, day])
+    return {"ok": True}
+
+
+@app.get("/api/dividends/{s}")
+def company_dividends(s: str):
+    """The dividends of any listing, and what the user's own holding of it received."""
+    s = sym(s)
+    try:
+        d = dividend_data(s)
+    except Exception:
+        raise HTTPException(404, "No dividend data for this symbol.")
+    today = date.today()
+    pays = [(day, v) for day, v in d["pays"] if day <= today]
+    years = Counter()
+    for day, v in pays:
+        years[day.year] += v
+    per_year = dividends.last_year(pays, today)
+    out = {"currency": d["currency"], "payments": [[str(day), v] for day, v in pays[::-1][:12]], "years": sorted(years.items(), reverse=True)[:6],
+           "year_per_share": per_year, "yield": None, "next_ex": None, "pay_date": None, "mine": None}
+    if d["next_ex"] and d["next_ex"] >= today:
+        out["next_ex"] = str(d["next_ex"])
+    if d["pay_date"] and d["pay_date"] >= today:
+        out["pay_date"] = str(d["pay_date"])
+    try:
+        q = quote(s)
+        if per_year and q["currency"] == d["currency"] and q["price"]:
+            out["yield"] = per_year / q["price"] * 100
+    except Exception:
+        pass
+    mine = dividend_report("positions", s)
+    if mine["rows"]:
+        out["mine"] = {k: mine[k] for k in ("received", "pending", "yearly", "needs_date", "tax")}
+    return out
+
+
+def with_dividends(s, out):
+    """Add the dividends per share that went ex after the start of the period."""
+    if "since" not in out:
+        return out
+    try:
+        start = date.fromisoformat(out["since"])
+        out["dividends"] = sum(v for day, v in dividend_data(s)["pays"] if start < day <= date.today())
+    except Exception:
+        pass  # the price change still shows
+    return out
+
+
 @app.get("/api/chart/{s}")
 def chart(s: str, range: str = "1Y", tz: str = "America/New_York", candle: str = "auto"):
     s, zone = sym(s), time_zone(tz)
@@ -647,6 +822,7 @@ def chart(s: str, range: str = "1Y", tz: str = "America/New_York", candle: str =
             if range not in ("LIVE", "1D"):
                 try:
                     out.update(period_base(daily(s)["close"], range, first_day))
+                    with_dividends(s, out)
                 except Exception:
                     pass  # the chart still works, with the day's change only
             return out
@@ -660,7 +836,7 @@ def chart(s: str, range: str = "1Y", tz: str = "America/New_York", candle: str =
         days = pd.to_datetime(pd.Series(df.index))
         first = (days - pd.to_timedelta(days.dt.weekday, unit="D") if candle == "1w" else days.dt.to_period("M").dt.to_timestamp()).dt.date.to_numpy()
         df = df.groupby(first).agg(open=("open", "first"), high=("high", "max"), low=("low", "min"), close=("close", "last"), volume=("volume", "sum"))
-    return {"intraday": False, "size": candle if candle in ("1w", "1mo") else "1d", "ath": ath, "ath_date": ath_date, **since,
+    return {"intraday": False, "size": candle if candle in ("1w", "1mo") else "1d", "ath": ath, "ath_date": ath_date, **with_dividends(s, since),
             "bars": [[str(i), clean(r.open), clean(r.high), clean(r.low), clean(r.close), clean(r.volume)]
                      for i, r in zip(df.index, df.itertuples())]}
 
@@ -695,6 +871,78 @@ def profile(s: str):
     out = cached(("p", s), 3600, run)
     if not out.get("market_cap"):  # Yahoo sent only a part: ask again in a minute
         _cache[("p", s)] = (time.time() - 3540, out)
+    return out
+
+
+# ---------------------------------------------------------------- quick details next to a name
+
+def in_euro(value, currency):
+    """An amount of the company's currency in euro, or None without an exchange rate."""
+    if not value or not currency:
+        return None
+    code = "GBP" if currency == "GBp" else currency  # London quotes pence but reports market values in pounds
+    try:
+        rate = fx_to_eur(code, {} if code == "EUR" else {f"EUR{code}=X": quote(f"EUR{code}=X")})
+    except Exception:
+        return None
+    return value * rate if rate else None
+
+
+def holder_list(table):
+    if table is None or not len(table):
+        return []
+    rows = [{"name": x["Holder"], "pct": clean(x["pctHeld"] * 100)} for x in table.head(8).to_dict("records")]
+    return [r for r in rows if r["pct"] is not None]
+
+
+def fund_peek(s, name, info):
+    d = fund_data(s, name)
+    rows = sorted(d["rows"], key=lambda r: -r["weight"])[:10] if d else []
+    return {"kind": "fund", "name": name, "currency": info.get("currency"),
+            "assets": clean(info.get("totalAssets")), "assets_eur": in_euro(clean(info.get("totalAssets")), info.get("currency")),
+            "cost": clean(info.get("netExpenseRatio")),  # Yahoo gives a percentage
+            "category": info.get("category"), "family": info.get("fundFamily"),
+            "holdings": d and {"rows": [{"name": r["name"], "symbol": r.get("symbol"), "weight": r["weight"]} for r in rows],
+                               "issuer": d["issuer"], "date": d["date"], "count": d["count"]}}
+
+
+@app.get("/api/peek/{s}")
+def peek(s: str):
+    """A short summary of one security: its figures and who holds it, or what a fund holds."""
+    s = sym(s)
+
+    def run():
+        name = quote_name(s) or s
+        thing = xray.asset(s, name)
+        if thing:
+            return {"kind": "other", "about": f"This follows {thing[0]}, not a company, so there are no accounts or shareholders."}
+        t = yf.Ticker(s)
+        try:
+            info = t.info or {}
+        except Exception:
+            info = {}
+        kind = info.get("quoteType")
+        if kind in ("ETF", "MUTUALFUND") or s in xray.FUNDS:
+            return fund_peek(s, info.get("longName") or name, info)
+        if kind and kind != "EQUITY":
+            return {"kind": "other", "about": "This is not a company, so there are no accounts or shareholders."}
+        out = dict(profile(s))
+        out["kind"] = "company"
+        out["currency"] = info.get("currency") or out.get("currency")
+        out["market_cap_eur"] = in_euro(out.get("market_cap"), out["currency"])
+        share = lambda k: None if info.get(k) is None else clean(info[k] * 100)
+        out["insiders_pct"], out["institutions_pct"] = share("heldPercentInsiders"), share("heldPercentInstitutions")
+        out.pop("holders", None)
+        out.pop("long_description", None)
+        try:
+            out["institutions"], out["funds"] = holder_list(t.institutional_holders), holder_list(t.mutualfund_holders)
+        except Exception:
+            out["institutions"], out["funds"] = [], []
+        return out
+    out = cached(("peek", s), 3600, run)
+    partial = (out["kind"] == "company" and not out.get("market_cap")) or (out["kind"] == "fund" and not out["holdings"])
+    if partial:  # Yahoo or the issuer sent only a part: ask again in a minute
+        _cache[("peek", s)] = (time.time() - 3540, out)
     return out
 
 
@@ -1265,6 +1513,8 @@ def valued(table):
                   from {table} order by platform, symbol""")
     book = quotes([r[1] for r in rows if r[5] is None] + [r[7] for r in rows if r[7]])
     need = {q["currency"] for q in book.values() if q and q["currency"] not in (None, "EUR")}
+    others = sql("select id, platform, name, kind, currency, amount, cost_eur, updated from holdings order by platform, name") if table == "positions" else []
+    need |= {r[4] for r in others if r[4] != "EUR"}
     book |= quotes([f"EUR{c}=X" for c in need])
     out = []
     for platform, s, name, qty, cost, manual, manual_date, under, side, ratio, start in rows:
@@ -1286,8 +1536,31 @@ def valued(table):
                 r["rate"] = rate
                 r["value"] = qty * q["price"] * rate
                 r["day"] = qty * q["change"] * rate if q["change"] is not None else None
+        r["money"] = (xray.asset(s, name) or ("", ""))[1] == "Money market"
         out.append(r)
-    return out
+    return out + [holding_row(r, book) for r in others]
+
+
+def holding_row(row, book):
+    """A holding counts one unit of its currency at a time: only the exchange rate can move it."""
+    number, platform, name, kind, currency, amount, cost, updated = row
+    rate = fx_to_eur(currency, book)
+    common = {"platform": platform, "symbol": f"@{number}", "id": number, "kind": kind, "label": HOLDING_KINDS.get(kind, "Other"), "name": name,
+              "quantity": amount, "manual": True, "manual_date": clean(updated), "manual_price": None, "currency": currency, "pct": None, "time": None}
+    if kind == "closed":  # already gone from the accounts: a result, not something held. Its euro amount stays as recorded.
+        return {**common, "cost": 0.0, "value": 0.0, "result": cost, "price": None, "rate": 1, "day": None, "money": False}
+    day = None
+    if rate and currency != "EUR":
+        q = book[f"EUR{currency}=X"]
+        if q.get("change") is not None and q["price"] != q["change"]:
+            day = amount * (rate - 1 / (q["price"] - q["change"]))
+    return {**common, "cost": cost, "price": 1.0, "money": kind in BALANCES or kind == "money",
+            "value": amount * rate if rate else None, "day": day, "rate": rate or 1}
+
+
+BALANCES = ("cash", "deposit")
+HOLDING_KINDS = {"cash": "Cash", "money": "Money market", "deposit": "Deposit account", "bond": "Bond", "pension": "Pension fund", "other": "Other (derivatives and more)", "closed": "Closed gain or loss"}
+SIGNED = ("other", "closed")  # these may be below zero
 
 
 @app.get("/api/portfolio")
@@ -1295,7 +1568,7 @@ def portfolio():
     out = valued(shown())
     example = setting("example")
     return {"rows": out, "example": example and {"id": example, "name": examples.EXAMPLES[example][0], "about": examples.EXAMPLES[example][1], "date": setting("example_date"),
-                                                 "own": sql("select count(*) from positions")[0][0]}}
+                                                 "years": int(setting("example_years") or 1), "own": sql("select count(*) from positions")[0][0]}}
 
 
 # ---------------------------------------------------------------- since the last visit
@@ -1308,7 +1581,9 @@ def snapshot_now():
     """The user's own positions and entries as they are now. Never an example."""
     positions = []
     for r in valued("positions"):
-        note = "estimated" if r.get("turbo") else "typed price" if r["manual"] else "delayed" if r["symbol"].endswith("=F") else ""
+        if r.get("kind") == "closed":
+            continue
+        note = "" if r.get("kind") else "estimated" if r.get("turbo") else "typed price" if r["manual"] else "delayed" if r["symbol"].endswith("=F") else ""
         positions.append({"platform": r["platform"], "symbol": r["symbol"], "name": r["name"], "quantity": r["quantity"], "currency": r["currency"],
                           "price": r["price"] if r["value"] is not None else None, "rate": r["rate"], "time": r["time"], "note": note})
     trades = [{"platform": p, "symbol": s, "name": n, "date": str(d), "side": side, "quantity": q, "euro": e}
@@ -1361,7 +1636,11 @@ def since_last_visit():
         return {**out, "then": None}
     then = rows[0][2]
     day = datetime.fromtimestamp(then["taken"]).date().isoformat()
-    return {**out, "then": then["taken"], **since.compare(then, now, day)}
+    try:
+        paid = [p["euro"] for p in dividend_report("positions")["payments"] if day < p["ex"] <= date.today().isoformat()]
+    except Exception:
+        paid = None
+    return {**out, "then": then["taken"], "dividends": None if paid is None else sum(paid), **since.compare(then, now, day)}
 
 
 # ---------------------------------------------------------------- example portfolios
@@ -1381,17 +1660,31 @@ def show_example(body: dict = Body()):
     if which not in examples.EXAMPLES:
         raise HTTPException(404, "Unknown example.")
     name, _, parts = examples.EXAMPLES[which]
-    start = date.today() - timedelta(days=365)
+    years = body.get("years", examples.YEARS[0])
+    if years not in examples.YEARS:
+        raise HTTPException(400, "Choose 1, 5 or 10 years.")
+    today = date.today()
+    start = today.replace(year=today.year - years, day=min(today.day, 28) if today.month == 2 else today.day)
+
+    def bought(part):
+        fund = part[0]
+        try:
+            return fund, price_on(fund[0], start)[0]
+        except IndexError:  # no prices that far back: the fund did not exist yet
+            if fund[0] not in examples.OLDER:
+                raise
+            fund = examples.OLDER[fund[0]]
+            return fund, price_on(fund[0], start)[0]
     try:
-        euro = examples.START * eur_rate("USD", start)
-        prices = list(pool.map(lambda part: price_on(part[0][0], start)[0], parts))
+        funds = list(pool.map(bought, parts))
     except Exception:
-        raise HTTPException(502, "Yahoo Finance did not send the prices of a year ago. Try again in a minute.")
+        raise HTTPException(502, "Yahoo Finance did not send the prices of that date. Try again in a minute.")
     sql("delete from example_positions")
-    for ((s, fund, _), weight), price in zip(parts, prices):
-        cost = euro * weight / 100
+    for (_, weight), ((s, fund, _), price) in zip(parts, funds):
+        cost = examples.START * weight / 100
         sql("insert into example_positions(platform, symbol, name, quantity, cost_eur) values(?,?,?,?,?)", ["Example: " + name, s, fund, cost / price, cost])
     put_setting("example_date", str(start))
+    put_setting("example_years", str(years))
     put_setting("example", which)
     return {"ok": True}
 
@@ -1633,6 +1926,7 @@ def position(body: dict = Body()):
         raise HTTPException(400, "Choose the platform.")
     if body.get("remove"):
         sql("delete from positions where platform=? and symbol=?", [platform, s])
+        sql("delete from holding_since where platform=? and symbol=?", [platform, s])
         return {"ok": True}
     try:
         qty, cost = float(body["quantity"]), float(body["cost"])
@@ -1663,6 +1957,50 @@ def position(body: dict = Body()):
         turbo = [under, side, ratio, start]
     sql("insert or replace into positions values(?,?,?,?,?,?,?,?,?,?,?)",
         [platform, s, name or s, qty, cost, manual, date.today() if manual is not None else None, *turbo])
+    return {"ok": True}
+
+
+@app.post("/api/holding")
+def holding(body: dict = Body()):
+    """Add, change or delete cash and other holdings that have no market price."""
+    put_setting("example", "")
+    number = body.get("id")
+    old = None
+    if number not in (None, "") and not (old := sql("select kind, cost_eur, amount, currency from holdings where id=?", [number := int(number)])):
+        raise HTTPException(404, "This holding no longer exists.")
+    if body.get("remove"):
+        sql("delete from holdings where id=?", [number])
+        return {"ok": True}
+    platform, kind = str(body.get("platform") or "").strip()[:40], body.get("kind")
+    currency = str(body.get("currency") or "EUR").upper()
+    if not platform:
+        raise HTTPException(400, "Write the bank, broker or place where it is held.")
+    if kind not in HOLDING_KINDS or currency not in CURRENCIES:
+        raise HTTPException(400, "Choose the type and the currency.")
+    try:
+        amount = float(body["amount"])
+        cost = None if body.get("cost") in (None, "") else float(body["cost"])
+        if not (-1e12 if kind in SIGNED else 0) <= amount < 1e12 or (cost is not None and not 0 <= cost < 1e12):
+            raise ValueError
+    except (KeyError, TypeError, ValueError):
+        raise HTTPException(400, "Write the value as a number. Only Other and Closed gain or loss can be below zero.")
+    if kind == "closed":
+        cost = old[0][1] if old and (old[0][0], old[0][2], old[0][3]) == (kind, amount, currency) else None
+    elif cost is None and old and kind not in BALANCES and old[0][0] not in BALANCES:
+        cost = old[0][1]  # left empty while editing: what was paid does not change
+    if cost is None and amount < 0 and kind == "other":
+        cost = 0.0  # something that now costs money to close: the whole of it is a loss
+    elif cost is None or kind in BALANCES:  # money on an account: what was put in is what is there
+        try:
+            cost = amount * eur_rate(currency, date.today())
+        except Exception:
+            raise HTTPException(502, f"No exchange rate was found for {currency}. Try again in a minute.")
+    name = str(body.get("name") or "").strip()[:80] or HOLDING_KINDS[kind]
+    values = [platform, name, kind, currency, amount, cost, date.today()]
+    if number in (None, ""):
+        sql("insert into holdings(platform, name, kind, currency, amount, cost_eur, updated) values(?,?,?,?,?,?,?)", values)
+    else:
+        sql("update holdings set platform=?, name=?, kind=?, currency=?, amount=?, cost_eur=?, updated=? where id=?", values + [number])
     return {"ok": True}
 
 
@@ -1779,7 +2117,8 @@ def undo_trade(number: int):
 
 
 SAVED = {"positions": "platform, symbol, name, quantity, cost_eur, manual_price_eur, manual_date, turbo_symbol, turbo_side, turbo_ratio, turbo_start",
-         "trades": "id, platform, symbol, name, date, side, quantity, amount_eur, cost_eur, currency, amount, ref, account, at_time", "watchlist": "symbol, name, pos"}
+         "trades": "id, platform, symbol, name, date, side, quantity, amount_eur, cost_eur, currency, amount, ref, account, at_time", "watchlist": "symbol, name, pos",
+         "holding_since": "platform, symbol, since", "holdings": "id, platform, name, kind, currency, amount, cost_eur, updated"}
 
 
 def back_up():
@@ -1797,6 +2136,8 @@ def reset_portfolio(body: dict = Body()):
     put_setting("example", "")
     sql("delete from positions")
     sql("delete from trades")
+    sql("delete from holding_since")
+    sql("delete from holdings")
     sql("delete from visits")
     if body.get("watchlist"):
         sql("delete from watchlist")
@@ -1814,11 +2155,31 @@ def restore_portfolio():
     saved, data = row[0][0], json.loads(row[0][1])
     back_up()
     for t, columns in SAVED.items():
+        if t not in data:  # a copy made before this table existed
+            continue
         sql(f"delete from {t}")
         for r in data[t]:  # a copy made by an earlier version has fewer columns
             sql(f"insert into {t}({', '.join(columns.split(', ')[:len(r)])}) values({','.join('?' * len(r))})", r)
     sql("delete from backups where saved=?", [saved])
     return {"ok": True}
+
+
+# ---------------------------------------------------------------- export
+
+# Everything the owner put in, or changed by hand, as described in EXPORT.md. Caches can be downloaded again,
+# and the e-mail for the SEC and the phone address belong to this computer: none of them is exported.
+EXPORT_VERSION = 1
+EXPORTED = {**SAVED, "alerts": "id, symbol, name, kind, level, note, fired, fired_price, seen", "isins": "isin, symbol"}
+
+
+@app.get("/api/export")
+def export_portfolio():
+    """The user's own data in a form that does not depend on the database. Never an example."""
+    with db_lock:  # all the tables as they are at the same moment
+        data = {t: [dict(zip(c.split(", "), map(clean, r))) for r in sql(f"select {c} from {t}")] for t, c in EXPORTED.items()}
+        preferences = ui_settings()
+    return {"format": "desk-terminal-export", "version": EXPORT_VERSION, "app_version": STARTED,
+            "exported_at": datetime.now().astimezone().isoformat(timespec="seconds"), "data": data, "preferences": preferences}
 
 
 # ---------------------------------------------------------------- look inside the funds
@@ -1904,7 +2265,9 @@ def look_through(platform: str = ""):
 
     for r in sorted(rows, key=lambda r: r["symbol"] in inside):  # direct holdings first, so their names win
         s, v = r["symbol"], r["value"]
-        if s in assets:
+        if r.get("kind"):
+            add(s, r["name"], v, r["label"], r["label"], "No country", r["name"])
+        elif s in assets:
             name, group = assets[s]
             add(name, name, v, group, group, "No country", r["name"])
         elif s in inside:
@@ -1944,7 +2307,7 @@ def look_through(platform: str = ""):
     kinds, sectors, countries = {}, {}, {}
     for r in rows:
         s = r["symbol"]
-        kind = assets[s][1] if s in assets else "Funds" if s in inside else "Certificates" if r["manual"] else "Crypto" if s.endswith(("-EUR", "-USD")) else "Single shares"
+        kind = r["label"] if r.get("kind") else assets[s][1] if s in assets else "Funds" if s in inside else "Certificates" if r["manual"] else "Crypto" if s.endswith(("-EUR", "-USD")) else "Single shares"
         kinds[kind] = kinds.get(kind, 0) + r["value"]
     for x in items.values():
         x["sector"], x["country"] = x["sector"] or "Unknown", x["country"] or "Unknown"

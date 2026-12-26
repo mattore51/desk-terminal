@@ -2,11 +2,63 @@
 
 Newest first. The version number lives in `VERSION` and must be `MAJOR.MINOR.PATCH`.
 
-## 2.6.0 - 2026-12-24
+## 2.14.0 - 2026-12-26
 
 ### Added
 - Events on the chart: your own trades, earnings results, SEC filings and company news as marks in `GP`. All off until you switch them on, above the chart or in Customize > General. Press a mark to read what happened, when, and from which source.
 - An event after the close keeps its own place at its real time. A record with only a date, such as a trade, is never given a time: candles shorter than a day list it under the chart.
+
+## 2.13.0 - 2026-12-26
+
+### Added
+- An **Export portfolio** button on the portfolio page saves one file with everything you entered: positions, purchases and sales, cash and other holdings, closed results, watchlist, alerts and preferences. The format is described in `EXPORT.md`. The file holds real amounts, so keep it private.
+
+## 2.12.0 - 2026-12-25
+
+### Changed
+- New blue colour theme: white symbols, blue accents and a tinted band over each group of prices. The old look is in Customize, General, Colours.
+- Under each symbol in the prices column there is now the name (or the symbol under the name) instead of the age of the price. Delayed futures still say DLY. The age is back with Customize, Prices column, Line underneath.
+
+### Added
+- Customize, Names: your own short code and name for anything you follow.
+- A security known only by its ISIN shows the code of what it follows with an asterisk, such as BTC* or NVDA*, when the terminal knows it.
+
+## 2.11.0 - 2026-12-25
+
+### Added
+- "Other" holdings, for derivatives and whatever cannot be priced automatically, may be below zero.
+- "Closed gain or loss" records a finished turbo, future or other derivative. It is listed apart, leaves the value unchanged and counts in the total gain.
+
+## 2.10.0 - 2026-12-25
+
+### Added
+- Cash, money market funds, deposit accounts, bonds, pension funds and other holdings can be written on the portfolio page, in any of the listed currencies. They count in the totals, in the breakdown and in Since last visit, and the eye button hides them.
+- The portfolio shows how much of the total is cash and money market. Money market funds with live prices are recognised by name and listed as such in the breakdown.
+
+## 2.9.0 - 2026-12-25
+
+### Changed
+- The famous example portfolios can be seen as invested 1, 5 or 10 years ago (it was one year only). Each starts with €10,000 (it was $10,000). World bonds and commodities use a similar older fund for dates before the usual one existed.
+
+## 2.8.0 - 2026-12-25
+
+### Added
+- An eye button at the top, next to Customize, hides your own amounts: values, costs, gains, dividends received and quantities show as `*****`. Market prices, percentages and charts stay. The same switch is in Customize > General. The choice is kept and, being a preference, applies to the computer and to the phone when they are opened.
+
+## 2.7.0 - 2026-12-25
+
+### Added
+- Dividends. A new page, `DIV`, shows what each position received, what is announced and still to come, and what to expect per year, worked out from the shares held before each ex-date.
+- The portfolio has a Dividends column and a total with dividends and sales, with the sum written out.
+- The company page shows the dividends of any share or fund; the chart shows the change with dividends; Since last visit says how much went ex while you were away.
+- Customize > General sets the tax withheld on dividends (0 at first, so amounts are before tax).
+
+Positions without recorded purchases need a "held since" date on `DIV`. Dividends come from Yahoo Finance and are counted on the ex-date, not on the day the money arrives. An announced amount that Yahoo does not send is estimated and marked.
+
+## 2.5.2 - 2026-12-25
+
+### Added
+- A **Details** button next to the name on the company pages opens a small panel without leaving the page: the main figures (market value in euro), the share held by insiders and institutions and the largest institutions and funds. For a fund or ETF it shows its ten largest holdings instead. It can be hidden in Customize > General.
 
 ## 2.5.1 - 2026-12-24
 

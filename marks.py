@@ -31,7 +31,7 @@ def trades(rows):
     for day, side, quantity, euro, platform, clock in rows:
         word = "Bought" if side == "buy" else "Sold"
         money = "" if euro is None else f" for €{euro:,.2f}"
-        out.append(dated("trades", day, f"{word} {quantity:,.6g}{money}", platform, side=side,
+        out.append(dated("trades", day, f"{word} {quantity:,.6g}{money}", platform, side=side, quantity=quantity, euro=euro,
                          detail=f"Time in your broker file: {clock} (time zone not stated)" if clock else ""))
     return out
 

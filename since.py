@@ -54,7 +54,8 @@ def compare(before, after, since):
         q0, q1 = a["quantity"] if a else 0, b["quantity"] if b else 0
         name = (b or a)["name"]
         other = q1 - q0 - (bought[k] - sold[k])
-        if abs(other) > NOISE * max(1, q0, q1):
+        # Cash and other holdings ("@1") have no entries: a new balance is money in or out.
+        if abs(other) > NOISE * max(1, q0, q1) and not k[1].startswith("@"):
             unexplained.append({"platform": k[0], "symbol": k[1], "name": name, "quantity": other})
         priced = (not a or a["price"] is not None) and (not b or b["price"] is not None)
         if a and b:

@@ -1,12 +1,46 @@
 # Handoff
 
-Last updated: 2026-12-24, by Claude.
+Last updated: 2026-12-26, by Claude.
 
 ## Status
-`main` holds 2.5.1. Version 2.6.0, events on the chart, is in pull request 4, updated with `main`: **do not merge it without the owner's approval.**
-Tested on Linux: unit tests, desktop and phone width, update from 2.5.1 with positions and preferences kept, rollback. Not tested: Windows, the phone through Tailscale, SEC filing marks against the live SEC (no contact email; only a stand-in).
+`main` holds 2.14.0 (pull request 4), approved by the owner on 2026-12-26. 2.5.0 was approved by the owner on 2026-12-24: the import fix (2.4.1, pull request 2) and Since last visit, `SINC` (pull request 1). Installed copies update to it at their next start.
+Tested on Linux: unit tests, desktop and phone width, update from 2.4.1 with positions and preferences kept, rollback. Not tested: Windows, the phone through Tailscale, real overlapping broker exports, a real overnight gap between two visits.
 
 The latest GitHub Release is still not `v2.5.0`: Claude sessions get error 403 on releases, so the owner (or ChatGPT) publishes it on the merge commit `4d28b9b` with `DeskTerminal-2.5.0-Windows.zip`.
+
+## 2.14.0 (pull request 4, approved by the owner on 2026-12-26)
+Optional marks on `GP` for trades, earnings, SEC filings and news (`marks.py`, `/api/events`, `prefs.marks`). Built as 2.6.0, merged after 2.13.0. Trade amounts in the panel follow Hide my amounts.
+Tested on Linux with live data, desktop and phone width, and an update from 2.13.0. Not tested: Windows, the phone through Tailscale, SEC filing marks against the live SEC (only a stand-in).
+
+## 2.13.0 (pull request 13, approved by the owner on 2026-12-26)
+**Export portfolio** on `PORT` (`/api/export`, format in `EXPORT.md`). `app.py` now allows downloads in the window, which pywebview blocks by default. The Android app is meant to restore this file.
+Tested on Linux, desktop and phone width, and an update from 2.12.0. Not tested: Windows (including the save dialog of the window), a real phone.
+
+## 2.12.0 (branch claude/project-thread-xtfzqo, approved by the owner on 2026-12-25)
+Blue theme (`prefs.colours`), line under each symbol (`prefs.qsub`), own names (`prefs.names`, Customize > Names) and ISIN stand-ins (`xray.stand_in`, `codes` in `/api/board`). Use `code()` and `nameOf()` in `static/app.js` wherever a symbol or a position name is shown. Merged after 2.11.0 and tested with it.
+Tested on Linux with live data, desktop and phone width, and an update from the previous version that kept positions and preferences. Not tested: Windows, the phone through Tailscale.
+
+## 2.11.0 (branch claude/project-thread-wsiehj)
+Negative "Other" holdings and closed gains or losses (pull request 11), approved by the owner on 2026-12-25. Tested on Linux, and as an update from 2.10.0. Not tested: Windows, the phone through Tailscale.
+
+## 2.10.0 (branch claude/project-thread-wsiehj)
+Cash and other holdings (`holdings` table, `/api/holding`). Not found on Yahoo and to be typed by hand: Italian government bonds (BOT, BTP) by ISIN, several bank money market funds. Pull request 4 must keep 2.10.0 or higher in `VERSION` if merged later.
+Tested on Linux with live data and an update from 2.9.0. Not tested: Windows, the phone through Tailscale.
+
+## 2.9.0 (branch claude/project-thread-wjvypr)
+The example portfolios can be seen as invested 1, 5 or 10 years ago, each with EUR 10,000 (`examples.py`; `OLDER` holds the stand-in funds). Pull request 4 must keep 2.9.0 or higher in `VERSION` if merged later.
+Tested on Linux with live data, all five examples at all three periods, desktop and phone width, and an update from 2.8.0 that kept the positions. Not tested: Windows, the phone through Tailscale.
+
+## 2.8.0 (pull request 8, approved by the owner on 2026-12-25)
+Eye button next to Customize and a tick in Customize > General (`prefs.hideAmounts`). `eur`, `eurS`, `qty` and `own` in `static/app.js` print `*****`; use them for any new figure that belongs to the user. Tested on Linux at desktop and phone width and as an update from 2.7.0. Not tested: Windows, the phone through Tailscale.
+
+## 2.7.0 (pull request 6, approved by the owner on 2026-12-25)
+Dividends on `PORT`, `DIV`, `DES`, `GP` and `SINC` (see `CHANGELOG.md` and `ARCHITECTURE.md`). Merged after 2.5.2 and tested with it. Pull request 4 must keep 2.7.0 or higher in `VERSION` if merged later.
+Tested on Linux with live data and an update from 2.5.2. Not tested: Windows, the phone through Tailscale.
+Next: read the dividend rows of broker files, which would give the net amounts really paid.
+
+## 2.5.2 (pull request 7, approved by the owner on 2026-12-25)
+Details panel next to the company name (`/api/peek`, `peekBody` in `static/app.js`). Tested on Linux at desktop and phone width and as an update from 2.5.1. Not tested: Windows. Pull request 4 and the dividends work (2.7.0) touch nearby code: whoever merges later merges `main` first and keeps the higher `VERSION`.
 
 ## 2.5.1
 The change on the chart follows the picked period (pull request 5), approved by the owner on 2026-12-24. Pull request 4 (2.6.0) has `main` merged into it.
@@ -31,8 +65,7 @@ The change on the chart follows the picked period (pull request 5), approved by 
 ## Known issues
 - Yahoo sometimes throttles the market map and the screener (error 502 with a message).
 - Yahoo finds some funds by ISIN only on one exchange, such as Stuttgart. The symbol can be changed in the preview.
-- Imports leave out dividends, futures and old binary `.xls` files. A split is not applied to past operations.
-- Examples do not count dividends paid out by their funds.
+- Imports leave out dividend rows (dividends are calculated from Yahoo), futures and old binary `.xls` files. A split is not applied to past operations.
 - There is no license.
 
 ## Next steps

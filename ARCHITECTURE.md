@@ -21,6 +21,7 @@ app.py (window) -> updater.py (new version?) -> server.py (API) -> static/ (page
 | `server.py` | API, database, cache, portfolio, alerts, access control |
 | `importer.py` | Reads bank and broker files (CSV, text, xlsx, HTML tables). No network, no database |
 | `examples.py` | The model portfolios and their funds |
+| `dividends.py` | Who received which dividend. No network, no database |
 | `since.py` | What changed between two snapshots of the portfolio. No network, no database |
 | `marks.py` | Events drawn on the price chart. No network, no database |
 | `tests/` | `python -m unittest discover tests` |
@@ -49,11 +50,22 @@ app.py (window) -> updater.py (new version?) -> server.py (API) -> static/ (page
 - Markers sit on a hidden line series, so an event outside trading hours adds its own slot to the time axis instead of moving onto a candle.
 - Yahoo gives earnings times by the hour, and only the latest headlines. SEC times come from each filing's header, so the first load is slow. Broker files state no time zone, so trades stay date only.
 
+## Cash and other holdings
+
+What has no market price lives in the `holdings` table, apart from `positions`, so imports and earlier versions never touch it. `valued("positions")` appends them as rows with `kind`, symbol `@<id>`, one unit of its currency each at price 1: only the exchange rate moves them. For `cash` and `deposit` the amount paid is the value when saved. `closed` rows are realised results: value zero, `result` in euro fixed when recorded (kept in `cost_eur`), left out of Since last visit. Only `other` and `closed` may be negative. Listed money market funds are ordinary positions, recognised by name (`MONEY_MARKET` in `xray.py`).
+
 ## Since the last visit
 
 - While someone uses a page, it calls `POST /api/visit` (at most every two minutes). The server saves the user's own positions, quotes, exchange rates and entries in `visits`; a gap longer than `awayAfter` starts a new row. Ten rows are kept, on this computer only. Emptying the portfolio deletes them.
 - `GET /api/since` compares the end of the previous visit with now and records nothing.
 - `since.py` does the arithmetic: only the quantity held at both times is a gain or a loss. Tests are in `tests/test_since.py`.
+
+## Dividends
+
+- `dividend_data` reads ex-dates, amounts, splits and the next dates from Yahoo, cached for six hours. `dividend_report` builds the figures of a portfolio and converts them to euro at the ex-date rate.
+- `dividends.py` rebuilds the shares held before each ex-date from `trades`. Shares that no purchase explains count only from the date in `holding_since`, set on `DIV`. Nothing is written to positions or trades.
+- Yahoo adjusts amounts for splits, so recorded quantities are converted to today's shares first. Payment dates are known only for the latest dividend of some listings.
+- The tax rate is the `dividendTax` preference. Tests are in `tests/test_dividends.py`.
 
 ## Data sources
 
