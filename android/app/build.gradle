@@ -22,8 +22,8 @@ android {
         applicationId "io.github.mattore51.deskterminal.trial"
         minSdk 24
         targetSdk 35
-        versionCode 1
-        versionName "0.1-trial"
+        versionCode 2
+        versionName "0.2-trial"
         ndk { abiFilters "arm64-v8a" }
     }
     signingConfigs {

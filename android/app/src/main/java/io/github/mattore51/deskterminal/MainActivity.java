@@ -27,7 +27,8 @@ public class MainActivity extends Activity {
         new Thread(() -> {
             String page;
             try {
-                page = Python.getInstance().getModule("trial").callAttr("start", getFilesDir().getAbsolutePath()).toString();
+                page = Python.getInstance().getModule("trial").callAttr("start", getFilesDir().getAbsolutePath(),
+                        (android.os.SystemClock.elapsedRealtime() - android.os.Process.getStartElapsedRealtime()) / 1000.0).toString();
             } catch (Exception e) {
                 String error = android.text.TextUtils.htmlEncode(String.valueOf(e.getMessage()));
                 runOnUiThread(() -> web.loadData(android.net.Uri.encode(

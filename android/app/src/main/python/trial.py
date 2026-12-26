@@ -1,6 +1,8 @@
 """Trial app: proves that Desk Terminal's price engine runs on the phone by itself.
 
 A small local server, the same live price stream as the Windows app and a SQLite file.
+The server and the page come up first, with the last saved prices. The data libraries,
+which are slow to load on a phone, are loaded behind them.
 """
 import importlib.metadata
 import platform
@@ -9,6 +11,7 @@ import socket
 import sqlite3
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 DEFAULTS = ("BTC-USD", "ETH-USD", "AAPL", "SPY", "SWDA.MI", "EURUSD=X")
@@ -21,6 +24,24 @@ db_lock = threading.Lock()
 db = hub = None
 names = {}
 history = "waiting"
+began = 0.0  # time.monotonic() when the app was opened
+timings = {"Page ready": "...", "Price engine loaded": "...", "All first prices": "..."}
+
+
+def mark(step):
+    timings[step] = f"{time.monotonic() - began:.1f} s"
+
+
+def saved_prices():
+    return {row[0]: dict(zip(("name", "currency", "price", "pct", "time"), row[1:])) for row in sql("select * from last")}
+
+
+def save_prices():
+    for symbol in symbols():
+        tick = hub.ticks.get(symbol)
+        if tick:
+            name, currency = names.get(symbol, ("", ""))
+            sql("insert or replace into last values(?,?,?,?,?,?)", (symbol, name, currency, tick["price"], tick["pct"], tick["time"]))
 
 
 def sql(query, args=()):
@@ -59,12 +80,38 @@ def check_history():
         history = f"FAILED: {type(e).__name__}: {e}"
 
 
-def fill_names():
-    for symbol in symbols():
-        try:
-            hub.put(symbol, {**fetch_quote(symbol), "session": "regular", "how": "poll"})
-        except Exception as e:
-            print(f"[trial] {symbol}: {type(e).__name__}", flush=True)
+def first_price(symbol):
+    try:
+        hub.put(symbol, {**fetch_quote(symbol), "session": "regular", "how": "poll"})
+    except Exception as e:
+        print(f"[trial] {symbol}: {type(e).__name__}", flush=True)
+
+
+def load_engine(folder):
+    """Load the data libraries, ask for all prices at once, then start the live stream."""
+    global hub, history
+    try:
+        import yfinance as yf
+        from live import Hub
+
+        yf.set_tz_cache_location(str(Path(folder) / "yfinance"))
+        engine = Hub(fetch_quote)
+        current = symbols()
+        engine.add(current, current)
+        engine.polled = {symbol: (time.time(), time.time()) for symbol in current}  # asked below, not twice
+        hub = engine
+        mark("Price engine loaded")
+        engine.start()
+        with ThreadPoolExecutor(6) as pool:
+            list(pool.map(first_price, current))
+        mark("All first prices")
+    except Exception as e:
+        history = f"FAILED: {type(e).__name__}: {e}"
+        return
+    threading.Thread(target=check_history, daemon=True).start()
+    while True:
+        save_prices()
+        time.sleep(5)
 
 
 def version(package):
@@ -88,13 +135,14 @@ def web_app():
     def state(request):
         if not allowed(request):
             return PlainTextResponse("Forbidden", 403)
-        rows = []
+        rows, saved = [], saved_prices()
         for symbol in symbols():
-            tick = hub.ticks.get(symbol) or {}
-            name, currency = names.get(symbol, ("", ""))
+            old = saved.get(symbol, {})
+            tick = (hub and hub.ticks.get(symbol)) or ({**old, "how": "saved"} if old else {})
+            name, currency = names.get(symbol) or (old.get("name", ""), old.get("currency", ""))
             rows.append({"symbol": symbol, "name": name, "currency": currency,
                          **{k: tick.get(k) for k in ("price", "pct", "time", "how", "seq")}})
-        checks = {"Price history": history, "Live updates received": hub.pushes,
+        checks = {**timings, "Price history": history, "Live updates received": hub.pushes if hub else 0,
                   "Python": platform.python_version(),
                   **{p: version(p) for p in ("yfinance", "pandas", "numpy", "curl_cffi")}}
         return JSONResponse({"rows": rows, "checks": checks, "now": time.time()})
@@ -103,6 +151,8 @@ def web_app():
         if not allowed(request):
             return PlainTextResponse("Forbidden", 403)
         symbol = request.query_params.get("symbol", "").strip().upper()[:24]
+        if not hub:
+            return PlainTextResponse("Still loading, try again in a few seconds", 503)
         current = symbols()
         if request.path_params["action"] == "remove" and symbol in current:
             sql("delete from watch where symbol=?", (symbol,))
@@ -123,26 +173,25 @@ def web_app():
                              Route("/api/{action}", change, methods=["POST"])])
 
 
-def start(folder):
-    """Start the server once and return the address of its page. Android may call this again."""
-    global db, hub, url
+def start(folder, waited=0.0):
+    """Start the server once and return the address of its page. Android may call this again.
+
+    waited is the time in seconds since Android opened the app.
+    """
+    global db, url, began
     with starting:
         if url:
             return url
+        began = time.monotonic() - waited
         import uvicorn
-        import yfinance as yf
-        from live import Hub
 
-        yf.set_tz_cache_location(str(Path(folder) / "yfinance"))
         db = sqlite3.connect(Path(folder) / "trial.db", check_same_thread=False)
         new = not sql("select 1 from sqlite_master where name='watch'")
         sql("create table if not exists watch(symbol text primary key)")
+        sql("create table if not exists last(symbol text primary key, name text, currency text, price real, pct real, time real)")
         if new:
             for symbol in DEFAULTS:
                 sql("insert into watch values(?)", (symbol,))
-        hub = Hub(fetch_quote)
-        hub.add(symbols(), symbols())
-        hub.start()
 
         listener = socket.socket()
         listener.bind(("127.0.0.1", 0))
@@ -154,7 +203,7 @@ def start(folder):
             time.sleep(0.05)
         else:
             raise RuntimeError("The local server did not start")
-        for job in (check_history, fill_names):
-            threading.Thread(target=job, daemon=True).start()
+        mark("Page ready")
+        threading.Thread(target=load_engine, args=(folder,), daemon=True).start()
         url = f"http://127.0.0.1:{listener.getsockname()[1]}/?token={token}"
         return url

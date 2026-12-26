@@ -39,7 +39,7 @@ async function refresh() {
       const tr = make('tr'), left = make('td', q.symbol), price = make('td', null, 'num'), last = make('td', null, 'num'), x = make('button', '✕');
       left.append(make('small', q.name));
       price.append(make('div', q.price == null ? '…' : `${q.price.toLocaleString('en-GB', {maximumFractionDigits: q.price < 10 ? 4 : 2})} ${q.currency}`),
-        make('small', q.price == null ? '' : `${q.how === 'stream' ? 'live' : 'checked'} · ${age(d.now - q.time)} ago`));
+        make('small', q.price == null ? '' : `${{stream: 'live', saved: 'saved'}[q.how] || 'checked'} · ${age(d.now - q.time)} ago`));
       const move = make('td', q.pct == null ? '' : `${q.pct >= 0 ? '+' : ''}${q.pct.toFixed(2)}%`, 'num ' + (q.pct >= 0 ? 'up' : 'down'));
       x.onclick = () => change('remove', q.symbol);
       last.append(x);
