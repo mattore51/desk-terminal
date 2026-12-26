@@ -61,6 +61,7 @@ import research
 import dividends
 import since
 import updater
+import volatility
 import xray
 from live import Hub
 
@@ -143,6 +144,8 @@ sql("""create table if not exists holdings(id integer default nextval('holding_i
     currency varchar, amount double, cost_eur double, updated date)""")
 
 sql("create table if not exists holding_since(platform varchar, symbol varchar, since date, primary key(platform, symbol))")
+# Implied volatility of each day, because nobody gives its past for free. Symbol is the one whose options were read.
+sql("create table if not exists iv_history(symbol varchar, date date, iv30 double, primary key(symbol, date))")
 sql("create sequence if not exists visit_id")
 sql("create table if not exists visits(id integer default nextval('visit_id'), seen double, data varchar)")
 
@@ -354,7 +357,7 @@ def refresh_data():
             refresh_time = now
             for key in _locks:
                 family = key[0] if isinstance(key, tuple) else key
-                if family in {"heat", "feed", "mine", "ns", "n", "q", "trend", "i"}:
+                if family in {"heat", "feed", "mine", "ns", "n", "q", "trend", "i", "options", "gauge", "ivmine"}:
                     refresh_keys.add(key)
     return {"ok": True}
 
@@ -2319,6 +2322,245 @@ def look_through(platform: str = ""):
             "items": [{**x, "via": order(x["via"])} for x in sorted(items.values(), key=lambda x: -x["value"])]}
 
 
+# ---------------------------------------------------------------- implied volatility
+
+NEWYORK = ZoneInfo("America/New_York")
+option_pool = ThreadPoolExecutor(4)  # few at a time, so prices keep flowing and Yahoo does not refuse
+US_EXCHANGES = {"NYQ", "NMS", "NGM", "NCM", "ASE"}
+GAUGES = [  # (symbol, name, what it covers, source)
+    ("^VIX", "VIX", "US shares, S&P 500", "Cboe"), ("^VXN", "VXN", "Nasdaq 100", "Cboe"), ("V2TX", "VSTOXX", "Euro area, Euro Stoxx 50", "STOXX"),
+    ("V1X", "VDAX-NEW", "Germany, DAX", "STOXX"), ("^GVZ", "GVZ", "Gold", "Cboe"), ("^OVX", "OVX", "Oil", "Cboe"),
+    ("^MOVE", "MOVE", "US government bonds, own scale", "ICE"), ("^VVIX", "VVIX", "The VIX itself", "Cboe"), ("^SKEW", "SKEW", "Fear of a crash, 100 is calm", "Cboe"),
+]
+GAUGE_NAMES = {s: n for s, n, _, _ in GAUGES}
+CURVE = [("^VIX9D", 9), ("^VIX", 30), ("^VIX3M", 91), ("^VIX6M", 182), ("^VIX1Y", 365)]
+STOXX_FILE = "https://www.stoxx.com/document/Indices/Current/HistoricalData/h_{}.txt"
+
+
+def gauge(s):
+    """Five years of daily closes of a volatility index: [(day, value)]."""
+    def run():
+        if s.startswith("^"):
+            h = yf.Ticker(s).history(period="5y", auto_adjust=False)["Close"].dropna()
+            rows = [(str(d.date()), float(v)) for d, v in h.items()]
+        else:  # STOXX publishes its own as a text file, once a day
+            r = research.requests.get(STOXX_FILE.format(s.lower()), headers=research.UA, timeout=20)
+            r.raise_for_status()
+            rows = []
+            for line in r.text.splitlines():
+                m = re.fullmatch(r"(\d\d)\.(\d\d)\.(\d{4});\w+;(\d+(?:\.\d+)?)", line.strip())
+                if m:
+                    rows.append((f"{m[3]}-{m[2]}-{m[1]}", float(m[4])))
+            rows = rows[-1300:]
+        if not rows:
+            raise ValueError(f"No data for {s}")
+        return rows
+    return cached(("gauge", s), 600 if s.startswith("^") else 7200, run)
+
+
+def last_year(rows):
+    since_ = str(date.today() - timedelta(days=365))
+    return [(d, v) for d, v in rows if d >= since_]
+
+
+def option_dates(s):
+    """The dates with options on a security, soonest first. Empty when Yahoo has none."""
+    return cached(("optdates", s), 3600, lambda: list(yf.Ticker(s).options or []))
+
+
+def option_source(s, name=None):
+    """(symbol whose options describe this one, how): its own, the same company in New York, or what it follows."""
+    def run():
+        if option_dates(s):
+            return s, "own"
+        label = name or quote_name(s) or quote(s)["name"]
+        other = volatility.follows(s, label, (xray.asset(s, label) or (None,))[0])
+        if other:
+            return other, "follows"
+        if "." in s or ISIN_CODE.match(s):
+            for q in yf.Search(nickname(label), max_results=12, news_count=0).quotes:
+                same = xray.key(q.get("longname") or q.get("shortname") or "") == xray.key(label)
+                if same and q.get("quoteType") == "EQUITY" and q.get("exchange") in US_EXCHANGES and option_dates(q["symbol"]):
+                    return q["symbol"], "us"
+        return None, None
+    return cached(("optsource", s), 43200, run)
+
+
+ISIN_CODE = re.compile(r"^[A-Z]{2}[A-Z0-9]{9}[0-9]")
+
+
+def read_options(s, whole=False):
+    """Implied volatility of a security that has options: the dates around 30 days, or a fuller set."""
+    def run():
+        now = time.time()
+        end = {d: datetime.fromisoformat(d).replace(hour=16, tzinfo=NEWYORK).timestamp() for d in option_dates(s)}
+        left = {round((t - now) / 86400, 3): d for d, t in end.items()}
+        chosen = [left[x] for x in (volatility.pick_dates if whole else volatility.around)(list(left))]
+        if not chosen:
+            return None
+        try:
+            rate = max(0.0, quote("^IRX")["price"] / 100)
+        except Exception:
+            rate = 0.04
+        ticker = yf.Ticker(s)
+        ticker.options  # reads the list of dates once, before the dates themselves
+
+        def one(d):
+            c = ticker.option_chain(d)
+            rows = lambda t: [{"strike": float(x["strike"]), "bid": clean(x["bid"]), "ask": clean(x["ask"]), "last": clean(x["lastPrice"]), "volume": clean(x["volume"]) or 0,
+                               "traded": x["lastTradeDate"].timestamp() if not pd.isna(x["lastTradeDate"]) else None} for x in t.to_dict("records")]
+            u = c.underlying or {}
+            e = volatility.expiry(rows(c.calls), rows(c.puts), u.get("regularMarketPrice"), u.get("regularMarketTime") or now, end[d], rate)
+            return u, e and {**e, "date": d}
+
+        def safe(d):
+            try:
+                return one(d)
+            except Exception:
+                return {}, None
+        # The short list may be read from inside option_pool, so it never waits for that pool.
+        answers = list(option_pool.map(safe, chosen)) if whole else [safe(d) for d in chosen]
+        if not any(u for u, _ in answers):
+            raise ValueError(f"Yahoo did not send the options of {s}")  # not remembered, so the next request tries again
+        terms = [e for _, e in answers if e]
+        u = next((u for u, e in answers if e), {})
+        vol = volatility.at_days(terms, 30)
+        if not vol:
+            return None
+        results = [u.get(k) for k in ("earningsTimestampStart", "earningsTimestamp") if (u.get(k) or 0) > now]
+        used = min(terms, key=lambda t: abs(t["days"] - 30))
+        estimated = any(t["estimated"] for t in terms if abs(t["days"] - 30) < 31)
+        out = {"symbol": s, "price": u["regularMarketPrice"], "currency": u.get("currency"), "time": u.get("regularMarketTime"), "terms": terms, "iv30": vol,
+               "skew": volatility.at_days(terms, 30, "skew"), "smile_date": used["date"], "estimated": estimated,
+               "results": str(datetime.fromtimestamp(min(results), NEWYORK).date()) if results else None, "results_estimated": bool(u.get("isEarningsDateEstimate"))}
+        if not estimated and out["time"]:
+            sql("insert or replace into iv_history values(?,?,?)", [s, datetime.fromtimestamp(out["time"], NEWYORK).date(), vol])
+        return out
+    full = _cache.get(("options", s, True))
+    if not whole and full and full[1] and time.time() - full[0] < 900:
+        return full[1]
+    return cached(("options", s, whole), 900, run)
+
+
+def past_volatility(s):
+    """One year of implied volatility: from an index made for it, or from the days saved on this computer."""
+    index = volatility.GAUGE_OF.get(s)
+    if index:
+        try:
+            return index, [(d, v / 100) for d, v in last_year(gauge(index))]
+        except Exception:
+            pass
+    return None, [(str(d), v) for d, v in sql("select date, iv30 from iv_history where symbol=? and date >= ? order by date", [s, date.today() - timedelta(days=365)])]
+
+
+def year_closes(s):
+    """About fourteen months of closes, enough for one year of 20-day volatility."""
+    def run():
+        h = yf.Ticker(s).history(period="2y", auto_adjust=True)["Close"].dropna()
+        if h.empty:
+            raise ValueError(f"No prices for {s}")
+        return [(str(d.date()), float(v)) for d, v in h.items()][-300:]
+    return cached(("closes", s), 1800, run)
+
+
+def volatility_of(s, name=None, whole=False):
+    source = how = read = None
+    silent = False  # Yahoo did not answer, which is not the same as having no options
+    try:
+        source, how = option_source(s, name)
+        read = read_options(source, whole) if source and option_dates(source) else None
+    except Exception:
+        silent = True
+    past = volatility.realised(year_closes(s))
+    index, history = past_volatility(source or s)
+    now = read["iv30"] if read else history[-1][1] if index and history else None
+    # The rank compares like with like: an index against its own past, never against our figure.
+    place = volatility.standing([v for _, v in history], history[-1][1] if index and history else now)
+    return {"symbol": s, "source": source, "how": how, "silent": silent, "index": index and GAUGE_NAMES.get(index, index.lstrip("^")), "iv30": now, "from_index": not read and now is not None,
+            "move": volatility.move(now, 30) if now else None, "realised": past[-1][1] if past else None, "place": place, "least": volatility.LEAST_HISTORY,
+            "options": read, "past": past, "history": history}
+
+
+@app.get("/api/volatility")
+def volatility_market():
+    """The volatility indices of the markets, and what the VIX family expects further ahead."""
+    def one(g):
+        s, name, about, source = g
+        try:
+            rows = last_year(gauge(s))
+        except Exception:
+            return {"symbol": s, "name": name, "about": about, "source": source, "value": None}
+        values = [v for _, v in rows]
+        return {"symbol": s, "name": name, "about": about, "source": source, "value": values[-1], "date": rows[-1][0], "change": values[-1] - values[-2] if len(values) > 1 else None,
+                "spark": values[-60:], **volatility.standing(values, values[-1])}
+
+    def point(c):
+        try:
+            rows = gauge(c[0])
+            return {"days": c[1], "now": rows[-1][1], "before": rows[-22][1] if len(rows) > 21 else None, "date": rows[-1][0]}
+        except Exception:
+            return None
+    lines = {}
+    for s in ("^VIX", "V2TX"):
+        try:
+            lines[GAUGE_NAMES[s]] = gauge(s)
+        except Exception:
+            pass
+    return {"gauges": list(pool.map(one, GAUGES)), "curve": [x for x in pool.map(point, CURVE) if x], "lines": lines}
+
+
+def volatility_rows():
+    names = {s: n for s, n in followed().items() if (xray.asset(s, n) or ("", ""))[1] != "Money market"}
+
+    def one(s):
+        try:
+            v = volatility_of(s, names[s])
+        except Exception:
+            return {"symbol": s, "name": names[s], "failed": True}
+        o = v["options"] or {}
+        return {**{k: v[k] for k in ("symbol", "source", "how", "silent", "index", "iv30", "from_index", "move", "realised", "place")}, "name": names[s],
+                "skew": o.get("skew"), "results": o.get("results"), "results_estimated": o.get("results_estimated"), "estimated": o.get("estimated", False), "time": o.get("time")}
+    return list(option_pool.map(one, list(names)[:80]))
+
+
+@app.get("/api/volatility/mine")
+def volatility_mine():
+    key = ("ivmine", ",".join(sorted(followed())))
+    rows = cached(key, 600, volatility_rows)
+    if any(r.get("failed") or r.get("silent") for r in rows):
+        _cache.pop(key, None)  # an incomplete answer is not remembered, so the next request tries again
+    held = {}
+    for r in portfolio()["rows"]:
+        if r["value"] and not r["manual"]:
+            held[r["symbol"]] = held.get(r["symbol"], 0) + r["value"]
+    return {"rows": [{**r, "value": held.get(r["symbol"])} for r in rows], "least": volatility.LEAST_HISTORY}
+
+
+@app.get("/api/volatility/{s}")
+def volatility_one(s: str):
+    s = sym(s)
+    known = followed().get(s)
+    try:
+        out = volatility_of(s, known, whole=True)
+    except Exception:
+        raise HTTPException(404, f"No price history for {s}, so there is nothing to measure.")
+    return {**out, "closes": year_closes(s)[-126:]}
+
+
+def keep_volatility():
+    """Once each New York trading day, saves the implied volatility of what the user follows, so that a history builds up."""
+    time.sleep(120)
+    while True:
+        try:
+            now = datetime.now(NEWYORK)
+            if now.weekday() < 5 and (now.hour, now.minute) >= (10, 15) and setting("iv_day") != str(now.date()) and ui_settings().get("keepVol") is not False:
+                volatility_rows()
+                put_setting("iv_day", str(now.date()))
+        except Exception as e:
+            print(f"[volatility] {type(e).__name__}: {e}", flush=True)
+        time.sleep(900)
+
+
 # ---------------------------------------------------------------- alerts
 
 RINGING = []
@@ -2421,6 +2663,7 @@ app.mount("/", StaticFiles(directory=HERE / "static", html=True))
 def serve():
     hub.start()
     threading.Thread(target=watch_alerts, daemon=True).start()
+    threading.Thread(target=keep_volatility, daemon=True).start()
     uvicorn.run(app, host="127.0.0.1", port=PORT, log_level="warning")
 
 

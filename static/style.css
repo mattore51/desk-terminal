@@ -292,3 +292,12 @@ h1{font-size:22px}td,th{padding:9px 7px}
 #eye[aria-pressed=false] .slash{display:none}
 .veiled input[name=quantity],.veiled input[name=cost],.veiled .sample td{-webkit-text-security:disc}
 #events{max-width:85ch}#events .bar{margin:10px 0 0}.events{list-style:none}.events li{border-top:1px solid #2b2b31;padding:8px 0}.events .kind{font-weight:600;margin-right:10px}.events time{color:var(--dim)}.events p{margin-top:2px;overflow-wrap:anywhere}.events small{display:block;color:var(--dim)}.bar [data-mark][aria-pressed=false]{color:var(--dim)}
+/* Implied volatility */
+.gauges{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px;margin-bottom:12px}
+.gauges section{border:1px solid var(--line);background:var(--panel);padding:10px 12px}.gauges h3{font-size:15px;font-weight:600;color:var(--accent)}
+.gauges .val{display:flex;align-items:center;gap:10px;margin:4px 0}.gauges .val b{font-size:26px;font-weight:600;line-height:1.1}.gauges .val svg{margin-left:auto}
+#view .volchart{height:270px;border:1px solid var(--line)}
+.plot svg{width:100%;height:auto;display:block;touch-action:pan-y}.plot text{fill:var(--dim);font-size:12px}.plot .g{stroke:#1b2536}.plot .m,.plot .cross{stroke:var(--dim);stroke-dasharray:3 4;fill:none}.plot .read{min-height:1.4em}
+#volrows th{white-space:normal;vertical-align:bottom}#volrows td{vertical-align:top;white-space:nowrap}#volrows td:first-child{white-space:normal;min-width:120px;max-width:190px}#volrows small,#terms small{display:block;font-size:12px}#terms{margin-top:16px}
+#volrows th button{color:inherit;padding:0;font:inherit;text-align:inherit}#volrows th button:hover{color:var(--text)}
+@media(max-width:820px){#volrows th button{min-height:36px}#volrows td small{max-width:125px}.gauges{grid-template-columns:1fr 1fr;gap:8px}.gauges section{padding:8px 9px}}
