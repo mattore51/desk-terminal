@@ -4,7 +4,7 @@
     <application
         android:name="com.chaquo.python.android.PyApplication"
         android:label="Desk Terminal"
-        android:icon="@drawable/icon"
+        android:icon="@mipmap/ic_launcher"
         android:allowBackup="false"
         android:networkSecurityConfig="@xml/network">
         <activity

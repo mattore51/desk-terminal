@@ -19,7 +19,7 @@ Tested on Linux with live data, desktop and phone width, and an update from 2.13
 
 ## Android app and import of the export file (pull request 14, not merged)
 The whole terminal runs inside `android/` (see `android/README.md`). `server.py` has `POST /api/export/restore` and `PORT` has **Import export file**; both reach Windows only after a merge with a higher `VERSION`. The safety copy made before an import does not cover `alerts` and `isins`.
-2.15.0 (implied volatility) is merged into this branch. The app has its own layout (`static/phone.js`, `static/phone.css`) and a News widget for the Home screen (`versionCode 4`); neither has run on an Android device yet, and the widget can only be tried on a real phone.
+2.15.0 (implied volatility) is merged into this branch. The app has its own layout (`static/phone.js`, `static/phone.css`) and a News widget for the Home screen (`versionCode 5`, new launcher icon); neither has run on an Android device yet, and the widget can only be tried on a real phone.
 Tested on Linux: unit tests with the desktop libraries and with the phone's library versions plus the Android stand-ins, the pages at phone width against the server as the app starts it, import and export with invented data, data kept after a restart and a changed package. The package is built and signed; its native libraries resolve.
 Not tested: any Android device or emulator, Windows, the SEC document search, an update from 2.13.0 to the next desktop version (needed before merging).
 Next: price alerts while the app is closed (`ROADMAP.md`).
