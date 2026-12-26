@@ -112,9 +112,11 @@ const FN = {
   HEAT: { name: 'Market map', run: showHeat, live: 90 },
   MOV: { name: 'Movers', run: showMovers, live: 120 },
   NEWS: { name: 'News', run: showNews, live: 60, ask: 1 },
+  VOL: { name: 'Volatility', run: showVolatility },
   HOUR: { name: 'NYSE hours', run: showHours },
   ECO: { name: 'Calendar', run: showCalendar },
   GP: { name: 'Chart', sym: 1, run: showChart, live: 60 },
+  IV: { name: 'Implied volatility', sym: 1, run: showImplied },
   DES: { name: 'Company', sym: 1, run: showProfile },
   FA: { name: 'Financials', sym: 1, run: showFinancials },
   CN: { name: 'Company news', sym: 1, run: showCompanyNews },
@@ -137,7 +139,7 @@ const OPTIONAL = ['Futures', 'US indices', 'Europe & Asia', 'Rates & FX'];
 const DEFAULTS = { quoteLayout: 1, phonePrices: true, home: 'PORT', tz: NEWYORK, clocks: [HERE_TZ], menu: [], menuOff: [], panels: [...FAST], panelsOff: [...OPTIONAL], rows: {}, rowsOff: [], tape: true, board: true, news: true, tabs: ['PORT', 'PIE', 'NEWS'], newsOff: [], newsSeen: [], newsPlan: 0,
   panelsOn: [], swap: false, boardW: 318, newsW: 350, greeting: 'Welcome', trader: 'Trader', boardPeriod: '1D', wallSymbols: [], wallCols: 'auto', mini: 'line', miniGroups: {}, qname: 'name', qspark: true, qprice: true, qpct: true,
   newsTopic: 'All', newsSource: true, newsTags: true, newsSize: 'normal',
-  tapeMode: 'panels', tapeSets: [], tapeOff: [], tapeOwn: [], tapeSpeed: 'normal', tapePrice: true, tapePct: true, colours: 'blue', qsub: 'other', names: {}, awayAfter: '30', dividendTax: '0', peek: true, hideAmounts: false };
+  tapeMode: 'panels', tapeSets: [], tapeOff: [], tapeOwn: [], tapeSpeed: 'normal', tapePrice: true, tapePct: true, colours: 'blue', qsub: 'other', names: {}, awayAfter: '30', dividendTax: '0', peek: true, hideAmounts: false, volOff: [], keepVol: true };
 const MINE = 'My portfolio';  // a panel that stays off until it is switched on
 let prefs = { ...DEFAULTS, ...store.get('prefs', {}) }, sources = [], sourceGroups = {}, topics = ['Markets'];
 const takePrefs = d => { const p = d.prefs || {}; for (const k in DEFAULTS) prefs[k] = p[k] != null && typeof p[k] === typeof DEFAULTS[k] && Array.isArray(p[k]) === Array.isArray(DEFAULTS[k]) ? p[k] : structuredClone(DEFAULTS[k]); try { new Date().toLocaleString('en-GB', { timeZone: prefs.tz }); } catch { prefs.tz = NEWYORK; } sources = d.sources; sourceGroups = d.groups;
@@ -734,6 +736,115 @@ function paintHoldings() {
   $('#xtable').innerHTML = l.length ? `<table><thead><tr><th class="n">#</th><th>Name</th><th class="n">Weight</th><th></th><th class="n">Value</th><th>Sector</th><th>Country</th><th>Through</th></tr></thead><tbody>${l.slice(0, xrShow).map(x => `<tr><td class="n dim">${x.rank}</td><td>${x.symbol ? `<button class="linkish" data-go="${esc(x.symbol)} GP">${esc(x.name)}</button>` : esc(x.name)}</td><td class="n">${fmt(x.value / xr.total * 100, x.value / xr.total < .001 ? 3 : 2)}%</td><td><span class="range" style="width:80px;--w:${x.value / l[0].value * 100}%;--c:var(--amber)"></span></td><td class="n">${eur(x.value)}</td><td>${esc(x.sector)}</td><td>${esc(x.country)}</td><td class="dim">${x.via.map(v => `${esc(v[0])}${x.via.length > 1 ? ` ${eur(v[1])}` : ''}`).join(', ')}</td></tr>`).join('')}</tbody></table>${l.length > xrShow ? `<p style="padding-top:10px"><button class="btn" data-xmore="1">Show 200 more</button></p>` : ''}` : '<p class="empty">Nothing matches. Clear the search or the filter.</p>';
 }
 
+// ---------- implied volatility
+const VOL_INDICES = [['^VIX', 'VIX, US shares'], ['^VXN', 'VXN, Nasdaq 100'], ['V2TX', 'VSTOXX, euro area'], ['V1X', 'VDAX-NEW, Germany'], ['^GVZ', 'GVZ, gold'], ['^OVX', 'OVX, oil'], ['^MOVE', 'MOVE, US bonds'], ['^VVIX', 'VVIX, the VIX itself'], ['^SKEW', 'SKEW, fear of a crash']];
+const TWO = ['#3d8fe0', '#d97f16'];  // checked together for colour blindness on the dark background
+let volSpan = store.get('volSpan', 365), volSort = ['iv30', -1], volData = null, volRows = null;
+const share1 = v => v == null ? '–' : fmt(v * 100, 1) + '%';
+const level = p => p < 20 ? 'Low' : p < 50 ? 'Below usual' : p < 80 ? 'Above usual' : 'High';
+const standingBar = p => p.rank == null ? '' : `<span class="range" style="width:100%;--w:${p.rank}%;--c:${TWO[0]}" title="Between the lowest and the highest of the last year"></span>`;
+const key2 = names => `<div class="bar">${names.map((n, i) => `<span class="key"><i style="background:${TWO[i]}"></i>${n}</span>`).join('')}</div>`;
+// A small line chart on a numeric axis. lines: [{ name, points: [[x, y]] }]. Touching or hovering reads the values.
+let plots = [];
+function plot(lines, { label, x, y, ticks, mark }) {
+  const W = 460, H = 220, L = 44, R = 12, T = 12, B = 28, all = lines.flatMap(l => l.points), xs = all.map(p => p[0]), ys = all.map(p => p[1]);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), room = (Math.max(...ys) - Math.min(...ys)) * .12 || 1, y0 = Math.max(0, Math.min(...ys) - room), y1 = Math.max(...ys) + room;
+  const X = v => L + (v - x0) / (x1 - x0 || 1) * (W - L - R), Y = v => T + (y1 - v) / (y1 - y0) * (H - T - B);
+  const grid = [0, 1, 2, 3].map(i => y0 + (y1 - y0) * i / 3);
+  plots.push({ lines, X, x, y });
+  return `<div class="plot" data-plot="${plots.length - 1}"><p class="read dim" aria-live="off">${label}</p><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(label)}">
+    ${grid.map(v => `<path d="M${L} ${Y(v)}H${W - R}" class="g"/><text x="${L - 6}" y="${Y(v) + 4}" text-anchor="end">${fmt(v, 0)}%</text>`).join('')}
+    ${ticks.filter(t => t >= x0 && t <= x1).map(t => `<text x="${X(t)}" y="${H - 8}" text-anchor="middle">${x(t)}</text>`).join('')}
+    ${mark && mark >= x0 && mark <= x1 ? `<path d="M${X(mark)} ${T}V${H - B}" class="m"/>` : ''}
+    ${lines.map((l, i) => `<path d="${l.points.map((p, n) => (n ? 'L' : 'M') + X(p[0]).toFixed(1) + ' ' + Y(p[1]).toFixed(1)).join('')}" fill="none" stroke="${TWO[i]}" stroke-width="2"${l.dash ? ' stroke-dasharray="5 4"' : ''}/>${l.points.length < 12 ? l.points.map(p => `<circle cx="${X(p[0])}" cy="${Y(p[1])}" r="4" fill="${TWO[i]}"/>`).join('') : ''}`).join('')}
+    <path class="cross" d="" /></svg></div>`;
+}
+function readPlots() {
+  view.querySelectorAll('.plot').forEach(box => {
+    const p = plots[box.dataset.plot], svg = $('svg', box), read = $('.read', box), rest = read.textContent;
+    svg.onpointermove = svg.onpointerdown = e => {
+      const at = (e.clientX - svg.getBoundingClientRect().left) / svg.getBoundingClientRect().width * 460;
+      const near = l => l.points.reduce((a, b) => Math.abs(p.X(b[0]) - at) < Math.abs(p.X(a[0]) - at) ? b : a), first = near(p.lines[0]);
+      $('.cross', svg).setAttribute('d', `M${p.X(first[0])} 12V192`);
+      read.textContent = `${p.x(first[0], true)}: ${p.lines.map(l => (p.lines.length > 1 ? l.name + ' ' : '') + fmt((l.points.find(q => q[0] === first[0]) || near(l))[1], 1) + '%').join(', ')}`;
+    };
+    svg.onpointerleave = () => { $('.cross', svg).setAttribute('d', ''); read.textContent = rest; };
+  });
+}
+function lineChart(box, lines, format) {
+  const c = LightweightCharts.createChart(box, { ...LOOK, autoSize: true, timeScale: { borderColor: '#2b2b31' } });
+  wallCharts.push(c);
+  for (const l of lines) c.addSeries(LightweightCharts.LineSeries, { color: l.color, lineWidth: 2, lineStyle: l.dash ? 2 : 0, priceLineVisible: false, lastValueVisible: l.last !== false, priceFormat: { type: 'custom', formatter: format, minMove: .01 } }).setData(l.points.map(([time, value]) => ({ time, value })));
+  c.timeScale().fitContent();
+}
+function sourceNote(d) {
+  const o = d.options, s = d.source && esc(d.source);
+  if (o) return `${d.how === 'us' ? `European options have no free prices. These are the options of <b>${s}</b>, the same company listed in New York.` : d.how === 'follows' ? `This has no options of its own that we can read. These are the options of <b>${s}</b>, which follows the same market.` : 'Worked out by Desk Terminal from the option prices on Yahoo Finance.'} ${o.estimated ? '<b>Estimated:</b> there were no live quotes, so the last trades were used. ' : ''}Delayed about 15 minutes, last update ${at(o.time, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}.`;
+  if (d.iv30) return `There are no free option prices for this. The figure is the official index <b>${esc(d.index)}</b>, at the close of ${day(d.history.at(-1)[0])}.`;
+  return d.source ? `The options of ${s} are traded too little today to give a reliable figure.` : 'Nobody gives option prices for this for free. That is true for most European shares and funds. Below is only how much it really moved.';
+}
+const rankText = (d, least) => d.place.rank == null ? `<span class="dim">${d.source ? `${d.place.count} of ${least} days saved` : '–'}</span>` : `${fmt(d.place.rank, 0)} of 100`;
+function impliedFacts(d) {
+  const o = d.options || {}, gap = d.iv30 && d.realised ? (d.iv30 - d.realised) * 100 : null;
+  return `<h2>Implied volatility</h2><dl class="facts"><div><dt>Expected, next 30 days</dt><dd>${share1(d.iv30)}</dd></div><div><dt>Expected move in 30 days</dt><dd>${d.move ? '±' + share1(d.move) : '–'}</dd></div><div><dt>Real, last 20 days</dt><dd>${share1(d.realised)}</dd></div>
+    <div><dt>Expected minus real</dt><dd>${gap == null ? '–' : signed(gap, 1) + ' points'}</dd></div><div><dt>Rank in the last year${d.place.rank != null && d.index ? ` (${esc(d.index)})` : ''}</dt><dd>${rankText(d, d.least)}</dd></div>${o.skew == null ? '' : `<div><dt>Extra cost of protection</dt><dd>${signed(o.skew * 100, 1)} points</dd></div>`}${o.results ? `<div><dt>Next results</dt><dd>${day(o.results)}${o.results_estimated ? ' (estimate)' : ''}</dd></div>` : ''}</dl>
+    <p class="note" style="margin-top:0">${sourceNote(d)}${state.fn === 'IV' ? '' : ` <button class="linkish" data-go="${esc(d.symbol)} IV">Open the charts</button>`}</p>`;
+}
+async function showImplied(alive) {
+  const [head, d] = await Promise.all([heading(), api('volatility/' + encodeURIComponent(state.symbol))]);
+  if (!alive()) return;
+  dropWall(); plots = [];
+  const o = d.options, last = d.closes.at(-1), terms = o ? o.terms : [], smile = terms.find(t => t.date === o.smile_date);
+  const when_ = n => new Date(Date.parse(last[0]) + n * 864e5).toISOString().slice(0, 10), gone = d.history.length > 1;
+  // One point for each weekday, as in the price line, so that the month ahead keeps its true width.
+  const cone = d.iv30 ? Array.from({ length: 31 }, (_, n) => [when_(n), d.iv30 * Math.sqrt(n / 365)]).filter(([t], n) => !n || n === 30 || new Date(t).getUTCDay() % 6) : [];
+  const after = o?.results && terms.find(t => t.date >= o.results);
+  view.innerHTML = head + (d.move ? `<p class="text">Options expect a move of about <b>${share1(d.move)}</b> up or down in the next 30 days, so between <b>${px(last[1] * (1 - d.move))}</b> and <b>${px(last[1] * (1 + d.move))}</b>. The price should stay inside about two times out of three. It says how far, not in which direction.</p>` : '') + impliedFacts(d)
+    + (cone.length ? `<h2>Expected range</h2>${key2(['Price, last four months', 'Expected range, next 30 days'])}<div class="volchart" id="cone"></div><p class="note">A bigger surprise is always possible.</p>` : '')
+    + `<h2>${gone ? 'Expected against real, last year' : 'Real volatility, last year'}</h2>${gone ? key2([d.index ? `Expected (${esc(d.index)})` : 'Expected, from the days saved here', 'Real, 20 days']) : key2(['Real, 20 days'])}<div class="volchart" id="past"></div>
+    <p class="note">${!gone && d.source ? 'Nobody gives the past implied volatility of single shares for free. The terminal saves one reading a day while it is open, and the line appears here. ' : ''}${gone ? 'When expected is above real, options are paying for more movement than there has been. ' : ''}${d.index && o ? `${esc(d.index)} is the official index and also counts options far from the price, so it is usually a little above our figure.` : ''}</p>`
+    + (terms.length > 1 ? `<div class="cols"><section><h2>By expiry date</h2>${plot([{ name: 'Expected', points: terms.map(t => [Math.sqrt(t.days), t.vol * 100]) }], { label: 'Touch a point to read it', x: (v, full) => { const n = Math.round(v * v); return full ? `${n} days` : n < 60 ? n + 'd' : Math.round(n / 30.4) + 'm'; }, ticks: [7, 30, 91, 182, 365].map(Math.sqrt), mark: after && Math.sqrt(after.days) })}<p class="note">Normally it rises with time. When the near dates are higher, the market fears something close.${after ? ` The dashed line is the first date after the results (${day(o.results)}).` : ''}</p></section>
+      ${smile && smile.smile.length > 2 ? `<section><h2>By strike price, ${day(smile.date)}</h2>${plot([{ name: 'Expected', points: smile.smile.map(([k, v]) => [(k / smile.forward - 1) * 100, v * 100]) }], { label: 'Touch the line to read it', x: (v, full) => full ? `${signed(v, 1)}% from the price` : signed(v, 0) + '%', ticks: [-40, -30, -20, -10, 0, 10, 20, 30, 40].filter((t, i, a) => { const w = Math.max(...smile.smile.map(([k]) => Math.abs(k / smile.forward - 1) * 100)); return w < 25 || t % 20 === 0; }), mark: null })}<p class="note">Left is protection from a fall, right is a bet on a rise. A higher left side means that investors pay more to protect themselves.</p></section>` : ''}</div>
+      <div class="scroll" id="terms"><table><thead><tr><th>Until</th><th class="n">Days</th><th class="n">Implied volatility</th><th class="n">Expected move</th><th class="n">From</th><th class="n">To</th></tr></thead><tbody>${terms.map(t => { const m = t.vol * Math.sqrt(t.days / 365); return `<tr><td>${day(t.date)}${[t === after && 'first after the results', t.estimated && 'estimated from last trades'].filter(Boolean).map(x => `<small class="dim">${x}</small>`).join('')}</td><td class="n">${fmt(t.days, 0)}</td><td class="n">${share1(t.vol)}</td><td class="n">±${share1(m)}</td><td class="n">${px(last[1] * Math.max(0, 1 - m))}</td><td class="n">${px(last[1] * (1 + m))}</td></tr>`; }).join('')}</tbody></table></div>` : '');
+  if (cone.length) lineChart($('#cone'), [{ color: TWO[0], points: d.closes.filter(p => p[0] >= when_(-120)) }, { color: TWO[1], dash: 1, points: cone.map(([t, m]) => [t, last[1] * (1 + m)]) }, { color: TWO[1], dash: 1, points: cone.map(([t, m]) => [t, last[1] * (1 - m)]) }], px);
+  const from = when_(-365), cut = l => l.filter(p => p[0] >= from).map(([t, v]) => [t, v * 100]);
+  lineChart($('#past'), [...(gone ? [{ color: TWO[0], points: cut(d.history) }] : []), { color: TWO[gone ? 1 : 0], points: cut(d.past) }], v => fmt(v, 1) + '%');
+  readPlots();
+}
+function paintVolLines() {
+  const box = $('#vollines'); if (!box) return;
+  dropWall();
+  view.querySelectorAll('[data-vspan]').forEach(b => b.setAttribute('aria-pressed', +b.dataset.vspan === volSpan));
+  const from = new Date(Date.now() - volSpan * 864e5).toISOString().slice(0, 10);
+  lineChart(box, Object.values(volData.lines).map((l, i) => ({ color: TWO[i], points: l.filter(p => p[0] >= from) })), v => fmt(v, 1));
+}
+function paintVolRows() {
+  const box = $('#volrows'); if (!box) return;
+  const cols = [['name', 'Name'], ['iv30', 'Expected, 30 days'], ['realised', 'Real, 20 days'], ['gap', 'Difference'], ['rank', 'Rank, 1 year'], ['move', 'Expected move'], ['euro', 'On your position'], ['results', 'Next results']];
+  const l = volRows.rows.filter(r => !r.failed).map(r => ({ ...r, name: nameOf(r.symbol, r.name), gap: r.iv30 && r.realised ? r.iv30 - r.realised : null, rank: r.place.rank, euro: r.value && r.move ? r.value * r.move : null })), [k, way] = volSort;
+  l.sort((a, b) => (a[k] == null) - (b[k] == null) || (a[k] == null ? 0 : (typeof a[k] === 'string' ? a[k].localeCompare(b[k]) : a[k] - b[k]) * way));
+  const failed = volRows.rows.length - l.length, tag = r => r.how === 'us' || r.how === 'follows' ? `<span class="dim"> from ${esc(r.source)}</span>` : r.from_index ? `<span class="dim"> ${esc(r.index)}</span>` : '';
+  box.innerHTML = l.length ? `<div class="scroll"><table><thead><tr>${cols.map(([c, t]) => `<th class="${['name', 'results'].includes(c) ? '' : 'n'}" aria-sort="${c === k ? way > 0 ? 'ascending' : 'descending' : 'none'}"><button data-vsort="${c}">${t}${c === k ? way > 0 ? ' ▴' : ' ▾' : ''}</button></th>`).join('')}</tr></thead><tbody>${l.map(r => `<tr><td>${symBtn(r.symbol, 'IV')}<small>${esc(r.name)}${tag(r)}${r.estimated ? ' <span class="dim">(estimated)</span>' : ''}</small></td><td class="n">${share1(r.iv30)}</td><td class="n">${share1(r.realised)}</td><td class="n">${r.gap == null ? '–' : signed(r.gap * 100, 1)}</td><td class="n">${rankText(r, volRows.least)}</td><td class="n">${r.move ? '±' + share1(r.move) : '–'}</td><td class="n">${r.euro ? '±' + eur(r.euro) : '–'}</td><td>${r.results ? day(r.results) + (r.results_estimated ? '<small class="dim">estimate</small>' : '') : '–'}</td></tr>`).join('')}</tbody></table></div>
+    <p class="note">Expected is what options say about the next 30 days, real is what happened in the last 20 trading days, both on a yearly scale. A dash means that nobody gives its option prices for free, as for most European shares and funds, or that its options are traded too little today. The moves of single positions cannot be added up, because they do not all happen together.${failed ? ` No answer from Yahoo for ${failed} of them: try again in a minute.` : ''}</p>` : '<p class="empty">Add positions on PORT or shares to your watchlist, and they appear here.</p>';
+}
+async function showVolatility(alive) {
+  const d = await api('volatility');
+  if (!alive()) return;
+  volData = d; plots = [];
+  const g = d.gauges.filter(x => !prefs.volOff.includes(x.symbol)), curve = d.curve, vix = d.gauges[0], back = curve.length > 2 && curve.find(c => c.days === 30)?.now > curve.find(c => c.days === 91)?.now;
+  const month = curve.every(c => c.before);
+  view.innerHTML = `<div class="top"><div><h1>Volatility</h1><p>How much movement investors are paying to be protected from</p></div></div>
+    ${g.length ? `<div class="gauges">${g.map(x => `<section><h3>${x.name}</h3><p class="dim">${x.about}</p>${x.value == null ? `<p class="dim">${x.source} did not answer. Try again in a minute.</p>` : `<div class="val"><b>${fmt(x.value, 1)}</b><span>${x.change == null ? '' : signed(x.change, 1) + ' in the day'}</span>${spark(x.spark, true).replace('var(--up)', TWO[0])}</div>${standingBar(x)}<p>${x.rank == null ? '' : `<b>${level(x.percentile)}</b>: ${x.percentile < .5 ? 'the lowest of the last year' : `above ${fmt(x.percentile, 0)}% of the last year`} (${fmt(x.low, 1)} to ${fmt(x.high, 1)})`}</p><p class="dim">${x.source}, ${day(x.date)}</p>`}</section>`).join('')}</div>` : '<p class="empty">Every index is hidden. Switch them on in Customize, Volatility.</p>'}
+    ${vix.value ? `<p class="text">A VIX of ${fmt(vix.value, 1)} means that options expect the S&amp;P 500 to move about ${fmt(vix.value * Math.sqrt(30 / 365), 1)}% up or down in a month.</p>` : ''}
+    <h2>Your shares and watchlist</h2><div id="volrows">${wait('Reading the options of each one')}</div>
+    <div class="cols"><section><h2>United States and Europe</h2><div class="bar">${[[365, '1Y'], [1095, '3Y'], [1826, '5Y']].map(([n, t]) => `<button class="btn" data-vspan="${n}">${t}</button>`).join('')}</div>${key2(Object.keys(d.lines))}<div class="volchart" id="vollines"></div></section>
+    ${curve.length > 2 ? `<section><h2>What is expected further ahead</h2>${key2(month ? ['Now', 'A month ago'] : ['Now'])}${plot([{ name: 'Now', points: curve.map(c => [Math.sqrt(c.days), c.now]) }, ...(month ? [{ name: 'A month ago', dash: 1, points: curve.map(c => [Math.sqrt(c.days), c.before]) }] : [])], { label: 'Touch a point to read it', x: (v, full) => { const n = Math.round(v * v); return full ? `Next ${n} days` : n < 60 ? n + 'd' : Math.round(n / 30.4) + 'm'; }, ticks: [9, 30, 91, 182, 365].map(Math.sqrt) })}<p class="note">${back ? '<b>Upside down:</b> the next month is more feared than the next three. It happens in tense moments.' : '<b>Normal:</b> the near months are calmer than the far ones.'} S&amp;P 500, from the VIX family of Cboe.</p></section>` : ''}</div>
+    <p class="note">US indices come from Yahoo Finance, delayed. VSTOXX and VDAX-NEW are the closes that STOXX publishes once a day. Choose what to show in <button class="linkish" data-set-tab="vol">Customize</button>. High volatility is not a signal to buy or sell.</p>`;
+  paintVolLines(); readPlots();
+  try { volRows = await api('volatility/mine'); } catch (e) { if (alive()) $('#volrows').innerHTML = `<p class="empty">${esc(e.message)}</p>`; return; }
+  if (alive()) paintVolRows();
+}
+
 // ---------- alerts
 let alertFor = '';
 async function showAlerts(alive) {
@@ -784,7 +895,8 @@ async function showProfile(alive) {
   if (!alive()) return;
   paying.then(d => { if (alive() && $('#paid')) $('#paid').innerHTML = companyDividends(d); });
   const facts = companyFacts(p);
-  view.innerHTML = head + `<p class="dim">${[p.sector, p.industry_category, p.hq_country].filter(Boolean).map(esc).join(', ')}</p><dl class="facts">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl><div id="paid"><h2>Dividends</h2>${wait('Reading the dividends')}</div>
+  api('volatility/' + encodeURIComponent(state.symbol)).then(v => { if (alive() && $('#ivbox')) $('#ivbox').innerHTML = impliedFacts(v); }).catch(() => { $('#ivbox')?.remove(); });
+  view.innerHTML = head + `<p class="dim">${[p.sector, p.industry_category, p.hq_country].filter(Boolean).map(esc).join(', ')}</p><dl class="facts">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl><div id="ivbox"><h2>Implied volatility</h2>${wait('Reading the options')}</div><div id="paid"><h2>Dividends</h2>${wait('Reading the dividends')}</div>
     <p class="text">${esc(p.long_description || 'Yahoo did not send the description. Open this page again in a minute.')}</p>${p.targets ? `<h2>What analysts expect in a year</h2><dl class="facts"><div><dt>Lowest target</dt><dd>${px(p.targets.low)}</dd></div><div><dt>Average target</dt><dd>${px(p.targets.mean)}</dd></div><div><dt>Highest target</dt><dd>${px(p.targets.high)}</dd></div>${p.targets.current ? `<div><dt>Average against price</dt><dd class="${tone(p.targets.mean - p.targets.current)}">${pct((p.targets.mean / p.targets.current - 1) * 100)}</dd></div>` : ''}</dl><p class="note">Targets are opinions and are often wrong.</p>` : ''}${p.holders ? `<h2>Largest shareholders</h2><table><tbody>${p.holders.map(h => `<tr><td>${esc(h.name)}</td><td class="n">${fmt(h.pct, 1)}%</td><td class="n">$${big(h.value)}</td></tr>`).join('')}</tbody></table>` : ''}${p.company_url ? `<p class="note"><a class="linkish" href="${link(p.company_url)}" target="_blank" rel="noopener noreferrer">${esc(p.company_url)}</a></p>` : ''}`;
 }
 
@@ -1173,7 +1285,7 @@ async function showSql() {
   };
 }
 async function showHelp() {
-  const what = { PORT: 'All your positions, cash and money market funds, with totals. Bring in a file from your bank, add purchases by hand, or try a famous example', DIV: 'Dividends received, announced and expected from your positions', SINC: 'What moved your portfolio while you were away, with currency effects and your own purchases and sales apart', SET: 'Order, hide, first page, time zone, clocks and version', HOUR: 'When the New York Stock Exchange is open or closed, day by day', PIE: 'Your whole portfolio in pie charts, with every company inside your funds', MON: 'Up to 12 charts moving at once', NEWS: 'News by topic, with search and a switch for every source', SRCH: 'Search companies, news and SEC documents for any words', HEAT: 'The US market at a glance', RULE: 'How far each share is from 60% below its all-time high', GP: 'Price chart, with candles from 1 minute to 1 month', DES: 'What the company does and its key numbers', FA: 'Income, balance sheet and cash flow', CF: 'Official documents filed with the SEC', INS: 'Managers buying or selling their own shares', CN: 'Latest headlines about one company', MOV: 'Biggest rises and falls in the latest US session', SCR: 'Find shares by size, price, fall, growth and more', COMP: 'Several companies on one chart, side by side', HOLD: 'What Berkshire and others own, and what they bought or sold', ECO: 'Coming results and economic data', ALRT: 'A sound and a notification when a price is reached', SQL: 'Query the saved data' };
+  const what = { PORT: 'All your positions, cash and money market funds, with totals. Bring in a file from your bank, add purchases by hand, or try a famous example', DIV: 'Dividends received, announced and expected from your positions', SINC: 'What moved your portfolio while you were away, with currency effects and your own purchases and sales apart', SET: 'Order, hide, first page, time zone, clocks and version', HOUR: 'When the New York Stock Exchange is open or closed, day by day', PIE: 'Your whole portfolio in pie charts, with every company inside your funds', MON: 'Up to 12 charts moving at once', NEWS: 'News by topic, with search and a switch for every source', SRCH: 'Search companies, news and SEC documents for any words', HEAT: 'The US market at a glance', RULE: 'How far each share is from 60% below its all-time high', GP: 'Price chart, with candles from 1 minute to 1 month', DES: 'What the company does and its key numbers', FA: 'Income, balance sheet and cash flow', CF: 'Official documents filed with the SEC', INS: 'Managers buying or selling their own shares', CN: 'Latest headlines about one company', MOV: 'Biggest rises and falls in the latest US session', SCR: 'Find shares by size, price, fall, growth and more', COMP: 'Several companies on one chart, side by side', HOLD: 'What Berkshire and others own, and what they bought or sold', ECO: 'Coming results and economic data', VOL: 'How nervous the markets are, and how far your shares are expected to move', IV: 'How far options expect one share or index to move, by date', ALRT: 'A sound and a notification when a price is reached', SQL: 'Query the saved data' };
   view.innerHTML = `<h1>How to use it</h1><p class="text" style="margin:8px 0 14px">Press / to jump to the command line. Type a company name and choose it, or type a symbol and a function together, such as <b>IONQ INS</b>. For a search, start with the function: <b>SRCH solid state battery</b> or <b>COMP NVDA INTC</b>. Click any symbol to open its chart.</p>
     <table><thead><tr><th>Function</th><th>What it shows</th><th>Try it</th></tr></thead><tbody>${Object.entries(what).map(([k, t]) => `<tr><td><b>${k}</b></td><td>${t}</td><td><button class="linkish" data-go="${FN[k].sym ? 'NVDA ' : ''}${k}">${FN[k].sym ? 'NVDA ' : ''}${k}</button></td></tr>`).join('')}</tbody></table>`;
 }
@@ -1418,6 +1530,8 @@ async function showCustomize(alive) {
       <form class="edit">${panels().map(p => miniSelect(p.title, `data-group-chart="${esc(p.title)}"`, [['','Use default'], ...miniStyles], prefs.miniGroups[p.title] || '')).join('')}</form>
       <h2>What each line shows</h2><form class="edit"><label>Name<select data-pref="qname">${opts([['name', 'Name'], ['symbol', 'Symbol'], ['both', 'Symbol and name']], prefs.qname)}</select></label><label>Line underneath<select data-pref="qsub">${opts([['other', 'Name or symbol'], ['age', 'Age of the price'], ['none', 'Nothing']], prefs.qsub)}</select></label></form><div class="ticks" style="padding-top:10px">${tick('qspark', 'Small chart')}${tick('qprice', 'Price')}${tick('qpct', 'Period change (%)')}</div>${small.matches ? '' : `<h2>Width</h2>${width('board')}`}
       <h2>Groups</h2>${sorter('panels')}<h2>Symbols inside each group</h2><div id="rowlists">${rowLists()}</div>`],
+    vol: ['Volatility', () => `<h2>Indices on the VOL page</h2><div class="ticks">${VOL_INDICES.map(([k, t]) => `<label class="tick"><input type="checkbox" data-gauge="${k}" ${prefs.volOff.includes(k) ? '' : 'checked'}> ${t}</label>`).join('')}</div>
+      <h2>History</h2><div class="ticks">${tick('keepVol', 'Save the implied volatility of my shares once a day')}</div><p class="note">Nobody gives the past of single shares for free, so the terminal builds it while it is open. After 60 trading days it can say whether today is high or low. It stays on this computer.</p>`],
     names: ['Names', () => `<h2>Your names</h2>${hint('Write your own short code and name for anything you follow. Leave a box empty to use the usual one. A code with * is what the security follows, not its own ticker.')}${named.length ? `<div class="scroll"><table class="names"><thead><tr><th>Symbol</th><th>Short code</th><th>Name</th></tr></thead><tbody>${named.map(([s, n]) => `<tr><td class="dim">${esc(s)}</td><td><input class="field" data-nick="code" data-sym="${esc(s)}" maxlength="12" size="8" value="${esc(ownName(s).code || '')}" placeholder="${esc(board.codes?.[s] || s)}" aria-label="Short code of ${esc(s)}"></td><td><input class="field" data-nick="name" data-sym="${esc(s)}" maxlength="40" value="${esc(ownName(s).name || '')}" placeholder="${esc(n)}" aria-label="Name of ${esc(s)}"></td></tr>`).join('')}</tbody></table></div>` : '<p class="empty">Nothing to name yet. Add a position or a symbol to your watchlist.</p>'}`],
     news: ['News column', () => `<h2>What it shows</h2><form class="edit"><label>Headlines<select data-pref="newsTopic">${opts([['All', 'All topics'], ['My shares', 'Only my shares'], ...topics.map(t => [t, t])], prefs.newsTopic)}</select></label><label>Text<select data-pref="newsSize">${opts([['small', 'Small'], ['normal', 'Normal'], ['large', 'Large']], prefs.newsSize)}</select></label></form><div class="ticks" style="padding-top:10px">${tick('newsSource', 'Publisher and time')}${tick('newsTags', 'Symbols of the shares named')}</div>${small.matches ? '<p class="note">This column appears on the computer. On the phone use the NEWS page.</p>' : `<h2>Width</h2>${width('news')}${wide() ? '' : '<p class="note">The window is too narrow for this column now. Make it wider to see it.</p>'}`}
       <h2>Sources: ${sources.length - prefs.newsOff.length} of ${sources.length} on</h2>${sourceList()}`],
@@ -1615,6 +1729,8 @@ document.addEventListener('click', async e => {
   else if (d.holder) { holder = { cik: d.holder }; render(); }
   else if (d.set) { cmp = SETS[d.set]; store.set('cmp', cmp); render(); }
   else if (d.span) { span = +d.span; render(); }
+  else if (d.vspan) { volSpan = +d.vspan; store.set('volSpan', volSpan); paintVolLines(); }
+  else if (d.vsort) { volSort = volSort[0] === d.vsort ? [d.vsort, -volSort[1]] : [d.vsort, d.vsort === 'name' ? 1 : -1]; paintVolRows(); }
   else if (d.preset) { filt = { ...PRESETS[d.preset] }; store.set('filt', filt); render(); }
   else if (d.contact) askContact('The SEC asks every program that reads its archive to give a contact email.');
   else if (d.secretry) secPart(() => state.fn === 'SRCH', state.query);
@@ -1634,6 +1750,7 @@ document.addEventListener('change', async e => {
     if (el.value) prefs.qspark = $('[data-pref=qspark]').checked = true;
     return layoutChanged();
   }
+  if (d.gauge) { flip(prefs.volOff, d.gauge); savePrefs(); return; }
   if (d.nick) {
     const own = { ...ownName(d.sym) }, value = el.value.trim();
     if (value) own[d.nick] = value; else delete own[d.nick];
