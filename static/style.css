@@ -1,8 +1,8 @@
 @font-face{font-family:Plex;src:url(plex-400.woff2);font-weight:400}
 @font-face{font-family:Plex;src:url(plex-500.woff2);font-weight:500}
 @font-face{font-family:Plex;src:url(plex-600.woff2);font-weight:600}
-:root{--bg:#0a0e16;--panel:#111826;--raise:#1a2436;--line:#28364e;--text:#eef3fb;--dim:#9fb0c9;--accent:#5cb3ff;--hi:#a8d6ff;--on:#1d3355;--edge:#3f6ea5;--fresh:#10213a;--ticker:#fff;--head:#16253d;--warn:#ffbd66;--blue:#8cc8ff;--up:#3ecf7a;--down:#ff6b60;color-scheme:dark}
-:root.amber{--bg:#0a0a0b;--panel:#111113;--raise:#1c1c20;--line:#2b2b31;--text:#e9e6df;--dim:#9c988f;--accent:#ffa028;--hi:#ffc266;--on:#38342a;--edge:#956a30;--fresh:#241d10;--ticker:#ffa028;--head:#0a0a0b;--blue:#7ab8ff;--down:#ff6257}
+:root{--bg:#0a0e16;--panel:#111826;--raise:#1a2436;--line:#28364e;--text:#eef3fb;--dim:#9fb0c9;--accent:#5cb3ff;--hi:#a8d6ff;--on:#1d3355;--edge:#3f6ea5;--fresh:#10213a;--ticker:#fff;--head:#16253d;--tk:#ffc93c;--tk-bg:#3a2e0c;--title:#5fd9c5;--src:#8cc8ff;--warn:#ffbd66;--blue:#8cc8ff;--up:#3ecf7a;--down:#ff6b60;color-scheme:dark}
+:root.amber{--bg:#0a0a0b;--panel:#111113;--raise:#1c1c20;--line:#2b2b31;--text:#e9e6df;--dim:#9c988f;--accent:#ffa028;--hi:#ffc266;--on:#38342a;--edge:#956a30;--fresh:#241d10;--ticker:#ffa028;--head:#0a0a0b;--tk:#7cc4ff;--tk-bg:#122a44;--title:#ffa028;--src:#ffc266;--blue:#7ab8ff;--down:#ff6257}
 *{box-sizing:border-box;margin:0}
 html,body{height:100%}
 body{background:var(--bg);color:var(--text);font:400 14px/1.35 Plex,"Arial Narrow",sans-serif;font-variant-numeric:tabular-nums;display:flex;flex-direction:column;overflow:hidden}
@@ -36,7 +36,7 @@ nav button[aria-current=page]{background:var(--on);color:var(--text)}
 #view{padding:14px 16px 28px;outline:0;display:flex;flex-direction:column}
 footer{display:flex;justify-content:space-between;gap:20px;padding:4px 14px;border-top:1px solid var(--line);color:var(--dim);font-size:13px;flex:none}
 h1{font-size:24px;font-weight:600;line-height:1.15}
-h2{font-size:14px;font-weight:600;color:var(--accent);padding:8px 10px 4px;position:sticky;top:0;background:var(--bg);z-index:2}
+h2{font-size:14px;font-weight:600;color:var(--title);padding:8px 10px 4px;position:sticky;top:0;background:var(--bg);z-index:2}
 #view h2{padding:20px 0 6px;position:static;font-size:16px}
 .up{color:var(--up)}.down{color:var(--down)}.dim{color:var(--dim)}
 .wait,.empty{color:var(--dim);padding:14px 10px}
@@ -54,8 +54,9 @@ h2{font-size:14px;font-weight:600;color:var(--accent);padding:8px 10px 4px;posit
 .story:hover{background:var(--raise)}
 .story:visited .t{color:#a9a59c}
 .story small{display:block;color:var(--dim);font-size:13px;margin-top:2px}
-.story i{font-style:normal;color:var(--accent);font-weight:500;margin-right:6px}
-.story i.mine{background:var(--accent);color:#000;padding:0 5px}
+.story i{font-style:normal;color:var(--tk);background:var(--tk-bg);font-weight:600;margin-right:6px;padding:0 5px;border-radius:3px;text-decoration:underline;text-underline-offset:2px}
+.story i.mine{background:var(--tk);color:#000}
+.story .src{color:var(--src)}
 .top{display:flex;align-items:flex-end;gap:10px 26px;flex-wrap:wrap;margin-bottom:12px}
 .top p{color:var(--dim)}
 .price{font-size:30px;font-weight:600;line-height:1}
@@ -306,3 +307,7 @@ h1{font-size:22px}td,th{padding:9px 7px}
 .dnotes h3{font-size:14px;font-weight:600;padding:8px 2px 2px}.dnotes p{color:var(--dim);padding:0 2px}.dnotes ul{columns:220px;padding:6px 2px 10px 18px}.dnotes li{break-inside:avoid}
 .guide{max-width:78ch}.guide ol{padding-left:22px}.guide li,.guide p{padding:4px 0;line-height:1.5}.guide h2{padding-top:14px}
 #aiprompt{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;font-size:14px;line-height:1.5;border:1px solid #2b2b31;padding:12px;user-select:text}
+
+/* Ticker symbols stand out from the theme: amber on blue, blue on amber. */
+.q b,#tape button b,#wall section>button b,.linkish.tk,#suggest li b,.ageLine b{color:var(--tk);font-weight:600;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px}
+.ageLine b{font-size:12px;padding-bottom:1px;text-underline-offset:2px}

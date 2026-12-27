@@ -20,17 +20,18 @@ import java.util.Date;
 final class NewsLook {
     private static final int[] TICKERS = {R.id.ticker1, R.id.ticker2, R.id.ticker3};
 
-    final int background, chip, accent, text, dim, source, ticker;
+    final int background, chip, accent, title, text, dim, source, ticker;
 
-    /** The tickers take a colour that stands out against the theme: amber on blue, blue on amber. */
+    /** Same colours as static/style.css. The tickers stand out against the theme: amber on blue, blue on amber. */
     NewsLook(boolean amber) {
         background = amber ? R.drawable.widget_background_amber : R.drawable.widget_background;
         chip = amber ? R.drawable.ticker_blue : R.drawable.ticker_amber;
         accent = amber ? 0xFFFFA028 : 0xFF5CB3FF;
+        title = amber ? 0xFFFFA028 : 0xFF5FD9C5;
         text = amber ? 0xFFF2EFE8 : 0xFFEEF3FB;
         dim = amber ? 0xFF9C988F : 0xFF9FB0C9;
         source = amber ? 0xFFFFC266 : 0xFF8CC8FF;
-        ticker = amber ? 0xFF7CC4FF : 0xFFFFB233;
+        ticker = amber ? 0xFF7CC4FF : 0xFFFFC93C;
     }
 
     static NewsLook saved(Context context) {
@@ -44,7 +45,7 @@ final class NewsLook {
     /** The frame: background, name and the line that says when it was updated. */
     void frame(RemoteViews views) {
         views.setInt(android.R.id.background, "setBackgroundResource", background);
-        views.setTextColor(R.id.title, accent);
+        views.setTextColor(R.id.title, title);
         views.setTextColor(R.id.status, dim);
         views.setTextColor(R.id.empty, dim);
         views.setInt(R.id.refresh, "setColorFilter", accent);

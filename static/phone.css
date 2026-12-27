@@ -164,7 +164,7 @@
 .app .boardTools{padding:8px var(--side)}
 .app .boardTools [data-period]{border-radius:999px;min-width:44px}
 .app .quoteHead{padding:2px var(--side) 6px}
-.app #board h2{margin:14px 0 0;padding:6px var(--side);background:none;border:0;font-size:15px;color:var(--accent)}
+.app #board h2{margin:14px 0 0;padding:6px var(--side);background:none;border:0;font-size:15px;color:var(--title)}
 .app .q{min-height:58px;padding:6px var(--side);border-bottom:1px solid var(--line)}
 .app .q .instrument{font-size:15px;font-weight:500}
 .app .q .instrument small{display:block;font-size:12px;font-weight:400;color:var(--dim)}

@@ -21,7 +21,7 @@
             android:paddingStart="16dp"
             android:paddingEnd="10dp"
             android:text="@string/widget_name"
-            android:textColor="#5CB3FF"
+            android:textColor="#5FD9C5"
             android:textSize="17sp"
             android:textStyle="bold" />
 
