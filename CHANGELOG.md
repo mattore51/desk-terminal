@@ -2,6 +2,13 @@
 
 Newest first. The version number lives in `VERSION` and must be `MAJOR.MINOR.PATCH`.
 
+## 2.17.0 - 2026-12-27
+
+### Changed
+
+- Ticker symbols stand out: underlined, amber on the blue theme and blue on the amber theme (news, board, tape, wall, search).
+- News sources and section headings have their own colour, so they no longer look like tickers.
+
 ## 2.16.0 - 2026-12-27
 
 ### Added
