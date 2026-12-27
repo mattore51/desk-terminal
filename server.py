@@ -637,9 +637,20 @@ def period_base(closes, period, first_day=None):
 def dividend_data(s):
     """What Yahoo knows about the dividends of a listing, refreshed every six hours."""
     def run():
-        t = yf.Ticker(s)
+        # Turbos, certificates and some ETPs have nothing to read. That is not a failure, and is told apart from one.
+        nothing = {"currency": "EUR", "pays": [], "splits": [], "next_ex": None, "pay_date": None, "unlisted": True}
+        code_only = bool(importer.ISIN.match(s))  # an ISIN with no market after it: a code from a broker file
+        try:
+            t = yf.Ticker(s)
+        except ValueError:
+            if code_only:
+                return nothing
+            raise
         h = t.history(period="max", auto_adjust=False, actions=True)
         if not len(h):
+            # Yahoo knows the listing (it says what it is) but has no past prices for it.
+            if code_only or (t.get_history_metadata() or {}).get("instrumentType"):
+                return nothing
             raise ValueError("no history")
         unit = (t.get_history_metadata() or {}).get("currency") or "EUR"
         currency, scale = dividends.UNITS.get(unit, (unit, 1))
@@ -692,13 +703,15 @@ def dividend_report(table, only=None):
     found = dict(pool.map(fetch, sorted({s for _, s in holdings})))
 
     today, keep = date.today(), 1 - dividend_tax() / 100
-    rows, payments, failed = [], [], set()
+    rows, payments, failed, unlisted, undated = [], [], {}, {}, {}
     for (platform, s), (name, qty) in holdings.items():
         d, mine = found[s], trades.get((platform, s), [])
         if d is None:
-            failed.add(s)
+            failed[s] = name
             continue
         if not d["pays"]:
+            if d.get("unlisted"):
+                unlisted[s] = name
             continue
         since_day = since_of.get((platform, s))
         row = {"platform": platform, "symbol": s, "name": name, "quantity": qty, "received": 0.0, "pending": 0.0, "since": clean(since_day),
@@ -718,13 +731,17 @@ def dividend_report(table, only=None):
                 payments.append({"platform": platform, "symbol": s, "name": name, "currency": d["currency"], "euro": euro,
                                  **{k: e[k] for k in ("shares", "per_share", "status", "estimated")}, "ex": str(e["ex"]), "pay": clean(e["pay"])})
         except Exception:
-            failed.add(s)
+            failed[s] = name
             continue
+        if row["needs_date"]:
+            undated[s] = name
         if qty > 0 or row["received"] or row["pending"]:
             rows.append(row)
     payments.sort(key=lambda p: p["ex"], reverse=True)
     total = lambda k: sum(r[k] for r in rows)
-    return {"rows": rows, "payments": payments, "failed": sorted(failed), "tax": dividend_tax(), "received": total("received"),
+    named = lambda found: [{"symbol": s, "name": n} for s, n in sorted(found.items(), key=lambda x: str(x[1]).lower())]
+    return {"rows": rows, "payments": payments, "failed": named(failed), "unlisted": named(unlisted), "undated": named(undated),
+            "tax": dividend_tax(), "received": total("received"),
             "pending": total("pending"), "yearly": total("yearly"), "needs_date": sum(r["needs_date"] for r in rows)}
 
 
