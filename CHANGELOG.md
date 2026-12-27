@@ -9,6 +9,17 @@ Newest first. The version number lives in `VERSION` and must be `MAJOR.MINOR.PAT
 - Ticker symbols stand out: underlined, amber on the blue theme and blue on the amber theme (news, board, tape, wall, search).
 - News sources and section headings have their own colour, so they no longer look like tickers.
 
+## 2.16.0 - 2026-12-27
+
+### Added
+- `IMPH`, Import help: how to prepare a file from a bank or broker, and a prompt to copy into an AI assistant that turns statements into a file the app reads. Also linked from the import box on `PORT`.
+
+### Changed
+- The red dividend warnings on `PORT` and `DIV` are now one closed box, grouped by what to do: missing purchase date, no answer from Yahoo, no dividend history.
+
+### Fixed
+- Turbos, certificates and listings without a price history no longer count as a failed reading of the dividends.
+
 ## 2.15.1 - 2026-12-26
 
 ### Changed
