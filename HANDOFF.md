@@ -3,12 +3,12 @@
 Last updated: 2026-12-27, by Claude.
 
 ## Status
-`main` holds 2.15.1 (new icon) on top of 2.15.0 (pull request 15), approved by the owner on 2026-12-26. 2.5.0 was approved by the owner on 2026-12-24: the import fix (2.4.1, pull request 2) and Since last visit, `SINC` (pull request 1). Installed copies update to it at their next start.
+`main` holds 2.16.0 (grouped dividend notes and Import help, pull request 19) on top of 2.15.1 (new icon) on top of 2.15.0 (pull request 15), approved by the owner on 2026-12-26. 2.5.0 was approved by the owner on 2026-12-24: the import fix (2.4.1, pull request 2) and Since last visit, `SINC` (pull request 1). Installed copies update to it at their next start.
 Tested on Linux: unit tests, desktop and phone width, update from 2.4.1 with positions and preferences kept, rollback. Not tested: Windows, the phone through Tailscale, real overlapping broker exports, a real overnight gap between two visits.
 
 The latest GitHub Release is still not `v2.5.0`: Claude sessions get error 403 on releases, so the owner (or ChatGPT) publishes it on the merge commit `4d28b9b` with `DeskTerminal-2.5.0-Windows.zip`.
 
-## 2.16.0 (branch claude/project-thread-90qfju, waiting for the owner's approval)
+## 2.16.0 (pull request 19, approved by the owner on 2026-12-27)
 Grouped dividend notes (`dividendNotes` in `static/app.js`; `failed`, `unlisted` and `undated` in `/api/dividends`) and the Import help page `IMPH` with its AI prompt (`tests/test_guide.py` keeps the prompt and `importer.py` together).
 Tested on Linux with live data, desktop and phone width, and an update from 2.15.1. Not tested: Windows (including the copy button in its window), the phone through Tailscale, the prompt with a real AI assistant and real statements.
 
