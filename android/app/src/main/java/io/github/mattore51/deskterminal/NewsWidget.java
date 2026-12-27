@@ -30,6 +30,7 @@ public class NewsWidget extends AppWidgetProvider {
                     new Intent(context, NewsWidget.class).setAction(REFRESH), PendingIntent.FLAG_IMMUTABLE));
             views.setOnClickPendingIntent(R.id.title, PendingIntent.getActivity(context, 0,
                     new Intent(context, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE));
+            NewsLook.saved(context).frame(views);
             manager.updateAppWidget(id, views);
         }
         manager.notifyAppWidgetViewDataChanged(ids, R.id.list);
@@ -54,6 +55,7 @@ public class NewsWidget extends AppWidgetProvider {
     static void status(Context context, int[] ids, String text) {
         RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.widget_news);
         views.setTextViewText(R.id.status, text);
+        NewsLook.saved(context).frame(views);
         AppWidgetManager.getInstance(context).partiallyUpdateAppWidget(ids, views);
     }
 }

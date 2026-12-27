@@ -79,6 +79,14 @@ def restart():
     os._exit(0)
 
 
+def new_icon():
+    try:
+        import make_shortcut
+        make_shortcut.refresh_icon(BASE)
+    except Exception:  # the old picture stays: nothing else depends on it
+        traceback.print_exc()
+
+
 def boot(window):
     try:
         if not listening():
@@ -94,6 +102,7 @@ def boot(window):
             updater.started()
             if sys.platform == "win32":
                 threading.Thread(target=flash_on_alert, args=(server,), daemon=True).start()
+                threading.Thread(target=new_icon, daemon=True).start()
         if sys.platform == "win32" and (BASE / "data" / "phone.json").exists():
             import ctypes
             # Keep the computer awake (the screen may still turn off) so that the phone can reach it.
@@ -120,7 +129,7 @@ def main():
     webview.settings["ALLOW_DOWNLOADS"] = True  # lets the window save the exported portfolio
     window = webview.create_window(TITLE, html=welcome_page(), width=1600, height=950,
                                    min_size=(900, 600), maximized=True, background_color="#000000", text_select=True)
-    webview.start(boot, window, private_mode=False, storage_path=str(BASE / "window"), icon=str(HERE / "desk.ico"))
+    webview.start(boot, window, private_mode=False, storage_path=str(BASE / "window"), icon=str(HERE / "desk-blue.ico"))
     os._exit(0)  # closing the window stops everything
 
 

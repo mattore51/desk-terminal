@@ -3,10 +3,14 @@
 Last updated: 2026-12-26, by Claude.
 
 ## Status
-`main` holds 2.15.0 (pull request 15), approved by the owner on 2026-12-26. 2.5.0 was approved by the owner on 2026-12-24: the import fix (2.4.1, pull request 2) and Since last visit, `SINC` (pull request 1). Installed copies update to it at their next start.
+`main` holds 2.15.1 (new icon) on top of 2.15.0 (pull request 15), approved by the owner on 2026-12-26. 2.5.0 was approved by the owner on 2026-12-24: the import fix (2.4.1, pull request 2) and Since last visit, `SINC` (pull request 1). Installed copies update to it at their next start.
 Tested on Linux: unit tests, desktop and phone width, update from 2.4.1 with positions and preferences kept, rollback. Not tested: Windows, the phone through Tailscale, real overlapping broker exports, a real overnight gap between two visits.
 
 The latest GitHub Release is still not `v2.5.0`: Claude sessions get error 403 on releases, so the owner (or ChatGPT) publishes it on the merge commit `4d28b9b` with `DeskTerminal-2.5.0-Windows.zip`.
+
+## 2.15.1 (new icon, asked by the owner on 2026-12-26)
+`desk-blue.ico` (same picture as the Android app in pull request 14). `app.py` repoints existing shortcuts once, through `make_shortcut.refresh_icon`; `desk.ico` holds the same picture as a fallback.
+Tested on Linux: unit tests, update from 2.15.0. Not tested: Windows, so neither the shortcut change nor the icon cache.
 
 ## 2.15.0 (pull request 15, approved by the owner on 2026-12-26)
 Implied volatility: `VOL`, `IV` and a block on `DES` (`volatility.py`, `/api/volatility`, table `iv_history`, `prefs.volOff`, `prefs.keepVol`). See `ARCHITECTURE.md`.
@@ -19,7 +23,7 @@ Tested on Linux with live data, desktop and phone width, and an update from 2.13
 
 ## Android app and import of the export file (pull request 14, not merged)
 The whole terminal runs inside `android/` (see `android/README.md`). `server.py` has `POST /api/export/restore` and `PORT` has **Import export file**; both reach Windows only after a merge with a higher `VERSION`. The safety copy made before an import does not cover `alerts` and `isins`.
-2.15.0 (implied volatility) is merged into this branch. The app has its own layout (`static/phone.js`, `static/phone.css`) and a News widget for the Home screen (`versionCode 5`, new launcher icon); neither has run on an Android device yet, and the widget can only be tried on a real phone.
+2.15.0 (implied volatility) and 2.15.1 (new icon) are merged into this branch. The app has its own layout (`static/phone.js`, `static/phone.css`) and a News widget for the Home screen (`versionCode 6`, new launcher icon); neither has run on an Android device yet, and the widget can only be tried on a real phone.
 Tested on Linux: unit tests with the desktop libraries and with the phone's library versions plus the Android stand-ins, the pages at phone width against the server as the app starts it, import and export with invented data, data kept after a restart and a changed package. The package is built and signed; its native libraries resolve.
 Not tested: any Android device or emulator, Windows, the SEC document search, an update from 2.13.0 to the next desktop version (needed before merging).
 Next: price alerts while the app is closed (`ROADMAP.md`).

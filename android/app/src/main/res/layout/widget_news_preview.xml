@@ -43,9 +43,12 @@
         android:paddingEnd="16dp"
         android:paddingTop="8dp">
 
-        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:maxLines="1" android:ellipsize="end" android:text="Stocks close higher as oil falls" android:textColor="#EEF3FB" android:textSize="14sp" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:maxLines="1" android:ellipsize="end" android:text="Stocks close higher as oil falls" android:textColor="#EEF3FB" android:textSize="14sp" android:textStyle="bold" />
 
-        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Example news, 16:05" android:textColor="#9FB0C9" android:textSize="11sp" />
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:orientation="horizontal">
+
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Example news, 16:05" android:textColor="#9FB0C9" android:textSize="11sp" />
+        </LinearLayout>
     </LinearLayout>
     <LinearLayout
         android:layout_width="match_parent"
@@ -55,9 +58,25 @@
         android:paddingEnd="16dp"
         android:paddingTop="8dp">
 
-        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:maxLines="1" android:ellipsize="end" android:text="Central bank keeps rates unchanged" android:textColor="#EEF3FB" android:textSize="14sp" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:maxLines="1" android:ellipsize="end" android:text="Chip maker raises its forecast" android:textColor="#EEF3FB" android:textSize="14sp" android:textStyle="bold" />
 
-        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Example news, 14:30" android:textColor="#9FB0C9" android:textSize="11sp" />
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:orientation="horizontal">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="5dp"
+            android:maxLines="1"
+            android:paddingStart="5dp"
+            android:paddingEnd="5dp"
+            android:textSize="12sp"
+            android:textStyle="bold"
+            android:background="@drawable/ticker_amber"
+            android:text="@string/example_ticker_1"
+            android:textColor="#FFB233" />
+
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Example news, 14:30" android:textColor="#9FB0C9" android:textSize="11sp" />
+        </LinearLayout>
     </LinearLayout>
     <LinearLayout
         android:layout_width="match_parent"
@@ -67,8 +86,24 @@
         android:paddingEnd="16dp"
         android:paddingTop="8dp">
 
-        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:maxLines="1" android:ellipsize="end" android:text="Chip maker raises its forecast" android:textColor="#EEF3FB" android:textSize="14sp" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:maxLines="1" android:ellipsize="end" android:text="Phone sales beat expectations" android:textColor="#EEF3FB" android:textSize="14sp" android:textStyle="bold" />
 
-        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Example news, 11:12" android:textColor="#9FB0C9" android:textSize="11sp" />
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:orientation="horizontal">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="5dp"
+            android:maxLines="1"
+            android:paddingStart="5dp"
+            android:paddingEnd="5dp"
+            android:textSize="12sp"
+            android:textStyle="bold"
+            android:background="@drawable/ticker_amber"
+            android:text="@string/example_ticker_2"
+            android:textColor="#FFB233" />
+
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Example news, 11:12" android:textColor="#9FB0C9" android:textSize="11sp" />
+        </LinearLayout>
     </LinearLayout>
 </LinearLayout>

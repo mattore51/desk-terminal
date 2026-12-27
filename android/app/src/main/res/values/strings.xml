@@ -2,4 +2,6 @@
 <resources>
     <string name="widget_name">News</string>
     <string name="widget_description">Headlines on your Home screen. Stretch it as large as you like.</string>
+    <string name="example_ticker_1"><u>NVDA</u></string>
+    <string name="example_ticker_2"><u>AAPL</u></string>
 </resources>

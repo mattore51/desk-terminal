@@ -4,9 +4,7 @@ import android.appwidget.AppWidgetManager;
 import android.content.Context;
 import android.content.Intent;
 import android.text.format.DateFormat;
-import android.text.format.DateUtils;
 import android.util.Log;
-import android.util.TypedValue;
 import android.widget.RemoteViews;
 import android.widget.RemoteViewsService;
 
@@ -31,7 +29,7 @@ public class NewsService extends RemoteViewsService {
         private final Context context;
         private final int widget;
         private volatile JSONArray items = new JSONArray();
-        private volatile float size = 15;
+        private volatile float size = 14;
 
         Headlines(Context context, int widget) {
             this.context = context;
@@ -45,7 +43,8 @@ public class NewsService extends RemoteViewsService {
         private void read(String json) throws Exception {
             JSONObject news = new JSONObject(json);
             String text = news.optString("text");
-            size = "small".equals(text) ? 13 : "large".equals(text) ? 18 : 15;
+            size = "small".equals(text) ? 13 : "large".equals(text) ? 17 : 14;
+            NewsLook.save(context, "amber".equals(news.optString("theme")));
             items = news.getJSONArray("items");
         }
 
@@ -77,22 +76,9 @@ public class NewsService extends RemoteViewsService {
 
         @Override
         public RemoteViews getViewAt(int position) {
-            RemoteViews row = new RemoteViews(context.getPackageName(), R.layout.widget_news_item);
             JSONObject news = items.optJSONObject(position);
-            if (news == null) return row;
-            long time = (long) (news.optDouble("time") * 1000);
-            String when = DateUtils.isToday(time) ? DateFormat.getTimeFormat(context).format(new Date(time))
-                    : DateUtils.formatDateTime(context, time, DateUtils.FORMAT_SHOW_DATE | DateUtils.FORMAT_ABBREV_MONTH);
-            StringBuilder about = new StringBuilder();
-            JSONArray symbols = news.optJSONArray("symbols");
-            for (int i = 0; symbols != null && i < symbols.length(); i++) about.append(symbols.optString(i)).append(' ');
-            if (about.length() > 0) about.append(" ");
-            about.append(news.optString("source")).append(", ").append(when);
-            if (!news.optString("from").isEmpty()) about.append(", from ").append(news.optString("from"));
-            row.setTextViewText(R.id.headline, news.optString("title"));
-            row.setTextViewTextSize(R.id.headline, TypedValue.COMPLEX_UNIT_SP, size);
-            row.setTextViewText(R.id.about, about.toString());
-            row.setTextViewTextSize(R.id.about, TypedValue.COMPLEX_UNIT_SP, size - 3);
+            if (news == null) return new RemoteViews(context.getPackageName(), R.layout.widget_news_item);
+            RemoteViews row = NewsLook.saved(context).row(context, news, position == 0, size);
             row.setOnClickFillInIntent(R.id.row, new Intent().putExtra("url", news.optString("url")));
             return row;
         }

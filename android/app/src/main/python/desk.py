@@ -6,6 +6,7 @@ this file stand in for the libraries that do not exist on Android.
 """
 import json
 import os
+import re
 import secrets
 import shutil
 import socket
@@ -141,5 +142,5 @@ def widget_news(folder):
         found = terminal.news()
     names = prefs.get("names") if isinstance(prefs.get("names"), dict) else {}
     items = [{"title": n["title"], "url": n["url"], "source": n["source"], "time": n["time"], "from": n.get("from", ""),
-              "symbols": [(names.get(s) or {}).get("code") or s for s in n["symbols"][:3]]} for n in found["items"][:60]]
-    return json.dumps({"items": items, "text": prefs.get("widgetText", "normal")})
+              "symbols": [(names.get(s) or {}).get("code") or re.sub(r"-(USD|EUR)$", "", s) for s in n["symbols"][:3]]} for n in found["items"][:60]]
+    return json.dumps({"items": items, "text": prefs.get("widgetText", "normal"), "theme": prefs.get("colours", "blue")})
