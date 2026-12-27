@@ -3,6 +3,8 @@ package io.github.mattore51.deskterminal;
 import android.app.Activity;
 import android.appwidget.AppWidgetManager;
 import android.content.ActivityNotFoundException;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.net.Uri;
@@ -103,6 +105,13 @@ public class MainActivity extends Activity {
         Intent create = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                 .setType("application/json").putExtra(Intent.EXTRA_TITLE, name);
         runOnUiThread(() -> startActivityForResult(create, SAVE_FILE));
+    }
+
+    /** Called by the page: the copy button of the import help. */
+    @JavascriptInterface
+    public void copy(String text) {
+        runOnUiThread(() -> getSystemService(ClipboardManager.class)
+                .setPrimaryClip(ClipData.newPlainText("Desk Terminal", text)));
     }
 
     /** Called by the page: offer to put the news widget on the Home screen. */

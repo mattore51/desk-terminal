@@ -12,7 +12,7 @@
     HEAT: 'M3 4h11v16H3zM14 4h7v9h-7zM14 13h7v7h-7z', MOV: 'M4 17 10 11l4 3 6-7M15 7h5v5', NEWS: 'M4 5h13v14H6a2 2 0 0 1-2-2zM17 9h3v8a2 2 0 0 1-3 1.700M7 9h7M7 12.500h7M7 16h4',
     VOL: 'M3 12h3l2-6 4 13 3-10 2 3h4', HOUR: 'M12 7v5h4M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z', ECO: 'M4 6h16v14H4zM4 10h16M8 3v5M16 3v5', GP: 'M7 4v3M7 17v3M5 7h4v10H5zM17 3v4M17 14v4M15 7h4v7h-4z',
     IV: 'M3 18c4 0 5-12 9-12s5 12 9 12M3 21h18', DES: 'M5 21V4h10v17M15 9h4v12M3 21h18M8 8h4M8 12h4M8 16h4', FA: 'M4 20V10h4v10M10 20V4h4v16M16 20v-7h4v7', CN: 'M5 4h14v16H5zM8 8h8M8 12h8M8 16h5',
-    CF: 'M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6', INS: 'M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c0-4 3.600-7 8-7s8 3 8 7', SRCH: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM16 16l5 5', SCR: 'M3 5h18l-7 8v6l-4 2v-8z',
+    IMPH: 'M6 3h8l4 4v14H6zM14 3v4h4M12 18v-7M9 14l3-3 3 3', CF: 'M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6', INS: 'M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c0-4 3.600-7 8-7s8 3 8 7', SRCH: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM16 16l5 5', SCR: 'M3 5h18l-7 8v6l-4 2v-8z',
     COMP: 'M3 20h18M4 16l5-7 4 4 7-9M4 11l5 2 4 5 7-6', RULE: 'M12 4v14M6 13l6 6 6-6M5 21h14', HOLD: 'M3 10l9-6 9 6zM5 10v8M10 10v8M14 10v8M19 10v8M3 21h18', SQL: 'M12 8c4.400 0 8-1.100 8-2.500S16.400 3 12 3 4 4.100 4 5.500 7.600 8 12 8zM4 5.500v13C4 19.900 7.600 21 12 21s8-1.100 8-2.500v-13M4 12c0 1.400 3.600 2.500 8 2.500s8-1.100 8-2.500',
     HELP: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.500 9.500a2.500 2.500 0 1 1 3.500 2.300c-.700.300-1 .900-1 1.700M12 17h.010', board: 'M4 6h16M4 12h16M4 18h16', menu: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',
     back: 'M15 5l-7 7 7 7', close: 'M6 6l12 12M18 6 6 18', inside: 'M12 3a9 9 0 1 0 9 9h-9z', changed: 'M4 12a8 8 0 0 1 14-5.300M20 4v4h-4M20 12a8 8 0 0 1-14 5.300M4 20v-4h4', save: 'M12 4v11M7 10l5 5 5-5M5 20h14', load: 'M12 15V4M7 9l5-5 5 5M5 20h14',
@@ -63,7 +63,7 @@
   $('#back').onclick = back;
 
   // ---------- the buttons at the bottom, and the page with everything else
-  const GROUPS = [['My money', ['PORT', 'SINC', 'DIV', 'PIE', 'ALRT']], ['Markets', ['MON', 'HEAT', 'MOV', 'NEWS', 'VOL', 'HOUR', 'ECO', 'RULE']], ['One company', ['GP', 'DES', 'FA', 'CN', 'IV', 'CF', 'INS']], ['Research', ['SRCH', 'SCR', 'COMP', 'HOLD', 'SQL', 'HELP']]];
+  const GROUPS = [['My money', ['PORT', 'SINC', 'DIV', 'PIE', 'ALRT', 'IMPH']], ['Markets', ['MON', 'HEAT', 'MOV', 'NEWS', 'VOL', 'HOUR', 'ECO', 'RULE']], ['One company', ['GP', 'DES', 'FA', 'CN', 'IV', 'CF', 'INS']], ['Research', ['SRCH', 'SCR', 'COMP', 'HOLD', 'SQL', 'HELP']]];
   const paintMenu0 = paintMenu;
   paintMenu = () => {
     paintMenu0();
