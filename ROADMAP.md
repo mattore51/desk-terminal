@@ -3,6 +3,7 @@
 Priorities, not promises. The owner decides what is built. Move finished items to `CHANGELOG.md`.
 
 ## Now
+- Review the Android 2.17.0 transactional import follow-up. On a disposable device profile, test a complete import, rejected incomplete file, undo/redo, widget resize and an update signed with the same key. Verify Windows separately. Do not bump VERSION until the owner approves integration.
 - Confirm 2.4.0 on the owner's Windows computer and phone (see `HANDOFF.md`).
 
 ## Next
