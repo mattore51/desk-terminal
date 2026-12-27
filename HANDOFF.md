@@ -2,6 +2,12 @@
 
 Last updated: 2026-12-27, by Claude.
 
+## Social Radar reconciliation (2026-12-27, ChatGPT)
+
+Independent draft based on main 2.17.0 `d2a04dd`; ports the opt-in Tradestie/Bluesky pilot from PR #17 `3b463f0` without rewriting either branch. No VERSION bump, Android change or release. Resolves Help and stylesheet conflicts while keeping Import help and grouped dividend notes (#19), both themes' new ticker colors (#20), Customize and existing preference order. See `SOCIAL_RADAR.md`.
+
+Linux full unit suite (76/76) and actual web-server Chromium fixture at desktop and phone width (both themes). Synthetic providers and disposable data, no actual social collection. The previous PR's connectivity checks remain historical evidence. Five-market-session source-quality review, physical phone, Windows / Tailscale, broad live market and upgrade checks and production rights remain unverified. Keep sources off until explicitly started.
+
 ## Status
 `main` holds 2.17.0 (tickers stand out, pull request 20) on top of 2.16.0 (grouped dividend notes and Import help, pull request 19) on top of 2.15.1 (new icon) on top of 2.15.0 (pull request 15), approved by the owner on 2026-12-26. 2.5.0 was approved by the owner on 2026-12-24: the import fix (2.4.1, pull request 2) and Since last visit, `SINC` (pull request 1). Installed copies update to it at their next start.
 Tested on Linux: unit tests, desktop and phone width, update from 2.4.1 with positions and preferences kept, rollback. Not tested: Windows, the phone through Tailscale, real overlapping broker exports, a real overnight gap between two visits.
