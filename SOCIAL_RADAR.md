@@ -1,6 +1,6 @@
 # Social Radar — proposed implementation
 
-Status: owner-approved product direction; design only, no live collector or release yet.
+Status: owner-approved product direction; design plus manually verified public-source connectivity probe; no integrated collector or release yet.
 Baseline: Desk Terminal 2.15.1, main commit da32fb0cb97c770368fd0398419614a777f6aa83. Android PR #14 is a separate, divergent branch; rebase/resolve separately, never downgrade main.
 
 ## Product
@@ -57,3 +57,6 @@ Use a shared server-side collector, like the existing live price Hub, separate f
 
 ## Acceptance checks
 Repeated post IDs, multiple mentions, edited/deleted posts, ambiguous tickers, multi-ticker sentiment, mixed and unclear, duplicates/spam, prior-window zero, low-volume burst, timestamps at window boundaries, disconnect and partial coverage, disabled source, API 429/retry and budget stop, unauthorized API blocked, untrusted text safely rendered, no-data distinct from zero. Use temporary DESK_DATA, port and dummy credentials. Existing Python unit suite, JS syntax, browser desktop/phone widths; live smoke only for authorized source, report what was not tested. No financial or investment data in commits.
+
+## Connectivity smoke result (2026-12-27 UTC)
+Two bounded sessions against the documented public v2 endpoint completed on Linux without credentials. First: 372 events (350 creates, 6 edits, 16 deletes), 16.22 seconds including connection, one unverified cashtag candidate. Second: `python -m py_compile tests/manual_social_stream.py` and `python tests/manual_social_stream.py --seconds 10` on the exact script, exit 0: 215 events (208 creates, 1 edit, 6 deletes), 11.18 seconds including connection, zero cashtag candidates. No post text, author, record ID or symbol was logged or stored. This verifies connectivity only, not market coverage, sentiment, cursor recovery or a production collector. Low finance density in this short sample supports prioritizing X/Stocktwits for meaningful market coverage after authorization. SR-1 remains open for reconnect, dedup and deletion processing.
