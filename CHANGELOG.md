@@ -2,6 +2,11 @@
 
 Newest first. The version number lives in `VERSION` and must be `MAJOR.MINOR.PATCH`.
 
+## 2.15.1 - 2026-12-26
+
+### Changed
+- New blue icon for the Windows app, the browser tab and the phone's home screen. Shortcuts made by an earlier version change by themselves at the first start; a picture you chose yourself is kept.
+
 ## 2.15.0 - 2026-12-26
 
 ### Added
