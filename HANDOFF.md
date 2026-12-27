@@ -2,6 +2,9 @@
 
 Last updated: 2026-12-26, by Claude.
 
+## Social Radar proposal (2026-12-27, ChatGPT)
+The owner wants Desk Terminal to be the single financial app, with a dedicated live social-only ticker ranking, trending volume and positive/negative percentages. See `SOCIAL_RADAR.md` for source research, metric definitions, implementation sequence and acceptance checks. This branch is documentation only; start SR-1 with a real permitted Bluesky stream test before promising live data. X/Reddit/Stocktwits are gated by terms, access and explicit budget approval. No code, credentials, data, VERSION or existing branches were changed. Android PR #14 remains separate.
+
 ## Status
 `main` holds 2.15.1 (new icon) on top of 2.15.0 (pull request 15), approved by the owner on 2026-12-26. 2.5.0 was approved by the owner on 2026-12-24: the import fix (2.4.1, pull request 2) and Since last visit, `SINC` (pull request 1). Installed copies update to it at their next start.
 Tested on Linux: unit tests, desktop and phone width, update from 2.4.1 with positions and preferences kept, rollback. Not tested: Windows, the phone through Tailscale, real overlapping broker exports, a real overnight gap between two visits.
