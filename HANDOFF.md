@@ -1,6 +1,15 @@
 # Handoff
 
-Last updated: 2026-12-26, by Claude.
+Last updated: 2026-12-27, by ChatGPT (isolated Android integration candidate).
+
+## Android integration on 2.15.1 (draft only)
+- Main baseline `da32fb0` retains event-chart features, implied volatility, new desktop icon and shortcuts. The Android code from draft #14 (`d180d8d`) applies without source conflicts; the only overlapping textual conflict was CHANGELOG. Neither main nor #14 has been changed. VERSION remains 2.15.1.
+- The standalone Android layout, local guarded server, import/export and news widget remain. The native WebView only permits its assigned localhost HTTP port; the widget does not rely on Android 26-only file APIs on API 24; standalone startup now includes the daily volatility thread.
+- Export replacement is validated and transactional on both databases; the last safety copy also restores alerts, matches and UI preferences. Older portfolio-only backups remain readable.
+- Verified on isolated Linux data: 62 unit tests on DuckDB, 62 on the Android SQLite stand-in with FastAPI 0.115.14/pydantic 1/pandas 2.1; JS parse checks; Android SDK35 AAPT2 resource compilation/linking; actual Android Python startup in Linux, local guard and authenticated API, basic Chromium layout on 390px (native bridge simulated and ordinary browser) and 1280px, route availability for charts/volatility. Live market data and exhaustive pages were not verified; external feed errors and shutdown-time worker errors appeared during the limited browser test.
+- Not verified: Gradle APK build (AGP 8.10.1 plugin unavailable in the configured repositories in this environment), Chaquopy's packaged Python 3.13/ARM runtime, native Java execution/WebView and widget, signing/update on a device, live quote streaming, Windows or Tailscale. No APK or release produced.
+- Next: build with JDK/Gradle and Google Maven access, run an ARM64 Android installation and same-key upgrade in an isolated test profile, verify import/picker, widget, volatility, chart options, and desktop/Tailscale regression. Social Radar draft #17 stays independent during its monitoring pilot; integrate only after validation on both candidates, retaining all newer features.
+
 
 ## Status
 `main` holds 2.15.1 (new icon) on top of 2.15.0 (pull request 15), approved by the owner on 2026-12-26. 2.5.0 was approved by the owner on 2026-12-24: the import fix (2.4.1, pull request 2) and Since last visit, `SINC` (pull request 1). Installed copies update to it at their next start.

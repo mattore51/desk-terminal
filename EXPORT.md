@@ -15,6 +15,8 @@
 
 A reader must check `format`, refuse a `version` higher than it knows and ignore unknown keys. `version` changes only when an existing field changes meaning or disappears; new fields and tables do not change it.
 
+**Import export file** on the same page reads this file back (`/api/export/restore`): it replaces every `data` table with the file's one, lays the file's preferences over the current ones and gives rows new ids. All seven version-1 tables must be present (empty lists are valid). A failed import changes nothing. The last safety copy can be swapped with the current portfolio, alerts, matches and preferences using the portfolio restore control. Older portfolio-only safety copies remain readable.
+
 ## Conventions
 
 - Dates are `YYYY-MM-DD`. Times in `fired` are seconds since 1970 (UTC).

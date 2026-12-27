@@ -2,6 +2,7 @@
 const $ = (s, r = document) => r.querySelector(s);
 const view = $('#view'), cmd = $('#cmd'), suggest = $('#suggest');
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const inApp = 'DeskAndroid' in window;  // the Android app, where the terminal runs on the phone itself
 const link = u => /^https?:\/\//i.test(u || '') ? esc(u) : '#';
 const store = {
   get(k, d) { try { return JSON.parse(localStorage.getItem('desk.' + k)) ?? d; } catch { return d; } },
@@ -12,7 +13,7 @@ async function api(path, body) {
   let r;
   try {
     r = await fetch('/api/' + path, { method: body ? 'POST' : 'GET', headers: { 'X-Desk': '1', ...(body && { 'Content-Type': 'application/json' }) }, body: body && JSON.stringify(body) });
-  } catch { throw new Error('The terminal is not answering. Open Desk Terminal on the computer.'); }
+  } catch { throw new Error(inApp ? 'The terminal is not answering. Close the app and open it again.' : 'The terminal is not answering. Open Desk Terminal on the computer.'); }
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw Object.assign(new Error(typeof data.detail === 'string' ? data.detail : 'Something went wrong. Try again.'), { status: r.status });
   return data;
@@ -138,7 +139,7 @@ const FAST = ['Commodity funds', 'US index ETFs'];
 const OPTIONAL = ['Futures', 'US indices', 'Europe & Asia', 'Rates & FX'];
 const DEFAULTS = { quoteLayout: 1, phonePrices: true, home: 'PORT', tz: NEWYORK, clocks: [HERE_TZ], menu: [], menuOff: [], panels: [...FAST], panelsOff: [...OPTIONAL], rows: {}, rowsOff: [], tape: true, board: true, news: true, tabs: ['PORT', 'PIE', 'NEWS'], newsOff: [], newsSeen: [], newsPlan: 0,
   panelsOn: [], swap: false, boardW: 318, newsW: 350, greeting: 'Welcome', trader: 'Trader', boardPeriod: '1D', wallSymbols: [], wallCols: 'auto', mini: 'line', miniGroups: {}, qname: 'name', qspark: true, qprice: true, qpct: true,
-  newsTopic: 'All', newsSource: true, newsTags: true, newsSize: 'normal',
+  newsTopic: 'All', newsSource: true, newsTags: true, newsSize: 'normal', widgetNews: 'All', widgetText: 'normal',
   tapeMode: 'panels', tapeSets: [], tapeOff: [], tapeOwn: [], tapeSpeed: 'normal', tapePrice: true, tapePct: true, colours: 'blue', qsub: 'other', names: {}, awayAfter: '30', dividendTax: '0', peek: true, hideAmounts: false, volOff: [], keepVol: true, marks: [] };
 const MINE = 'My portfolio';  // a panel that stays off until it is switched on
 let prefs = { ...DEFAULTS, ...store.get('prefs', {}) }, sources = [], sourceGroups = {}, topics = ['Markets'];
@@ -936,12 +937,12 @@ async function showAlerts(alive) {
   if (!alive()) return;
   follow([], d.map(a => a.symbol));
   const cond = a => a.kind === 'move' ? `moves ${fmt(a.level, 1)}% or more in a day` : `${a.kind === 'above' ? 'rises to' : 'falls to'} ${px(a.level)}`;
-  const wait_ = d.filter(a => !a.fired), done = d.filter(a => a.fired), perm = 'Notification' in window ? Notification.permission : 'denied';
-  view.innerHTML = `<div class="top"><div><h1>Alerts</h1><p>A sound and a notification when a price arrives where you want</p></div>${perm === 'default' ? '<button class="btn go" data-perm="1">Turn on notifications</button>' : perm === 'granted' ? '<button class="btn" data-ring="1">Try the sound</button>' : ''}</div>${perm === 'denied' ? '<p class="note">The browser is blocking notifications for this page. The sound and the yellow bar still work.</p>' : ''}
+  const wait_ = d.filter(a => !a.fired), done = d.filter(a => a.fired), perm = inApp ? 'none' : 'Notification' in window ? Notification.permission : 'denied';
+  view.innerHTML = `<div class="top"><div><h1>Alerts</h1><p>${inApp ? 'A sound and a bar on screen' : 'A sound and a notification'} when a price arrives where you want</p></div>${perm === 'default' ? '<button class="btn go" data-perm="1">Turn on notifications</button>' : perm === 'granted' || inApp ? '<button class="btn" data-ring="1">Try the sound</button>' : ''}</div>${perm === 'denied' ? '<p class="note">The browser is blocking notifications for this page. The sound and the yellow bar still work.</p>' : ''}
     <form class="edit" id="alert"><label>Symbol<input name="symbol" required size="12" value="${esc(alertFor || state.symbol)}"></label><label>Tell me when it<select name="kind"><option value="below">falls to</option><option value="above">rises to</option><option value="move">moves in a day by %</option><option value="rule">is 60% below its all-time high</option></select></label><label>Number<input name="level" inputmode="decimal" size="10"></label><button class="btn go">Add alert</button><button class="btn" type="button" data-allrule="1">Add the −60% rule to my whole watchlist</button></form><p class="note" id="amsg" role="status"></p>
     <h2>Waiting</h2>${wait_.length ? `<table><thead><tr><th>Symbol</th><th>Name</th><th>When it</th><th class="n">Price now</th><th class="n">Distance</th><th></th></tr></thead><tbody>${wait_.map(a => `<tr><td>${symBtn(a.symbol)}</td><td>${esc(a.name)}</td><td>${cond(a)}${a.note ? ` <span class="dim">(${esc(a.note)})</span>` : ''}</td><td class="n">${pxs(a.symbol, a.price)} ${esc(a.currency)}</td><td class="n">${a.kind === 'move' || !a.price ? '–' : pct((a.level / a.price - 1) * 100)}</td><td><button class="linkish" data-adel="${a.id}">Delete</button></td></tr>`).join('')}</tbody></table>` : '<p class="empty">No alerts yet. Add one above.</p>'}
     ${done.length ? `<h2>Already rung</h2><table><tbody>${done.map(a => `<tr><td>${symBtn(a.symbol)}</td><td>${esc(a.name)}</td><td>${cond(a)}</td><td>at ${px(a.fired_price)}, ${at(a.fired, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</td><td><button class="linkish" data-adel="${a.id}">Delete</button></td></tr>`).join('')}</tbody></table>` : ''}
-    <p class="note">Alerts are checked every second while Desk Terminal is open on the computer. The phone rings only while the terminal is open on its screen. If this page is closed they ring as soon as you open it again. With the computer off or asleep they do not work. Each alert rings once.</p>`;
+    <p class="note">${inApp ? 'Alerts ring only while the app is open on the screen. They do not ring yet while the app is closed: an alert reached then rings when you open the app again. Each alert rings once.' : 'Alerts are checked every second while Desk Terminal is open on the computer. The phone rings only while the terminal is open on its screen. If this page is closed they ring as soon as you open it again. With the computer off or asleep they do not work. Each alert rings once.'}</p>`;
   const kind = $('#alert').kind, level = $('#alert').level, sync = () => { level.disabled = kind.value === 'rule'; level.required = !level.disabled; }; kind.onchange = sync; sync();
   $('#alert').onsubmit = async e => { e.preventDefault(); const f = e.target; try { await api('alert', { symbol: f.symbol.value, kind: f.kind.value, level: num(f.level.value) }); alertFor = ''; await render(); $('#amsg').textContent = 'Alert added.'; } catch (x) { $('#amsg').textContent = x.message; } };
 }
@@ -1142,7 +1143,7 @@ function paintDemo(name) {
   const el = $('#demo'); el.hidden = !name;
   el.innerHTML = name ? `<span>You are looking at an example: <b>${esc(name)}</b>. It is not your money.</span><button class="btn" data-example="">Back to my portfolio</button>` : '';
 }
-const importBox = () => `<div id="drop"><b>Bring in a file from your bank or broker</b><p>Download your operations or your positions as CSV, Excel (.xlsx) or text, then choose the file here or drop it on this box. You see everything before it is added, and the file stays on this computer.</p><button class="btn go" data-pickfile="1">Choose a file</button><input id="file" type="file" accept=".csv,.txt,.tsv,.xlsx,.xls,.html,.htm" hidden></div><p class="note" id="folmsg" role="status"></p>`;
+const importBox = () => `<div id="drop"><b>Bring in a file from your bank or broker</b><p>Download your operations or your positions as CSV, Excel (.xlsx) or text, then choose the file here or drop it on this box. You see everything before it is added, and the file stays on this ${inApp ? 'phone' : 'computer'}.</p><button class="btn go" data-pickfile="1">Choose a file</button><input id="file" type="file" accept=".csv,.txt,.tsv,.xlsx,.xls,.html,.htm" hidden></div><p class="note" id="folmsg" role="status"></p>`;
 const exampleYears = () => [1, 5, 10].includes(store.get('exyears', 1)) ? store.get('exyears', 1) : 1;
 const yearPick = () => `<div class="bar" role="group" aria-label="Invested how long ago">${[1, 5, 10].map(n => `<button class="btn ${n === exampleYears() ? 'go' : ''}" data-exyears="${n}" aria-pressed="${n === exampleYears()}">${n} year${n > 1 ? 's' : ''}</button>`).join('')}</div>`;
 const yearsAgo = () => exampleYears() > 1 ? `${exampleYears()} years` : 'one year';
@@ -1252,7 +1253,7 @@ async function showPortfolio(alive, quiet) {
   if (example) store.set('exyears', example.years);  // the period on screen, also when it was picked on another device
   view.innerHTML = `<div class="top"><div><h1>${example ? esc(example.name) : 'Portfolio'}</h1><p>${example ? `${esc(example.about)} €10,000 invested on ${day(example.date)}.` : rows.length ? 'All platforms, in euro' : 'Empty for now. Bring in a file, add a purchase by hand, or look at an example.'}</p></div>
     <div class="price"><span data-f="hvalue">${eur(all.value)}</span><small data-f="hday" class="${tone(all.day)}">${eurS(all.day)} last session (${pct(all.dayPct)})</small></div>
-    <div class="price"><span data-f="hgain" class="${tone(all.gain)}">${eurS(all.gain)}</span><small data-f="hgp" class="${tone(all.gain)}">${pct(all.pct)} since purchase</small></div>${cash.length ? `<div class="price"><span>${eur(folioSum(cash).value)}</span><small>cash and money market, included</small></div>` : ''}${rows.length ? `<div class="price"><span data-f="dtotal">–</span><small>total with dividends and sales${closed.length ? ', closed results included' : ''}</small></div>` : ''}${rows.length ? `<button class="btn go" data-fn="PIE">See what is inside</button>${example ? '' : '<button class="btn" data-fn="SINC">What changed</button>'}` : ''}<button class="btn" data-export="1">${example ? 'Export my portfolio' : 'Export portfolio'}</button></div>
+    <div class="price"><span data-f="hgain" class="${tone(all.gain)}">${eurS(all.gain)}</span><small data-f="hgp" class="${tone(all.gain)}">${pct(all.pct)} since purchase</small></div>${cash.length ? `<div class="price"><span>${eur(folioSum(cash).value)}</span><small>cash and money market, included</small></div>` : ''}${rows.length ? `<div class="price"><span data-f="dtotal">–</span><small>total with dividends and sales${closed.length ? ', closed results included' : ''}</small></div>` : ''}${rows.length ? `<button class="btn go" data-fn="PIE">See what is inside</button>${example ? '' : '<button class="btn" data-fn="SINC">What changed</button>'}` : ''}<button class="btn" data-export="1">${example ? 'Export my portfolio' : 'Export portfolio'}</button><button class="btn" data-pickexport="1">Import export file</button><input id="exportfile" type="file" accept=".json,application/json" hidden></div>
     <p class="note" id="exportmsg" role="status"></p>
     ${example ? yearPick() : ''}
     ${rows.length ? '<p class="note" id="dsum">Reading the dividends</p>' : ''}
@@ -1316,7 +1317,14 @@ async function exportPortfolio(button) {
   button.disabled = true;
   try {
     const data = await api('export'), name = `desk-terminal-export-${data.exported_at.slice(0, 10)}.json`;
-    const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' }));
+    const text = JSON.stringify(data, null, 1);
+    if (window.DeskAndroid) {  // the Android app asks where to save it
+      window.DeskAndroid.save(name, text);
+      say(`Choose where to save ${name}. It holds your real amounts: keep it private.`);
+      button.disabled = false;
+      return;
+    }
+    const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
     const a = Object.assign(document.createElement('a'), { href: url, download: name });
     document.body.append(a);
     a.click();
@@ -1326,6 +1334,22 @@ async function exportPortfolio(button) {
   } catch (e) { say(e.message); }
   button.disabled = false;
 }
+async function importExport(input) {
+  const file = input.files[0], say = text => { if ($('#exportmsg')) $('#exportmsg').textContent = text; };
+  input.value = '';
+  if (!file) return;
+  if (file.size > 8e6) return say('The file is larger than 8 MB.');
+  if (!confirm('Replace the portfolio, watchlist, alerts and preferences here with the ones in this file? A complete safety copy of the present data is kept.')) return;
+  try {
+    let content;
+    try { content = JSON.parse(await file.text()); } catch { throw new Error('This is not a Desk Terminal export file.'); }
+    await saving;
+    await api('export/restore', content);
+    location.reload();  // preferences and lists are read again from the start
+  } catch (e) { say(e.message); }
+}
+document.addEventListener('change', e => { if (e.target.id === 'exportfile') importExport(e.target); });
+
 // ---------- since the last visit
 const AWAY = [['15', '15 minutes'], ['30', '30 minutes'], ['120', '2 hours'], ['480', '8 hours'], ['1440', '1 day']];
 let lastInput = Date.now(), lastVisit = 0;
@@ -1358,7 +1382,7 @@ async function showSince(alive, quiet) {
     <h2>Your activity</h2>${!activity ? '<p class="empty">No purchases, sales or changes.</p>' : `<p class="note" style="margin-top:0">Money moved in or out is not a gain or a loss.</p>${d.trades.length ? `<div class="scroll"><table class="since"><thead><tr><th>Date</th><th>Operation</th><th class="n">Quantity</th><th class="n">In euro</th></tr></thead><tbody>${d.trades.slice(0, 50).map(t => `<tr><td class="nw">${day(t.date)}</td><td>${t.side === 'buy' ? 'Purchase' : 'Sale'}: ${esc(t.name)}</td><td class="n">${qty(t.quantity)}</td><td class="n">${eur(t.euro)}</td></tr>`).join('')}</tbody></table></div>${d.trades.length > 50 ? `<p class="note">And ${d.trades.length - 50} older entries.</p>` : ''}` : ''}${d.deleted.length ? `<p class="note">${d.deleted.length} ${d.deleted.length === 1 ? 'entry was' : 'entries were'} deleted.</p>` : ''}${d.unexplained.map(u => `<p class="note">${esc(u.name)} (${esc(u.platform)}): quantity ${u.quantity > 0 ? 'up' : 'down'} by ${qty(Math.abs(u.quantity))} without a purchase or sale entry.</p>`).join('')}`}`;
 }
 async function showSql() {
-  view.innerHTML = `<h1>Database</h1><p class="note" style="margin:6px 0 12px">For the curious: ask questions in SQL about the data saved on this computer. Tables: positions, watchlist, prices (every chart you open), insider_trades (every INS page you open).</p>
+  view.innerHTML = `<h1>Database</h1><p class="note" style="margin:6px 0 12px">For the curious: ask questions in SQL about the data saved on this ${inApp ? 'phone' : 'computer'}. Tables: positions, watchlist, prices (every chart you open), insider_trades (every INS page you open).</p>
     <form id="sql"><textarea name="q" aria-label="SQL question" spellcheck="false">select symbol, count(*) as days, min(date) as first_day, max(high) as highest from prices group by symbol order by days desc</textarea><button class="btn go">Run</button></form><div id="out" class="scroll" style="margin-top:14px"></div>`;
   $('#sql').onsubmit = async e => {
     e.preventDefault();
@@ -1374,7 +1398,7 @@ async function showHelp() {
     <table><thead><tr><th>Function</th><th>What it shows</th><th>Try it</th></tr></thead><tbody>${Object.entries(what).map(([k, t]) => `<tr><td><b>${k}</b></td><td>${t}</td><td><button class="linkish" data-go="${FN[k].sym ? 'NVDA ' : ''}${k}">${FN[k].sym ? 'NVDA ' : ''}${k}</button></td></tr>`).join('')}</tbody></table>`;
 }
 function askContact(why) {
-  view.innerHTML = `<h1>One thing before reading the SEC archive</h1><p class="text" style="margin:8px 0 14px">${esc(why)} Yours is saved on this computer and sent only to SEC.gov. You do this once.</p><form class="edit" id="contact"><label>Your email<input name="email" type="email" required size="32" autocomplete="email"></label><button class="btn go">Save and continue</button></form><p class="note" id="cmsg" role="status"></p>`;
+  view.innerHTML = `<h1>One thing before reading the SEC archive</h1><p class="text" style="margin:8px 0 14px">${esc(why)} Yours is saved on this ${inApp ? 'phone' : 'computer'} and sent only to SEC.gov. You do this once.</p><form class="edit" id="contact"><label>Your email<input name="email" type="email" required size="32" autocomplete="email"></label><button class="btn go">Save and continue</button></form><p class="note" id="cmsg" role="status"></p>`;
   $('#contact').onsubmit = async e => { e.preventDefault(); try { await api('contact', { email: e.target.email.value }); render(); } catch (x) { $('#cmsg').textContent = x.message; } };
 }
 
@@ -1595,8 +1619,8 @@ async function showCustomize(alive) {
   if (!alive()) return;
   const named = [...new Map([...mine.map(r => [r.symbol, r.name]), ...[...board.watchlist, ...board.own].map(r => [r.symbol, r.label])])].sort((a, b) => ISIN_LIKE.test(b[0]) - ISIN_LIKE.test(a[0]) || a[0].localeCompare(b[0]));
   const tabs = {
-    general: ['General', () => `<h2>Desktop welcome</h2><form class="edit" id="welcomeForm"><label>Opening phrase<input data-pref="greeting" maxlength="48" placeholder="Welcome" value="${esc(prefs.greeting)}"></label><label>Display name<input data-pref="trader" maxlength="32" placeholder="Trader" value="${esc(prefs.trader)}"></label><button class="btn" type="submit">Save greeting</button></form>
-      <p class="note" id="greetStatus" role="status">Shown next time you open the desktop app. Clear both fields to restore Welcome Trader.</p>
+    general: ['General', () => `${inApp ? '' : `<h2>Desktop welcome</h2><form class="edit" id="welcomeForm"><label>Opening phrase<input data-pref="greeting" maxlength="48" placeholder="Welcome" value="${esc(prefs.greeting)}"></label><label>Display name<input data-pref="trader" maxlength="32" placeholder="Trader" value="${esc(prefs.trader)}"></label><button class="btn" type="submit">Save greeting</button></form>
+      <p class="note" id="greetStatus" role="status">Shown next time you open the desktop app. Clear both fields to restore Welcome Trader.</p>`}
       <h2>Dividends</h2><form class="edit"><label>Tax withheld on dividends (%)<input data-pref="dividendTax" inputmode="decimal" size="6" value="${esc(prefs.dividendTax)}"></label></form>
       <p class="note">0 shows them before tax. In Italy the tax is 26%, plus a foreign tax on some shares.</p>
       <h2>Start and time</h2><form class="edit"><label>First page when it opens<select data-pref="home"><option value="last" ${prefs.home === 'last' ? 'selected' : ''}>The last page I used</option>${fnOpts(prefs.home)}</select></label><label>A new visit starts after<select data-pref="awayAfter">${opts(AWAY.map(([k, t]) => [k, t + ' away']), prefs.awayAfter)}</select></label><label>Time used everywhere<select data-pref="tz">${zoneOpts(prefs.tz)}</select></label>${[0, 1, 2].map(i => `<label>Extra clock ${i + 1}<select data-clock="${i}"><option value="">None</option>${zoneOpts(prefs.clocks[i])}</select></label>`).join('')}</form>
@@ -1618,13 +1642,15 @@ async function showCustomize(alive) {
     vol: ['Volatility', () => `<h2>Indices on the VOL page</h2><div class="ticks">${VOL_INDICES.map(([k, t]) => `<label class="tick"><input type="checkbox" data-gauge="${k}" ${prefs.volOff.includes(k) ? '' : 'checked'}> ${t}</label>`).join('')}</div>
       <h2>History</h2><div class="ticks">${tick('keepVol', 'Save the implied volatility of my shares once a day')}</div><p class="note">Nobody gives the past of single shares for free, so the terminal builds it while it is open. After 60 trading days it can say whether today is high or low. It stays on this computer.</p>`],
     names: ['Names', () => `<h2>Your names</h2>${hint('Write your own short code and name for anything you follow. Leave a box empty to use the usual one. A code with * is what the security follows, not its own ticker.')}${named.length ? `<div class="scroll"><table class="names"><thead><tr><th>Symbol</th><th>Short code</th><th>Name</th></tr></thead><tbody>${named.map(([s, n]) => `<tr><td class="dim">${esc(s)}</td><td><input class="field" data-nick="code" data-sym="${esc(s)}" maxlength="12" size="8" value="${esc(ownName(s).code || '')}" placeholder="${esc(board.codes?.[s] || s)}" aria-label="Short code of ${esc(s)}"></td><td><input class="field" data-nick="name" data-sym="${esc(s)}" maxlength="40" value="${esc(ownName(s).name || '')}" placeholder="${esc(n)}" aria-label="Name of ${esc(s)}"></td></tr>`).join('')}</tbody></table></div>` : '<p class="empty">Nothing to name yet. Add a position or a symbol to your watchlist.</p>'}`],
-    news: ['News column', () => `<h2>What it shows</h2><form class="edit"><label>Headlines<select data-pref="newsTopic">${opts([['All', 'All topics'], ['My shares', 'Only my shares'], ...topics.map(t => [t, t])], prefs.newsTopic)}</select></label><label>Text<select data-pref="newsSize">${opts([['small', 'Small'], ['normal', 'Normal'], ['large', 'Large']], prefs.newsSize)}</select></label></form><div class="ticks" style="padding-top:10px">${tick('newsSource', 'Publisher and time')}${tick('newsTags', 'Symbols of the shares named')}</div>${small.matches ? '<p class="note">This column appears on the computer. On the phone use the NEWS page.</p>' : `<h2>Width</h2>${width('news')}${wide() ? '' : '<p class="note">The window is too narrow for this column now. Make it wider to see it.</p>'}`}
+    news: inApp ? ['News and widget', () => `<h2>Home screen widget</h2>${hint('The headlines on the Home screen of your phone. Touch and hold the widget to stretch it, up to the whole screen. It updates about every 30 minutes, when you close the app, and with its refresh button.')}<div class="bar"><button type="button" class="btn go" data-addwidget="1">Add the widget</button></div><form class="edit"><label>Headlines<select data-pref="widgetNews">${opts([['All', 'All topics'], ['My shares', 'Only my shares'], ...topics.map(t => [t, t])], prefs.widgetNews)}</select></label><label>Text<select data-pref="widgetText">${opts([['small', 'Small'], ['normal', 'Normal'], ['large', 'Large']], prefs.widgetText)}</select></label></form>
+      <h2>Sources: ${sources.length - prefs.newsOff.length} of ${sources.length} on</h2>${sourceList()}`]
+      : ['News column', () => `<h2>What it shows</h2><form class="edit"><label>Headlines<select data-pref="newsTopic">${opts([['All', 'All topics'], ['My shares', 'Only my shares'], ...topics.map(t => [t, t])], prefs.newsTopic)}</select></label><label>Text<select data-pref="newsSize">${opts([['small', 'Small'], ['normal', 'Normal'], ['large', 'Large']], prefs.newsSize)}</select></label></form><div class="ticks" style="padding-top:10px">${tick('newsSource', 'Publisher and time')}${tick('newsTags', 'Symbols of the shares named')}</div>${small.matches ? '<p class="note">This column appears on the computer. On the phone use the NEWS page.</p>' : `<h2>Width</h2>${width('news')}${wide() ? '' : '<p class="note">The window is too narrow for this column now. Make it wider to see it.</p>'}`}
       <h2>Sources: ${sources.length - prefs.newsOff.length} of ${sources.length} on</h2>${sourceList()}`],
     ticker: ['Ticker', () => `<div class="ticks" style="padding-top:14px">${tick('tape', 'Show the ticker')}${tick('tapePrice', 'Price')}${tick('tapePct', 'Change of the day')}</div><form class="edit" style="padding-top:12px"><label>What runs in it<select data-pref="tapeMode">${opts([['panels', 'The same as the prices column'], ['own', 'What I choose here']], prefs.tapeMode)}</select></label><label>Speed<select data-pref="tapeSpeed">${opts([['slow', 'Slow'], ['normal', 'Normal'], ['fast', 'Fast']], prefs.tapeSpeed)}</select></label></form>
       ${prefs.tapeMode === 'own' ? `<h2>Groups</h2>${sorter('tape')}<h2>Single shares, indices, funds or coins</h2>${hint('They run before the groups.')}<form class="edit" id="tapeadd"><label>Company, index or symbol<input name="q" required size="26" autocomplete="off" placeholder="Apple, FTSE MIB, BTC-EUR"></label><button class="btn go">Add</button></form><p class="note" id="tapemsg" role="status"></p>${prefs.tapeOwn.length ? sorter('own') : ''}` : ''}`],
   };
   if (!tabs[setTab]) setTab = 'general';
-  view.innerHTML = `<div class="top"><div><h1>Customize</h1><p>Saved by itself, and the same on the computer and on the phone</p></div></div><div class="bar" role="group" aria-label="What to customize">${Object.entries(tabs).map(([k, t]) => `<button class="btn" data-set-tab="${k}" aria-pressed="${k === setTab}">${t[0]}</button>`).join('')}</div><div id="setbody">${tabs[setTab][1]()}</div>`;
+  view.innerHTML = `<div class="top"><div><h1>Customize</h1><p>${inApp ? 'Saved by itself on this phone' : 'Saved by itself, and the same on the computer and on the phone'}</p></div></div><div class="bar" role="group" aria-label="What to customize">${Object.entries(tabs).map(([k, t]) => `<button class="btn" data-set-tab="${k}" aria-pressed="${k === setTab}">${t[0]}</button>`).join('')}</div><div id="setbody">${tabs[setTab][1]()}</div>`;
   if ($('#welcomeForm')) $('#welcomeForm').onsubmit = async e => {
     e.preventDefault();
     const status = $('#greetStatus');
@@ -1780,7 +1806,8 @@ document.addEventListener('click', async e => {
   else if (d.preset2 === 'reset') { $('#resetbox').hidden = false; }
   else if (d.resetgo) { try { await api('portfolio/reset', { confirm: true, watchlist: $('#resetwatch').checked }); held = new Set(); xrPlat = ''; await loadBoard(); await render(); loadNews(); $('#posmsg').textContent = 'The portfolio is empty. Add your first purchase, or bring the old one back below.'; } catch (x) { $('#posmsg').textContent = x.message; } }
   else if (d.export) exportPortfolio(b);
-  else if (d.restore) { if (confirm('Swap the present portfolio and watchlist with the last saved copy? The present one is saved in its place.')) { await api('portfolio/restore', {}); held = new Set(); await loadBoard(); await render(); loadNews(); } }
+  else if (d.pickexport) $('#exportfile').click();
+  else if (d.restore) { if (confirm('Swap the portfolio with the last safety copy? For export-file imports, alerts, matched identifiers and preferences are also restored. The current data is saved in its place.')) { await saving; await api('portfolio/restore', {}); location.reload(); } }
   else if (d.setTab) { setTab = d.setTab; pane = ''; if (setTab === 'news') sources = (await api('ui').catch(() => ({ sources }))).sources; go('SET'); }
   else if (d.range) { pickRange(d.range); render(); }
   else if (d.size) { pickSize(d.size); render(); }
@@ -1887,6 +1914,8 @@ $('#refresh').onclick = async function () {
 // ---------- start
 paintMenu(); clocks(); setInterval(clocks, 10000); setInterval(pulse, 1000);
 (async () => {
+  // phone.js, loaded after this file, must be in place before the first page is drawn.
+  if (document.readyState === 'loading') await new Promise(done => addEventListener('DOMContentLoaded', done, { once: true }));
   try { takePrefs(await api('ui')); } catch { /* the pages below say what is wrong */ }
   if (prefs.home !== 'last' && FN[prefs.home]) state = { ...state, fn: prefs.home, query: '' };
   if (small.matches && prefs.phonePrices) pane = 'board';
