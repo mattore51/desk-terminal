@@ -6,7 +6,7 @@ Priorities, not promises. The owner decides what is built. Move finished items t
 - Confirm 2.4.0 on the owner's Windows computer and phone (see `HANDOFF.md`).
 
 ## Next
-- Social Radar: consolidate the social-monitoring idea from matStock and retire the separate NewsTape idea; use authorized social sources, separate mention and sentiment metrics. See [Social Radar specification](SOCIAL_RADAR.md). Start with a Bluesky proof and gate paid sources on explicit owner budget approval.
+- Social Radar: consolidate the social-monitoring idea from matStock and retire the separate NewsTape idea; use authorized social sources, separate mention and sentiment metrics. See [Social Radar specification](SOCIAL_RADAR.md). Free pilot implemented in draft PR #17 (Tradestie + Bluesky; opt-in, no release). Validate sample quality across five market sessions, resolve ticker identity, assess directional-classifier accuracy, and gate paid sources on explicit owner budget approval.
 - More automated tests: updater, portfolio arithmetic, preference migration and stream ordering.
 - A GitHub Actions check for Python and JavaScript syntax and the tests on each pull request.
 - A Windows check of `INSTALL APP.bat` from a clean machine.

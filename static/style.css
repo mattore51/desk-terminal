@@ -301,3 +301,28 @@ h1{font-size:22px}td,th{padding:9px 7px}
 #volrows th{white-space:normal;vertical-align:bottom}#volrows td{vertical-align:top;white-space:nowrap}#volrows td:first-child{white-space:normal;min-width:120px;max-width:190px}#volrows small,#terms small{display:block;font-size:12px}#terms{margin-top:16px}
 #volrows th button{color:inherit;padding:0;font:inherit;text-align:inherit}#volrows th button:hover{color:var(--text)}
 @media(max-width:820px){#volrows th button{min-height:36px}#volrows td small{max-width:125px}.gauges{grid-template-columns:1fr 1fr;gap:8px}.gauges section{padding:8px 9px}}
+
+/* Social Radar pilot: no new global layout or preferences. */
+.soc-providers{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:10px;margin-bottom:12px}
+.soc-provider{display:grid;gap:6px;border:1px solid var(--line,#444);padding:12px;border-radius:4px;min-width:0}
+.soc-provider small{color:var(--dim);overflow-wrap:anywhere}
+.soc-provider button{justify-self:start}
+.soc-table{margin-top:12px}
+.soc-table td,.soc-table th{vertical-align:top}
+.soc-detail{border:1px solid var(--line,#444);padding:12px;margin-top:12px}
+.soc-detail p{margin-top:6px}
+@media(max-width:820px){
+  #view .soc-table,#view .soc-table tbody{display:block;width:100%}
+  #view .soc-table thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  #view .soc-table tr{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--line);margin:8px 0;padding:5px}
+  #view .soc-table td{display:block;white-space:normal!important;min-width:0;overflow-wrap:anywhere;border-bottom:0}
+  #view .soc-table td::before{content:attr(data-label);display:block;color:var(--dim);font-size:12px}
+  #view .soc-table td:first-child,#view .soc-table td:last-child{grid-column:1/-1}
+}
+@media(max-width:820px){
+  .soc-providers{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+  .soc-provider{padding:9px;gap:4px}
+  .soc-provider small{font-size:11px}
+  .soc-provider .btn{font-size:12px;padding:4px 8px}
+  .soc-state{font-size:12px;margin:0 0 8px}
+}
