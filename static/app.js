@@ -128,6 +128,7 @@ const FN = {
   RULE: { name: '−60% rule', run: showRule },
   HOLD: { name: 'Big holders', run: showHolders },
   SQL: { name: 'Database', run: showSql },
+  IMPH: { name: 'Import help', run: showImportHelp },
   SET: { name: 'Customize', run: showCustomize },
   HELP: { name: 'Help', run: showHelp },
 };
@@ -1024,6 +1025,19 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#peek')
 
 // ---------- dividends
 let divs = null;  // the last report, so the portfolio does not flicker while it is read again
+let notesOpen = false;  // the page is redrawn often: keep the notes as the user left them
+// Everything that keeps a dividend out of the total, in one closed box and grouped by what to do about it.
+function dividendNotes(d, onDividends) {
+  const groups = [
+    [d.undated, 'No purchase date', onDividends ? 'Write since when you have held them in the table below.' : 'Open Dividends and write since when you have held them.', true],
+    [d.failed, 'No answer from Yahoo right now', 'They are read again later.', true],
+    [d.unlisted, 'No dividend history on Yahoo', 'Usual for turbos, certificates and many ETPs, which pay none: nothing to fix. If one of them does pay, it is not in the total.', false],
+  ].filter(g => g[0].length);
+  if (!groups.length) return '';
+  const count = l => l.reduce((a, g) => a + g[0].length, 0), check = count(groups.filter(g => g[3]));
+  return `<details class="dnotes${check ? ' check' : ''}" ${notesOpen ? 'open' : ''}><summary>${check ? `Dividends incomplete: ${check} to check` : `Dividend notes: ${count(groups)} with nothing to read`}</summary>${groups.map(([list, title, text]) => `<h3>${title} (${list.length})</h3><p>${text}</p><ul>${list.map(x => `<li>${esc(nameOf(x.symbol, x.name) || code(x.symbol))}</li>`).join('')}</ul>`).join('')}</details>`;
+}
+document.addEventListener('toggle', e => { if (e.target.classList?.contains('dnotes')) notesOpen = e.target.open; }, true);
 const perShare = (v, c) => `${fmt(v, v < 1 ? 4 : 2)} ${esc(c)}`;
 const taxNote = tax => tax ? `Shown after ${fmt(tax, tax % 1 ? 2 : 0)}% tax, as set in Customize.` : 'Shown before tax. You can set the tax withheld in Customize.';
 const PAID = { paid: 'Paid', passed: 'Ex-date passed', due: 'Due', announced: 'Announced' };
@@ -1048,8 +1062,7 @@ async function showDividends(alive, quiet) {
     <div class="price"><span>${eur(d.received)}</span><small>received so far</small></div>
     <div class="price"><span>${eur(d.pending)}</span><small>still to come${coming.some(p => p.estimated) ? ', partly estimated' : ''}</small></div>
     <div class="price"><span>${eur(d.yearly)}</span><small>about per year, at the last 12 months' rate</small></div></div>
-    ${d.needs_date ? `<p class="note down">${d.needs_date} ${d.needs_date === 1 ? 'position has' : 'positions have'} shares with no purchase date, so the total is incomplete. Write since when you have held them in the table below.</p>` : ''}
-    ${d.failed.length ? `<p class="note down">No dividend data right now, so not counted: ${d.failed.map(esc).join(', ')}.</p>` : ''}
+    ${dividendNotes(d, true)}
     ${!d.rows.length ? '<p class="empty">None of your positions has paid a dividend on record. Accumulating funds reinvest them instead.</p>' : `<h2>By position</h2><div class="scroll"><table class="since"><thead><tr><th>Position</th><th class="n">Received</th><th class="n">To come</th><th class="n">Per year</th><th>Shares without a purchase: held since</th></tr></thead><tbody>${d.rows.map(r => `<tr><td>${symBtn(r.symbol, 'DES')} ${esc(nameOf(r.symbol, r.name))} <span class="dim">${esc(r.platform)}${r.quantity ? '' : ', sold'}</span>${r.check_split ? ' <span class="chip">split: check the quantity of this position</span>' : ''}</td><td class="n">${eur(r.received)}</td><td class="n">${eur(r.pending)}</td><td class="n">${eur(r.yearly)}</td><td class="nw">${example || !r.untraced ? '–' : `<input type="date" aria-label="${esc(r.name)}: held since" data-since-of="${esc(r.symbol)}" data-platform="${esc(r.platform)}" value="${r.since || ''}" max="${new Date().toLocaleDateString('en-CA')}"> <span class="dim">${qty(r.untraced)} shares</span>`}</td></tr>`).join('')}</tbody></table></div>`}
     <p class="note" id="divmsg" role="status"></p>
     ${coming.length ? `<h2>Announced, not yet paid</h2>${list(coming)}<p class="note">≈ is an estimate: the new amount is not published here, so the one of the same time last year, or the latest, is used.</p>` : ''}
@@ -1069,7 +1082,8 @@ function paintDividends(rows, realised) {
   setCell('sdiv*', eur(divs.received));
   const gain = folioSum(rows).gain, closed = folioSum(rows).closed, total = gain + realised + closed + divs.received;
   setCell('dtotal', eurS(total), total);
-  $('#dsum').innerHTML = `Open gain ${eurS(gain)} + sales ${eurS(realised)} +${closed ? ` closed results ${eurS(closed)} +` : ''} dividends ${eurS(divs.received)} = <b class="${tone(total)}">${eurS(total)}</b>. ${divs.pending ? `Dividends announced but not yet paid, not in the total: ${eur(divs.pending)}. ` : ''}${divs.needs_date ? `<span class="down">Dividends are incomplete: ${divs.needs_date} positions need a purchase date.</span> ` : ''}${divs.failed.length ? `<span class="down">No dividend data for ${divs.failed.map(esc).join(', ')}.</span> ` : ''}<button class="linkish" data-fn="DIV">See every dividend</button>`;
+  $('#dsum').innerHTML = `Open gain ${eurS(gain)} + sales ${eurS(realised)} +${closed ? ` closed results ${eurS(closed)} +` : ''} dividends ${eurS(divs.received)} = <b class="${tone(total)}">${eurS(total)}</b>. ${divs.pending ? `Dividends announced but not yet paid, not in the total: ${eur(divs.pending)}. ` : ''}<button class="linkish" data-fn="DIV">See every dividend</button>`;
+  $('#dnotes').innerHTML = dividendNotes(divs);
 }
 let kind = 'income';
 async function showFinancials(alive) {
@@ -1142,7 +1156,7 @@ function paintDemo(name) {
   const el = $('#demo'); el.hidden = !name;
   el.innerHTML = name ? `<span>You are looking at an example: <b>${esc(name)}</b>. It is not your money.</span><button class="btn" data-example="">Back to my portfolio</button>` : '';
 }
-const importBox = () => `<div id="drop"><b>Bring in a file from your bank or broker</b><p>Download your operations or your positions as CSV, Excel (.xlsx) or text, then choose the file here or drop it on this box. You see everything before it is added, and the file stays on this computer.</p><button class="btn go" data-pickfile="1">Choose a file</button><input id="file" type="file" accept=".csv,.txt,.tsv,.xlsx,.xls,.html,.htm" hidden></div><p class="note" id="folmsg" role="status"></p>`;
+const importBox = () => `<div id="drop"><b>Bring in a file from your bank or broker</b><p>Download your operations or your positions as CSV, Excel (.xlsx) or text, then choose the file here or drop it on this box. You see everything before it is added, and the file stays on this computer.</p><button class="btn go" data-pickfile="1">Choose a file</button> <button class="linkish" data-fn="IMPH">How to prepare the file, by hand or with your AI</button><input id="file" type="file" accept=".csv,.txt,.tsv,.xlsx,.xls,.html,.htm" hidden></div><p class="note" id="folmsg" role="status"></p>`;
 const exampleYears = () => [1, 5, 10].includes(store.get('exyears', 1)) ? store.get('exyears', 1) : 1;
 const yearPick = () => `<div class="bar" role="group" aria-label="Invested how long ago">${[1, 5, 10].map(n => `<button class="btn ${n === exampleYears() ? 'go' : ''}" data-exyears="${n}" aria-pressed="${n === exampleYears()}">${n} year${n > 1 ? 's' : ''}</button>`).join('')}</div>`;
 const yearsAgo = () => exampleYears() > 1 ? `${exampleYears()} years` : 'one year';
@@ -1152,6 +1166,47 @@ function paintYears() {
   view.querySelectorAll('.exago').forEach(el => { el.textContent = yearsAgo(); });
 }
 const exampleCards = (current, years) => `<p class="dim">Invested how long ago?</p>${yearPick()}<div class="examples">${(examples || []).map(x => `<article><h3>${esc(x.name)}</h3><p>${esc(x.about)}</p><div class="mix" aria-hidden="true">${x.parts.map(([n, w], i) => `<i class="m${i}" style="flex:${w}"></i>`).join('')}</div><ul>${x.parts.map(([n, w], i) => `<li><i class="m${i}"></i>${esc(n)}<b>${w}%</b></li>`).join('')}</ul><button class="btn ${x.id === current && years === exampleYears() ? '' : 'go'}" data-example="${x.id}" ${x.id === current && years === exampleYears() ? 'disabled' : ''}>${x.id === current && years === exampleYears() ? 'On screen now' : 'Try it'}</button></article>`).join('')}</div><p class="note">Each one is €10,000 invested <span class="exago">${yearsAgo()}</span> ago at real prices, in European funds listed in euro. For dates before a fund existed, a similar older one takes its place. Your own portfolio is not touched. Dividends that a fund paid out are counted in the total with dividends. These are examples, not advice.</p>`;
+// The prompt follows the column names that importer.py knows: tests/test_guide.py keeps them together.
+const AI_PROMPT = `Turn my bank or broker documents into CSV files that the Desk Terminal app can import.
+
+Rules:
+1. One CSV file for each broker, with exactly this header:
+date,time,type,isin,symbol,name,quantity,amount eur,order id
+2. One row for each executed purchase or sale, starting from my very first one. Never merge or summarise rows.
+3. date is YYYY-MM-DD. time is HH:MM, or empty.
+4. type is buy or sell. A savings plan execution is a buy.
+5. isin: the 12 characters printed in my document. symbol: only if my document prints a ticker, otherwise empty.
+6. quantity: positive, with every decimal, a point for decimals and no thousands separator.
+7. amount eur: the total in euro that left or reached my account for that row, fees and taxes included, positive, written like 1234.56. If a certificate was knocked out and paid nothing, write 0.01.
+8. order id: the order or execution number in my document, or empty.
+9. Put a text that contains a comma between double quotes.
+10. Leave out dividends, interest, cash deposits and withdrawals, cancelled or pending orders, and futures.
+11. Never invent or guess a value. If something is missing or unclear, leave that row out.
+12. Outside the CSV, list what you left out and why, shares that arrived without a purchase (transfer, split, gift), and the quantity of each instrument still held, so that I can compare.`;
+function showImportHelp() {
+  view.innerHTML = `<div class="top"><div><h1>Import help</h1><p>How to bring your portfolio in without surprises</p></div><button class="btn" data-fn="PORT">Open the portfolio</button></div>
+    <div class="guide"><h2>By hand</h2><ol>
+      <li>From each bank or broker, download the <b>list of all operations since your first purchase</b>, as CSV or Excel (.xlsx). PDF files cannot be read.</li>
+      <li>On the Portfolio page choose the file, and write the broker's name. Use the same name every time.</li>
+      <li>Look at the rows marked "check this one" or "not found", then press <b>Check the result</b>.</li>
+      <li>Compare the quantities with your broker's statement, then press <b>Add to my portfolio</b>.</li></ol>
+    <p>A list of positions works too, but it has no purchase dates: the dividends then need a "held since" date on the Dividends page.</p>
+    <p>Not read from files: dividends (the app works them out), deposits and futures. Add your cash, and the result of closed futures, under "Cash, money market and other holdings".</p>
+    <p>Importing the same operations again does not count them twice when broker, date and quantity match: doubtful ones are shown before anything is added. To undo, use "Bring back the copy" at the bottom of the Portfolio page.</p>
+    <h2>After the import</h2><p>Under the totals, a single line says if some dividends are missing. Open it to see which ones: a missing purchase date is yours to fill in, no answer from Yahoo passes by itself, and no dividend history is usual for turbos and certificates.</p>
+    <h2>With your AI</h2><p>If your broker has no usable file, copy this prompt into your AI assistant together with your statements. It returns a CSV to import here. That service will see what you give it, so hide your name and account numbers first. Always check the result.</p>
+    <div class="bar"><button class="btn go" data-copyprompt="1">Copy the prompt</button><span id="copymsg" role="status" class="dim"></span></div>
+    <pre id="aiprompt">${esc(AI_PROMPT)}</pre></div>`;
+}
+async function copyPrompt() {
+  const say = t => { if ($('#copymsg')) $('#copymsg').textContent = t; };
+  try { await navigator.clipboard.writeText(AI_PROMPT); say('Copied'); }
+  catch {
+    const range = document.createRange(); range.selectNodeContents($('#aiprompt'));
+    getSelection().removeAllRanges(); getSelection().addRange(range);
+    say(document.execCommand('copy') ? 'Copied' : 'Selected: copy it from the menu');
+  }
+}
 async function readFile(file) {
   const m = $('#folmsg'), say = (t, bad) => { if (m) { m.textContent = t; m.className = 'note' + (bad ? ' down' : ''); } };
   if (!file) return;
@@ -1255,7 +1310,7 @@ async function showPortfolio(alive, quiet) {
     <div class="price"><span data-f="hgain" class="${tone(all.gain)}">${eurS(all.gain)}</span><small data-f="hgp" class="${tone(all.gain)}">${pct(all.pct)} since purchase</small></div>${cash.length ? `<div class="price"><span>${eur(folioSum(cash).value)}</span><small>cash and money market, included</small></div>` : ''}${rows.length ? `<div class="price"><span data-f="dtotal">–</span><small>total with dividends and sales${closed.length ? ', closed results included' : ''}</small></div>` : ''}${rows.length ? `<button class="btn go" data-fn="PIE">See what is inside</button>${example ? '' : '<button class="btn" data-fn="SINC">What changed</button>'}` : ''}<button class="btn" data-export="1">${example ? 'Export my portfolio' : 'Export portfolio'}</button></div>
     <p class="note" id="exportmsg" role="status"></p>
     ${example ? yearPick() : ''}
-    ${rows.length ? '<p class="note" id="dsum">Reading the dividends</p>' : ''}
+    ${rows.length ? '<p class="note" id="dsum">Reading the dividends</p><div id="dnotes"></div>' : ''}
     ${!rows.length ? '' : small.matches ? `<div class="bar"><button class="btn" data-wide="1">${slim ? 'Show all columns and Edit' : 'Show fewer columns'}</button></div>` : ''}<div class="scroll" ${rows.length ? '' : 'hidden'}><table class="folio ${slim ? 'slim' : ''}"><thead><tr><th>Position</th><th class="n">Quantity</th><th class="n">Price</th><th class="n">Day %</th><th class="n">Day €</th><th class="n">Value</th><th class="n">Paid</th><th class="n">Gain</th><th class="n">Gain %</th><th class="n">Dividends</th><th></th></tr></thead><tbody>${names.map(p => { const l = rows.filter(r => r.platform === p && r.kind !== 'closed').sort((a, b) => (b.value ?? 0) - (a.value ?? 0)); return `<tr class="head"><td colspan="11">${esc(p)}</td></tr>` + l.map(r => { const g = r.value == null ? null : r.value - r.cost, k = rows.indexOf(r); return `<tr><td>${r.kind ? `${esc(r.name)} <span class="chip">${esc(r.label)}, ${day(r.manual_date)}</span>` : r.manual ? esc(nameOf(r.symbol, r.name)) : `<button class="linkish" data-go="${esc(r.symbol)} GP">${esc(nameOf(r.symbol, r.name))}</button>`} ${r.manual && !r.kind ? `<span class="chip">${r.turbo ? (r.price > 0 ? 'estimated from' : 'may be knocked out, check') : 'price typed'} ${day(r.manual_date)}</span>` : ''}</td><td class="n">${qty(r.quantity)}</td><td class="n">${r.kind ? '' : r.manual ? `<span data-f="price${k}">${px(r.price)}</span>` : pxs(r.symbol, r.price)} ${esc(r.currency)}</td><td class="n">${r.manual ? '–' : pcts(r.symbol, r.pct)}</td><td class="n ${tone(r.day)}" data-f="day${k}">${eurS(r.day)}</td><td class="n" data-f="value${k}">${eur(r.value)}</td><td class="n">${eur(r.cost)}</td><td class="n ${tone(g)}" data-f="gain${k}">${eurS(g)}</td><td class="n ${tone(g)}" data-f="gp${k}">${pct(g == null || !r.cost ? null : g / r.cost * 100)}</td><td class="n" data-f="div${k}">–</td><td class="acts">${example ? '' : r.kind ? `<button class="linkish" data-hold="${k}">Edit</button>` : `${r.manual ? '' : `<button class="linkish" data-buy="${k}">Buy/sell</button> `}<button class="linkish" data-edit="${k}">Edit</button>`}</td></tr>`; }).join('') + line(total(l), esc(p) + ' total', p); }).join('')}${line(all, 'Total of all platforms', '*')}</tbody></table></div>
     ${closed.length ? `<h2>Closed gains and losses</h2><p class="note" style="margin-top:0">Already in your accounts, so not added to the value. Counted in the total gain: <b class="${tone(all.closed)}">${eurS(all.closed)}</b></p><div class="scroll"><table><thead><tr><th>Name</th><th>Platform</th><th>Recorded</th><th class="n">Result €</th><th></th></tr></thead><tbody>${closed.map(r => `<tr><td>${esc(r.name)}</td><td>${esc(r.platform)}</td><td class="nw">${day(r.manual_date)}</td><td class="n ${tone(r.result)}">${eurS(r.result)}</td><td><button class="linkish" data-hold="${rows.indexOf(r)}">Edit</button></td></tr>`).join('')}</tbody></table></div>` : ''}
     ${rows.length ? '' : exampleHead + exampleCards()}<div ${example ? 'hidden' : ''}><h2>Add a purchase or a sale</h2><form class="edit" id="trade"><label>Operation<select name="side"><option value="buy">Purchase</option><option value="sell">Sale</option></select></label><label>Company, fund or symbol<input name="symbol" list="found" required size="22" autocomplete="off" placeholder="Apple, VWCE.DE, Bitcoin"><datalist id="found"></datalist></label><label>Platform<input name="platform" list="platforms" required size="14"></label><label>Quantity<input name="quantity" inputmode="decimal" required size="9"></label><label>Price (empty: that day's market price)<input name="amount" inputmode="decimal" size="12"></label><label>That price is<select name="per"><option value="share">per share</option><option value="total">the total</option></select></label><label>Currency<select name="currency">${currencyOptions()}</select></label><label>Date<input name="date" type="date" value="${new Date().toLocaleDateString('en-CA')}" max="${new Date().toLocaleDateString('en-CA')}"></label><button class="btn go">Add</button></form>
@@ -1369,7 +1424,7 @@ async function showSql() {
   };
 }
 async function showHelp() {
-  const what = { PORT: 'All your positions, cash and money market funds, with totals. Bring in a file from your bank, add purchases by hand, or try a famous example', DIV: 'Dividends received, announced and expected from your positions', SINC: 'What moved your portfolio while you were away, with currency effects and your own purchases and sales apart', SET: 'Order, hide, first page, time zone, clocks and version', HOUR: 'When the New York Stock Exchange is open or closed, day by day', PIE: 'Your whole portfolio in pie charts, with every company inside your funds', MON: 'Up to 12 charts moving at once', NEWS: 'News by topic, with search and a switch for every source', SRCH: 'Search companies, news and SEC documents for any words', HEAT: 'The US market at a glance', RULE: 'How far each share is from 60% below its all-time high', GP: 'Price chart, with candles from 1 minute to 1 month and optional marks for trades, earnings, filings and news', DES: 'What the company does and its key numbers', FA: 'Income, balance sheet and cash flow', CF: 'Official documents filed with the SEC', INS: 'Managers buying or selling their own shares', CN: 'Latest headlines about one company', MOV: 'Biggest rises and falls in the latest US session', SCR: 'Find shares by size, price, fall, growth and more', COMP: 'Several companies on one chart, side by side', HOLD: 'What Berkshire and others own, and what they bought or sold', ECO: 'Coming results and economic data', VOL: 'How nervous the markets are, and how far your shares are expected to move', IV: 'How far options expect one share or index to move, by date', ALRT: 'A sound and a notification when a price is reached', SQL: 'Query the saved data' };
+  const what = { PORT: 'All your positions, cash and money market funds, with totals. Bring in a file from your bank, add purchases by hand, or try a famous example', DIV: 'Dividends received, announced and expected from your positions', SINC: 'What moved your portfolio while you were away, with currency effects and your own purchases and sales apart', SET: 'Order, hide, first page, time zone, clocks and version', HOUR: 'When the New York Stock Exchange is open or closed, day by day', PIE: 'Your whole portfolio in pie charts, with every company inside your funds', MON: 'Up to 12 charts moving at once', NEWS: 'News by topic, with search and a switch for every source', SRCH: 'Search companies, news and SEC documents for any words', HEAT: 'The US market at a glance', RULE: 'How far each share is from 60% below its all-time high', GP: 'Price chart, with candles from 1 minute to 1 month and optional marks for trades, earnings, filings and news', DES: 'What the company does and its key numbers', FA: 'Income, balance sheet and cash flow', CF: 'Official documents filed with the SEC', INS: 'Managers buying or selling their own shares', CN: 'Latest headlines about one company', MOV: 'Biggest rises and falls in the latest US session', SCR: 'Find shares by size, price, fall, growth and more', COMP: 'Several companies on one chart, side by side', HOLD: 'What Berkshire and others own, and what they bought or sold', ECO: 'Coming results and economic data', VOL: 'How nervous the markets are, and how far your shares are expected to move', IV: 'How far options expect one share or index to move, by date', ALRT: 'A sound and a notification when a price is reached', SQL: 'Query the saved data', IMPH: 'How to prepare a file from your bank, by hand or with your AI' };
   view.innerHTML = `<h1>How to use it</h1><p class="text" style="margin:8px 0 14px">Press / to jump to the command line. Type a company name and choose it, or type a symbol and a function together, such as <b>IONQ INS</b>. For a search, start with the function: <b>SRCH solid state battery</b> or <b>COMP NVDA INTC</b>. Click any symbol to open its chart.</p>
     <table><thead><tr><th>Function</th><th>What it shows</th><th>Try it</th></tr></thead><tbody>${Object.entries(what).map(([k, t]) => `<tr><td><b>${k}</b></td><td>${t}</td><td><button class="linkish" data-go="${FN[k].sym ? 'NVDA ' : ''}${k}">${FN[k].sym ? 'NVDA ' : ''}${k}</button></td></tr>`).join('')}</tbody></table>`;
 }
@@ -1780,6 +1835,7 @@ document.addEventListener('click', async e => {
   else if (d.preset2 === 'reset') { $('#resetbox').hidden = false; }
   else if (d.resetgo) { try { await api('portfolio/reset', { confirm: true, watchlist: $('#resetwatch').checked }); held = new Set(); xrPlat = ''; await loadBoard(); await render(); loadNews(); $('#posmsg').textContent = 'The portfolio is empty. Add your first purchase, or bring the old one back below.'; } catch (x) { $('#posmsg').textContent = x.message; } }
   else if (d.export) exportPortfolio(b);
+  else if (d.copyprompt) copyPrompt();
   else if (d.restore) { if (confirm('Swap the present portfolio and watchlist with the last saved copy? The present one is saved in its place.')) { await api('portfolio/restore', {}); held = new Set(); await loadBoard(); await render(); loadNews(); } }
   else if (d.setTab) { setTab = d.setTab; pane = ''; if (setTab === 'news') sources = (await api('ui').catch(() => ({ sources }))).sources; go('SET'); }
   else if (d.range) { pickRange(d.range); render(); }
