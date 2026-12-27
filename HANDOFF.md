@@ -3,10 +3,14 @@
 Last updated: 2026-12-26, by Claude.
 
 ## Status
-`main` holds 2.15.0 (pull request 15), approved by the owner on 2026-12-26. 2.5.0 was approved by the owner on 2026-12-24: the import fix (2.4.1, pull request 2) and Since last visit, `SINC` (pull request 1). Installed copies update to it at their next start.
+`main` holds 2.15.1 (new icon) on top of 2.15.0 (pull request 15), approved by the owner on 2026-12-26. 2.5.0 was approved by the owner on 2026-12-24: the import fix (2.4.1, pull request 2) and Since last visit, `SINC` (pull request 1). Installed copies update to it at their next start.
 Tested on Linux: unit tests, desktop and phone width, update from 2.4.1 with positions and preferences kept, rollback. Not tested: Windows, the phone through Tailscale, real overlapping broker exports, a real overnight gap between two visits.
 
 The latest GitHub Release is still not `v2.5.0`: Claude sessions get error 403 on releases, so the owner (or ChatGPT) publishes it on the merge commit `4d28b9b` with `DeskTerminal-2.5.0-Windows.zip`.
+
+## 2.15.1 (new icon, asked by the owner on 2026-12-26)
+`desk-blue.ico` (same picture as the Android app in pull request 14). `app.py` repoints existing shortcuts once, through `make_shortcut.refresh_icon`; `desk.ico` holds the same picture as a fallback.
+Tested on Linux: unit tests, update from 2.15.0. Not tested: Windows, so neither the shortcut change nor the icon cache.
 
 ## 2.15.0 (pull request 15, approved by the owner on 2026-12-26)
 Implied volatility: `VOL`, `IV` and a block on `DES` (`volatility.py`, `/api/volatility`, table `iv_history`, `prefs.volOff`, `prefs.keepVol`). See `ARCHITECTURE.md`.
