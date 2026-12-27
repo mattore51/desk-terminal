@@ -2,6 +2,9 @@
 
 Last updated: 2026-12-26, by Claude.
 
+## Social Radar pilot (2026-12-27, ChatGPT)
+The owner approved an initial free pilot. Draft PR #17 now implements SOC in the existing desktop/web app via `social_radar.py`, two local API routes and responsive UI. Tradestie and Bluesky are off until Start; no credentials, permanent datasets or paid calls, no X/Stocktwits integration yet. 72 tests (14 new); actual server.py with temp data, real Tradestie (47 rows), Bluesky websocket and Chromium desktop / phone-width UI passed. See `SOCIAL_RADAR.md` for metrics, coverage limits and remaining milestones. No Windows, physical Android or Tailscale testing yet. Do not merge main, bump VERSION, or alter Android PR #14 without owner review. Continue with five market sessions of source-quality checks, resolved ticker universe, validated sentiment and authorized additional provider access.
+
 ## Status
 `main` holds 2.15.1 (new icon) on top of 2.15.0 (pull request 15), approved by the owner on 2026-12-26. 2.5.0 was approved by the owner on 2026-12-24: the import fix (2.4.1, pull request 2) and Since last visit, `SINC` (pull request 1). Installed copies update to it at their next start.
 Tested on Linux: unit tests, desktop and phone width, update from 2.4.1 with positions and preferences kept, rollback. Not tested: Windows, the phone through Tailscale, real overlapping broker exports, a real overnight gap between two visits.
