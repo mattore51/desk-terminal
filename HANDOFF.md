@@ -2,6 +2,16 @@
 
 Last updated: 2026-12-27, by Claude.
 
+## Draft follow-up: Android 2.17.0 transactional export restore (2026-12-27)
+
+This proposal starts from Claude's Android #14 at `c6ed6dd` (main `d2a04dd`) and ports the targeted import/restore safeguards from the older integration #18. The 2.17.0 ticker colours, 2.16.0 dividend/import guide, Android widget and existing Android version code 8 are preserved. No new VERSION, production signing, release or merge is proposed. Social Radar is a separate proposal.
+
+- A complete v1 export must contain all seven tables; invalid data is refused before writing. No missing table silently becomes empty. The user's current data must itself be readable before replacing it.
+- A single database transaction covers each complete import and complete-snapshot undo/redo, including backup rotation, the seven tables and database preferences. A late write failure rolls back the transaction. Existing portfolio-only backups still follow the earlier compatible restore path. IDs are regenerated as before; visit snapshots remain excluded by the export format.
+- Alert notifications are rebuilt from committed rows, and the watch loop rechecks that a waiting alert still exists before firing it. The import and restore controls explain the data being replaced; a successful restore reloads the interface to read the restored preferences.
+- Linux: 66 unit tests per engine (native DuckDB 2.0.1 and Android SQLite stand-in with pandas 2.1.4/FastAPI 0.115.14); Python and JavaScript syntax checked. Actual local HTTP smoke on both engines served the static app, refused unauthorized and incomplete requests, imported an invented portfolio, and swapped it back and forward with alerts, matches and preferences intact. Chromium at 1280px desktop and 390px simulated Android bridge (actual local server and static app; only unrelated market reads stubbed): clicked Portfolio and import file input, declined once, rejected the incomplete file, imported, then used the on-screen restore control twice; both flows ended without page script errors. Native Android file chooser and physical rendering remain untested. The branch-only debug workflow builds a temporary ARM64 APK; it uses no release key. A successful APK build is not a physical Android test.
+- Before integration: compare against the then-current head of #14 and main, test the native file chooser/undo, background/foreground transitions, widget resize and real Windows update/rollback using disposable synthetic records. Do not uninstall any existing data-bearing app to install a debug APK.
+
 ## Status
 `main` holds 2.17.0 (tickers stand out, pull request 20) on top of 2.16.0 (grouped dividend notes and Import help, pull request 19) on top of 2.15.1 (new icon) on top of 2.15.0 (pull request 15), approved by the owner on 2026-12-26. 2.5.0 was approved by the owner on 2026-12-24: the import fix (2.4.1, pull request 2) and Since last visit, `SINC` (pull request 1). Installed copies update to it at their next start.
 Tested on Linux: unit tests, desktop and phone width, update from 2.4.1 with positions and preferences kept, rollback. Not tested: Windows, the phone through Tailscale, real overlapping broker exports, a real overnight gap between two visits.

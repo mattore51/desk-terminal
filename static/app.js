@@ -1395,7 +1395,7 @@ async function importExport(input) {
   input.value = '';
   if (!file) return;
   if (file.size > 8e6) return say('The file is larger than 8 MB.');
-  if (!confirm('Replace the portfolio, watchlist, alerts and preferences here with the ones in this file? A copy of the present portfolio is kept.')) return;
+  if (!confirm('Replace the portfolio, watchlist, alerts and matched symbols, and apply the file preferences? A complete safety copy is kept.')) return;
   try {
     let content;
     try { content = JSON.parse(await file.text()); } catch { throw new Error('This is not a Desk Terminal export file.'); }
@@ -1863,7 +1863,7 @@ document.addEventListener('click', async e => {
   else if (d.export) exportPortfolio(b);
   else if (d.pickexport) $('#exportfile').click();
   else if (d.copyprompt) copyPrompt();
-  else if (d.restore) { if (confirm('Swap the present portfolio and watchlist with the last saved copy? The present one is saved in its place.')) { await api('portfolio/restore', {}); held = new Set(); await loadBoard(); await render(); loadNews(); } }
+  else if (d.restore) { if (confirm('Swap the present data with the last saved copy? A complete import backup also restores alerts, matched symbols and preferences.')) { try { await api('portfolio/restore', {}); location.reload(); } catch (x) { const msg = $('#posmsg'); if (msg) msg.textContent = x.message; } } }
   else if (d.setTab) { setTab = d.setTab; pane = ''; if (setTab === 'news') sources = (await api('ui').catch(() => ({ sources }))).sources; go('SET'); }
   else if (d.range) { pickRange(d.range); render(); }
   else if (d.size) { pickSize(d.size); render(); }
