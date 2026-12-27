@@ -1,0 +1,186 @@
+/* The layout of the Android app. Everything here is under html.app, which only phone.js sets. */
+.app{--soft:color-mix(in srgb,var(--panel) 70%,var(--bg));--r:14px;--side:16px}
+.app body{font-size:15px;font-variant-numeric:tabular-nums}
+.app button{-webkit-tap-highlight-color:transparent}
+
+/* top bar */
+.app header{display:flex;align-items:center;gap:2px;height:56px;min-height:56px;padding:0 6px;background:var(--bg);border:0;position:relative}
+.app #apptitle{flex:1;min-width:0;display:flex;align-items:center;gap:4px}
+.app #apptitle div{min-width:0;line-height:1.15}
+.app #apptitle b{display:block;font-size:21px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.app #apptitle small{display:block;font-size:12px;color:var(--dim)}.app #apptitle small:empty{display:none}
+.app #back{width:36px;height:44px;display:grid;place-items:center;flex:none}
+.app #back[hidden]{display:none}
+.app :is(#find,#eye,#refresh,#gear){width:44px;min-width:44px;height:44px;padding:0;display:grid;place-items:center;background:none;border:0;border-radius:50%;color:var(--text);flex:none}
+.app #gear{order:-1}.app #find{order:1}.app #eye{order:2}.app #refresh{order:3}  /* Customize stays at the top left */
+.app #gear[aria-current=page]{background:var(--on);color:var(--hi)}
+.app #live{flex:none;margin-right:6px;width:7px;height:7px;border-radius:50%;padding:0;border:0;background:var(--line);overflow:hidden}
+.app #live *{display:none}.app #live.on{background:var(--up)}
+.app #clocks,.app #active{display:none}
+.app #command{display:none}
+.app body.searching header>:not(#command){display:none}
+.app body.searching #command{display:flex;flex:1;align-items:center;gap:4px;border:0;background:none}
+.app #unfind{width:44px;height:44px;display:grid;place-items:center;flex:none}
+.app #cmd{flex:1;min-width:0;height:44px;border-radius:999px;background:var(--panel);border:1px solid var(--line);padding:0 18px;font-size:16px}
+.app #suggest{position:fixed;left:0;right:0;top:56px;max-height:calc(100dvh - 56px);border:0;background:var(--bg);width:auto}
+.app #suggest li{padding:14px var(--side);border-bottom:1px solid var(--line)}
+
+/* notices: one compact card each */
+.app #bells div{margin:6px 10px 0;border:0;border-radius:12px;padding:6px 8px 6px 14px;gap:8px;flex-wrap:nowrap;font-size:14px;line-height:1.3}
+.app #bells span{flex:1 1 auto;min-width:0}.app #bells button{border-radius:999px;min-height:36px;padding:2px 12px;flex:none;font-size:13px}
+.app #bells b{display:none}
+.app #bells:not(:empty){padding-bottom:6px}
+
+/* ticker */
+.app #tape{height:30px;background:var(--bg);border-top:1px solid var(--line);font-size:13px}
+.app #tape button{padding:5px 12px}
+
+.app body.searching #command,.app body.searching #command:focus-within{border:0;outline:0;box-shadow:none}
+
+/* bottom buttons */
+.app #tabs{grid-template-columns:repeat(5,1fr);background:var(--panel);border-top:1px solid var(--line)}
+.app #tabs button{min-height:62px;padding:6px 0;display:flex;flex-direction:column;align-items:center;gap:2px;border:0;font-size:12px;color:var(--dim);white-space:nowrap}
+.app #tabs button i{display:grid;place-items:center;width:52px;height:28px;border-radius:999px}
+.app #tabs button[aria-current=page]{color:var(--text)}
+.app #tabs button[aria-current=page] i{background:var(--on);color:var(--hi)}
+
+/* "More": everything, as tiles */
+.app body[data-pane=menu] nav{display:block;padding:4px var(--side) 24px;background:var(--bg)}
+.app nav section{margin-top:14px}
+.app nav h2{font-size:14px;font-weight:600;color:var(--dim);margin:0 0 8px;padding:0;background:none;position:static}
+.app nav section>div{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.app nav button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;min-height:82px;padding:10px 4px;text-align:center;font-size:13px;line-height:1.2;background:var(--panel);border:0;border-radius:var(--r);color:var(--text)}
+.app nav button svg{color:var(--accent)}
+.app nav button[aria-current=page]{box-shadow:inset 0 0 0 1px var(--accent)}
+
+/* pages */
+.app #view{padding:10px var(--side) 28px}
+.app h1{font-size:22px;font-weight:600}.app h1.said{display:none}
+.app h2{font-size:16px;font-weight:600}
+.app .btn{min-height:40px;border-radius:999px;padding:6px 16px;font-size:14px;background:var(--panel);border-color:transparent}
+.app .btn:hover{background:var(--panel)}
+.app .btn[aria-pressed=true]{background:var(--on);color:var(--hi);border-color:var(--edge)}
+.app .btn.go{background:var(--accent);color:#000;border-color:var(--accent)}
+.app .bar{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-inline:calc(var(--side)*-1);padding-inline:var(--side)}
+.app .bar>*{flex:none}
+.app .note{font-size:13px;line-height:1.45}
+.app .empty{padding-inline:2px}
+.app form.edit{gap:10px}.app .edit label{flex:1 1 44%}
+.app :is(.edit input,.edit select,.find input,.bar select,textarea){border-radius:10px;border:1px solid var(--line);background:var(--panel);min-height:44px;width:100%;min-width:0}
+.app .bar select{width:auto}
+.app .edit .btn{flex:1 1 44%}
+.app .find input{border-radius:999px;padding-inline:18px}
+.app td,.app th{padding:10px 6px;border-bottom-color:var(--line)}
+.app th{font-size:12px}
+.app .chip{border-radius:5px;background:var(--on);color:var(--hi);font-size:11px}
+.app .facts{grid-template-columns:1fr 1fr;gap:8px}
+.app .facts div{flex-direction:column;justify-content:flex-start;align-items:center;text-align:center;gap:2px;background:var(--panel);border:0;border-radius:12px;padding:10px 8px}
+.app .facts dt{font-size:12px}.app .facts dd{text-align:center;font-size:17px}
+.app .gauges section{border:0;border-radius:var(--r)}
+.app .price{font-size:30px}
+
+/* sections that fold */
+.app .fold{margin-top:8px;background:var(--soft);border-radius:var(--r);padding:0 14px}
+.app .fold>summary{list-style:none;display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:52px;font-weight:600;font-size:15px}
+.app .fold>summary::-webkit-details-marker{display:none}
+.app #view .fold>summary h2{margin:0;font-size:15px;color:var(--text);padding:0;background:none}
+.app .fold>summary::after{content:"";width:8px;height:8px;border:solid var(--dim);border-width:0 2px 2px 0;transform:rotate(45deg);flex:none;margin-right:4px}
+.app .fold[open]>summary::after{transform:rotate(-135deg)}
+.app .fold[open]{padding-bottom:14px}
+.app .fold .bar{margin-inline:-14px;padding-inline:14px}
+.app #view>.fold+.fold{margin-top:8px}
+
+/* portfolio: the total in the middle, then what it is made of */
+.app .top.hero{display:flex;flex-direction:column;flex-wrap:nowrap;align-items:stretch;text-align:center;gap:12px;margin-bottom:8px}
+.app .hero>div:first-child p{font-size:13px}
+.app .hero>div:first-child.plain h1{display:none}
+.app .hero .total{font-size:38px;letter-spacing:-.01em;line-height:1.05}
+.app .hero .total small{display:block;margin:6px 0 0;font-size:15px}
+.app .hero .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:8px}
+.app .hero .stats .price{display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:3px;background:var(--panel);border-radius:12px;padding:10px 4px;font-size:16px}
+.app .hero .stats small{margin:0;font-size:11px;font-weight:400;line-height:1.3;color:var(--dim)}
+.app .hero .stats small:is(.up,.down){font-weight:600}.app .hero .stats small.up{color:var(--up)}.app .hero .stats small.down{color:var(--down)}
+.app .quick{display:flex;justify-content:space-around;align-items:flex-start}
+.app .quick button{display:flex;flex-direction:column;align-items:center;gap:6px;min-width:70px;font-size:12px;color:var(--text)}
+.app .quick button i{display:grid;place-items:center;width:48px;height:48px;border-radius:50%;background:var(--on);color:var(--hi)}
+.app .weights{display:block;width:100%;text-align:left}
+.app .weights .strip{display:flex;gap:2px;height:8px;border-radius:99px;overflow:hidden}
+.app .weights .legend{display:flex;flex-wrap:wrap;justify-content:center;gap:4px 12px;margin-top:8px;font-size:12px;color:var(--dim)}
+.app .weights .legend span{display:flex;align-items:center;gap:5px}
+.app .weights .legend i{width:8px;height:8px;border-radius:2px}
+.app .weights .legend b{font-weight:500;color:var(--text);max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.app #dsum{text-align:center;margin:6px 0 0}
+
+/* positions as a list: name and day on the left, value and gain on the right */
+.app #view table.folio.slim{display:block;overflow:visible}
+.app .folio.slim thead{display:none}
+.app .folio.slim tbody{display:block}
+.app .folio.slim tr{display:grid;grid-template-columns:minmax(0,1fr) auto auto;column-gap:8px;row-gap:2px;align-items:center;padding:11px 0;border-bottom:1px solid var(--line)}
+.app .folio.slim tr>td{display:none;border:0;padding:0;background:none}
+.app .folio.slim tr.head{display:block;padding:18px 0 4px;border-bottom-color:var(--edge)}
+.app .folio.slim tr.head td{display:block;padding:0;font-weight:600;color:var(--accent)}
+.app .folio.slim tr:not(.sum):not(.head)>td:is(:nth-child(1),:nth-child(4),:nth-child(6),:nth-child(8),:nth-child(9)){display:block}
+.app .folio.slim tr:not(.sum):not(.head)>td:nth-child(1){grid-area:1/1;white-space:normal;font-weight:500;font-size:15px;overflow:hidden}
+.app .folio.slim tr:not(.sum):not(.head)>td:nth-child(1) .linkish{color:var(--text)}
+.app .folio.slim tr:not(.sum):not(.head)>td:nth-child(6){grid-area:1/2/2/4;font-size:16px;font-weight:600}
+.app .folio.slim tr:not(.sum):not(.head)>td:nth-child(4){grid-area:2/1;text-align:left;font-size:13px}
+.app .folio.slim tr:not(.sum):not(.head)>td:nth-child(4)::after{content:" today";color:var(--dim)}
+.app .folio.slim tr:not(.sum):not(.head)>td:nth-child(8){grid-area:2/2;font-size:13px}
+.app .folio.slim tr:not(.sum):not(.head)>td:nth-child(9){grid-area:2/3;font-size:13px}
+.app .folio.slim tr.sum>td:is(:nth-child(1),:nth-child(2),:nth-child(3),:nth-child(6)){display:block}
+.app .folio.slim tr.sum>td:nth-child(1){grid-area:1/1;color:var(--dim);font-weight:500}
+.app .folio.slim tr.sum>td:nth-child(3){grid-area:1/2/2/4;text-align:right}
+.app .folio.slim tr.sum>td:nth-child(2){grid-area:2/1;text-align:left;font-size:13px;font-weight:500}
+.app .folio.slim tr.sum>td:nth-child(6){grid-area:2/3;font-size:13px;font-weight:500}
+.app .bar:has([data-wide]){justify-content:flex-end;margin-top:8px;margin-bottom:0}
+.app [data-wide]{min-height:36px;font-size:13px}
+.app #toast{position:fixed;left:16px;right:16px;bottom:78px;z-index:30;background:var(--raise);border:1px solid var(--edge);border-radius:12px;padding:12px 16px;font-size:14px;text-align:center}
+
+/* one company */
+.app .top .who{flex:1 1 100%;display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:8px;align-items:center}
+.app .top .who h1{font-size:18px;font-weight:600}
+.app .top .who h1.said{display:block}
+.app .top .who p{grid-column:1/-1;font-size:12px}
+.app .top .who .peek{grid-column:2;grid-row:1;min-height:36px;font-size:13px}
+.app .top:has(.who){gap:8px;margin-bottom:6px}
+.app .top:has(.who)>.price{flex:1 1 100%;font-size:36px;line-height:1.1}
+.app .top:has(.who)>.price>small:not([data-f]){display:block;margin:4px 0 0;font-size:14px}
+.app .top:has(.who)>.price>small:first-of-type{display:inline;margin-left:8px;color:var(--dim)}
+.app .top:has(.who)>.btn{flex:1 1 0;min-height:40px}
+.app .subtabs{display:flex;overflow-x:auto;scrollbar-width:none;margin:4px calc(var(--side)*-1) 10px;padding:0 8px;border-bottom:1px solid var(--line);position:sticky;top:-10px;background:var(--bg);z-index:4;flex:none}
+.app .subtabs button{flex:1 0 auto;min-height:44px;padding:0 10px;color:var(--dim);font-size:14px;border-bottom:3px solid transparent}
+.app .subtabs button[aria-selected=true]{color:var(--text);font-weight:600;border-bottom-color:var(--accent)}
+.app #view>#chart{flex:1 0 46dvh;min-height:300px;border:0;margin-inline:calc(var(--side)*-1)}
+.app .bar.periods{justify-content:space-between;gap:2px;margin-top:6px;padding-inline:8px}
+.app .periods .btn{flex:1 0 auto;min-width:0;min-height:36px;padding:0 6px;font-size:13px;background:none}
+.app .periods .btn[aria-pressed=true]{background:var(--on)}
+
+/* prices */
+.app #board{background:var(--bg)}
+.app .boardHead{background:var(--bg)}
+.app .feedPick{display:flex;align-items:center;gap:8px;padding:6px var(--side) 0;font-size:13px;color:var(--dim)}
+.app .feedPick button{border-radius:999px;background:var(--panel);border:1px solid transparent;padding:0 14px;min-height:34px}
+.app .feedPick button[aria-pressed=true]{background:var(--on);color:var(--hi)}
+.app .boardTools{padding:8px var(--side)}
+.app .boardTools [data-period]{border-radius:999px;min-width:44px}
+.app .quoteHead{padding:2px var(--side) 6px}
+.app #board h2{margin:14px 0 0;padding:6px var(--side);background:none;border:0;font-size:15px;color:var(--accent)}
+.app .q{min-height:58px;padding:6px var(--side);border-bottom:1px solid var(--line)}
+.app .q .instrument{font-size:15px;font-weight:500}
+.app .q .instrument small{display:block;font-size:12px;font-weight:400;color:var(--dim)}
+.app .q [data-px]{font-size:15px;font-weight:600}
+.app .q :is([data-pct],[data-trailing]){justify-self:end;min-width:68px;padding:5px 7px;border-radius:8px;font-size:13px;font-weight:600;text-align:center}
+.app .q :is([data-pct],[data-trailing]).up{background:color-mix(in srgb,var(--up) 16%,transparent)}
+.app .q :is([data-pct],[data-trailing]).down{background:color-mix(in srgb,var(--down) 16%,transparent)}
+
+/* news */
+.app .stories{columns:1}
+.app .stories .story{padding:14px 2px;font-size:16px;line-height:1.35}
+.app .story small{font-size:12px;margin-top:6px}
+.app .story.fresh{padding-left:12px;border-radius:0 10px 10px 0}
+.app .find{margin-bottom:12px}
+
+/* breakdown */
+.app .top:has(>.price):not(.hero):not(:has(.who)){justify-content:center;text-align:center}
+.app .top:has(>.price):not(.hero):not(:has(.who))>div:first-child{flex:1 1 100%}
+.app .pie h2,.app .pies h2{text-align:center}
