@@ -92,7 +92,7 @@ function spark(a, up, style) {
 const small = matchMedia('(max-width: 820px)');
 if (small.matches) $('#cmd').placeholder = 'Search a company';
 const wait = t => `<p class="wait">${t}</p>`;
-const symBtn = (s, fn = 'GP') => `<button class="linkish" data-go="${esc(s)} ${fn}">${esc(code(s))}</button>`;
+const symBtn = (s, fn = 'GP') => `<button class="linkish tk" data-go="${esc(s)} ${fn}">${esc(code(s))}</button>`;
 
 // ---------- names: what you call a symbol, and a stand-in for the ones that are only an ISIN
 const ISIN_LIKE = /^[A-Z]{2}[A-Z0-9]{9}[0-9](\.[A-Z]{1,3})?$/;
@@ -1093,7 +1093,7 @@ async function showInsiders(alive) {
     <div class="scroll"><table><thead><tr><th>Date</th><th>Person</th><th>Operation</th><th class="n">Shares</th><th class="n">Price $</th><th class="n">Value $</th><th>Document</th></tr></thead><tbody>${d.rows.map(r => `<tr><td>${day(r.date?.slice(0, 10))}</td><td>${esc(r.insider)}<br><span class="dim">${esc(r.position)}</span></td><td class="${r.code === 'P' ? 'up' : r.code === 'S' ? 'down' : ''}">${esc(r.what || r.code)}</td><td class="n">${fmt(r.shares, 0)}</td><td class="n">${r.price ? fmt(r.price) : '–'}</td><td class="n">${r.value ? big(r.value) : '–'}</td><td><a href="${link(r.url)}" target="_blank" rel="noopener noreferrer">Open</a></td></tr>`).join('')}</tbody></table></div>` : '<p class="empty">No insider trades found in the latest reports. Many foreign companies are exempt.</p>')
     + `<p class="note">Covers the latest 20 reports. Sales are often scheduled in advance; purchases on the market are rarer.${d.failed ? ` ${d.failed} reports could not be read.` : ''}</p>`;
 }
-const story = (n, side) => `<a class="story ${fresh.has(n.url) ? 'fresh' : ''}" href="${link(n.url)}" target="_blank" rel="noopener noreferrer"><span class="t">${side === true && !prefs.newsTags ? '' : n.symbols.slice(0, 4).map(s => `<i class="${held.has(s) ? 'mine' : ''}">${esc(s)}</i>`).join('')}${esc(n.title)}</span>${side === true && !prefs.newsSource ? '' : `<small>${esc(n.source)}, ${ago(n.time)}${n.from ? `, translated from ${esc(n.from)}` : ''}</small>`}</a>`;
+const story = (n, side) => `<a class="story ${fresh.has(n.url) ? 'fresh' : ''}" href="${link(n.url)}" target="_blank" rel="noopener noreferrer"><span class="t">${side === true && !prefs.newsTags ? '' : n.symbols.slice(0, 4).map(s => `<i class="${held.has(s) ? 'mine' : ''}">${esc(s)}</i>`).join('')}${esc(n.title)}</span>${side === true && !prefs.newsSource ? '' : `<small><span class="src">${esc(n.source)}</span>, ${ago(n.time)}${n.from ? `, translated from ${esc(n.from)}` : ''}</small>`}</a>`;
 let known = null, fresh = new Set();
 async function showCompanyNews(alive) {
   const [head, d] = await Promise.all([heading(), api('news/' + encodeURIComponent(state.symbol))]);
