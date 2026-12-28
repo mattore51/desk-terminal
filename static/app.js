@@ -21,7 +21,7 @@ async function api(path, body) {
 
 // The app shows the last answers at once, while the new ones are on their way.
 let useKept = false;  // set while a page is first drawn from what was kept
-const clockTime = t => new Date(t).toLocaleString('en-GB', { timeZone: prefs.tz, day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const clockTime = t => new Date(t).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });  // the phone's own time
 function reader() {
   const kept = useKept;
   return async path => {
@@ -152,7 +152,7 @@ const FN = {
 const NEWYORK = 'America/New_York', HERE_TZ = Intl.DateTimeFormat().resolvedOptions().timeZone;
 const FAST = ['Commodity funds', 'US index ETFs'];
 const OPTIONAL = ['Futures', 'US indices', 'Europe & Asia', 'Rates & FX'];
-const DEFAULTS = { quoteLayout: 1, phonePrices: true, home: 'PORT', tz: NEWYORK, clocks: [HERE_TZ], menu: [], menuOff: [], panels: [...FAST], panelsOff: [...OPTIONAL], rows: {}, rowsOff: [], tape: true, board: true, news: true, tabs: ['PORT', 'PIE', 'NEWS'], newsOff: [], newsSeen: [], newsPlan: 0,
+const DEFAULTS = { quoteLayout: 1, phonePrices: true, home: 'PORT', tz: NEWYORK, clocks: [HERE_TZ], menu: [], menuOff: [], panels: [...FAST], panelsOff: [...OPTIONAL], rows: {}, rowsOff: [], tape: true, board: true, news: true, appTabs: ['PORT', 'NEWS', 'GP', 'HEAT'], tabs: ['PORT', 'PIE', 'NEWS'], newsOff: [], newsSeen: [], newsPlan: 0,
   panelsOn: [], swap: false, boardW: 318, newsW: 350, greeting: 'Welcome', trader: 'Trader', boardPeriod: '1D', wallSymbols: [], wallCols: 'auto', mini: 'line', miniGroups: {}, qname: 'name', qspark: true, qprice: true, qpct: true,
   newsTopic: 'All', newsSource: true, newsTags: true, newsSize: 'normal', widgetNews: 'All', widgetText: 'normal',
   tapeMode: 'panels', tapeSets: [], tapeOff: [], tapeOwn: [], tapeSpeed: 'normal', tapePrice: true, tapePct: true, colours: 'blue', qsub: 'other', names: {}, awayAfter: '30', dividendTax: '0', peek: true, hideAmounts: false, ruleDrop: '60', volOff: [], keepVol: true, marks: [] };
@@ -185,8 +185,10 @@ const PAGES = Object.keys(FN).filter(k => k !== 'SET');  // Customize has its ow
 function paintMenu() {
   FN.RULE.name = `${ruleName()} rule`;
   $('#functions').innerHTML = arrange(PAGES, prefs.menu).filter(k => !prefs.menuOff.includes(k)).map(k => `<button data-fn="${k}" draggable="true" data-drag="menu" data-key="${k}"><b>${k}</b>${FN[k].name}</button>`).join('');
-  const short = { PORT: 'Portfolio', PIE: 'Breakdown', NEWS: 'News' };
-  $('#tabs').innerHTML = [...prefs.tabs.filter(k => FN[k]).slice(0, 3).map(k => `<button data-tab="${k}">${short[k] || FN[k].name}</button>`), '<button data-tab="board">Prices</button><button data-tab="menu">All</button>'].join('');
+  const short = { PORT: 'Portfolio', PIE: 'Breakdown', NEWS: 'News', GP: 'Chart', board: 'Prices' };
+  // The app has four buttons of its own choice and More; a browser has three, Prices and All.
+  const keys = inApp ? prefs.appTabs.filter(k => k === 'board' || FN[k]).slice(0, 4) : [...prefs.tabs.filter(k => FN[k]).slice(0, 3), 'board'];
+  $('#tabs').innerHTML = [...keys.map(k => `<button data-tab="${k}">${short[k] || FN[k].name}</button>`), `<button data-tab="menu">${inApp ? 'More' : 'All'}</button>`].join('');
   $('#tape').hidden = !prefs.tape; paintColumns(); paintEye(); paintColours();
 }
 function paintColours() {
@@ -240,7 +242,11 @@ function go(fn, symbol = state.symbol, query = '') {
 }
 function paintTabs() {
   document.body.dataset.pane = pane;
-  document.querySelectorAll('#tabs button').forEach(b => { const on = pane ? b.dataset.tab === pane : b.dataset.tab === state.fn || (b.dataset.tab === 'menu' && !prefs.tabs.includes(state.fn)); if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
+  const bar = [...document.querySelectorAll('#tabs button')], keys = bar.map(b => b.dataset.tab);
+  // A page without a button of its own lights its parent: the breakdown under Portfolio, a company under Chart.
+  const here = keys.includes(state.fn) || !inApp ? state.fn : state.fn === 'PIE' ? 'PORT' : FN[state.fn]?.sym ? 'GP' : state.fn;
+  const lit = pane ? (keys.includes(pane) ? pane : 'menu') : keys.includes(here) ? here : 'menu';
+  bar.forEach(b => { const on = b.dataset.tab === lit; if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
 }
 async function render(quiet) {
   const my = ++turn, f = FN[state.fn];
@@ -1710,7 +1716,7 @@ async function showCustomize(alive) {
   const v = await api('version').catch(() => ({}));
   if (!alive()) return;
   const opts = (l, pick) => l.map(([k, t]) => `<option value="${esc(k)}" ${k === pick ? 'selected' : ''}>${esc(t)}</option>`).join('');
-  const fnOpts = pick => opts(Object.entries(FN).map(([k, f]) => [k, f.name]), pick), zoneOpts = pick => opts(allZones().map(z => [z, z.replace(/_/g, ' ')]), pick);
+  const fnOpts = pick => opts(Object.entries(FN).filter(([k]) => k !== 'PICK').map(([k, f]) => [k, f.name]), pick), zoneOpts = pick => opts(allZones().map(z => [z, z.replace(/_/g, ' ')]), pick);
   const tick = (k, t) => `<label class="tick"><input type="checkbox" data-pref="${k}" ${prefs[k] ? 'checked' : ''}> ${t}</label>`;
   const width = k => `<div class="widthHint">Drag the gold divider beside the column. Release to apply. <button class="linkish" data-reset-width="${k}">Reset width</button></div>`;
   const hint = t => `<p class="note" style="margin:0 0 8px">${t}</p>`;
@@ -1720,8 +1726,8 @@ async function showCustomize(alive) {
   if (!alive()) return;
   const named = [...new Map([...mine.map(r => [r.symbol, r.name]), ...[...board.watchlist, ...board.own].map(r => [r.symbol, r.label])])].sort((a, b) => ISIN_LIKE.test(b[0]) - ISIN_LIKE.test(a[0]) || a[0].localeCompare(b[0]));
   const tabs = {
-    general: ['General', () => `${inApp ? '' : `<h2>Desktop welcome</h2><form class="edit" id="welcomeForm"><label>Opening phrase<input data-pref="greeting" maxlength="48" placeholder="Welcome" value="${esc(prefs.greeting)}"></label><label>Display name<input data-pref="trader" maxlength="32" placeholder="Trader" value="${esc(prefs.trader)}"></label><button class="btn" type="submit">Save greeting</button></form>
-      <p class="note" id="greetStatus" role="status">Shown next time you open the desktop app. Clear both fields to restore Welcome Trader.</p>`}
+    general: ['General', () => `<h2>${inApp ? 'Start screen' : 'Desktop welcome'}</h2><form class="edit" id="welcomeForm"><label>Opening phrase<input data-pref="greeting" maxlength="48" placeholder="Welcome" value="${esc(prefs.greeting)}"></label><label>Display name<input data-pref="trader" maxlength="32" placeholder="Trader" value="${esc(prefs.trader)}"></label><button class="btn" type="submit">Save greeting</button></form>
+      <p class="note" id="greetStatus" role="status">Shown next time you open the ${inApp ? '' : 'desktop '}app. Clear both fields to restore Welcome Trader.</p>
       <h2>Dividends</h2><form class="edit"><label>Tax withheld on dividends (%)<input data-pref="dividendTax" inputmode="decimal" size="6" value="${esc(prefs.dividendTax)}"></label></form>
       <p class="note">0 shows them before tax. In Italy the tax is 26%, plus a foreign tax on some shares.</p>
       <h2>Line below the all-time high</h2>${ruleForm()}<p class="note">Change it as you like: it marks on the charts and on RULE the price where a share has fallen this much from its highest.</p>
@@ -1729,7 +1735,7 @@ async function showCustomize(alive) {
       <h2>Events on the price chart</h2><div class="bar">${markButtons()}</div><p class="note">Marks on GP for your trades, earnings results, SEC filings and news. All off at first. Filings cover US companies and need a contact email.</p>
       <h2>Parts of the screen</h2><div class="ticks">${tick('board', 'Prices column')}${tick('news', 'News column')}${tick('tape', 'Moving ticker')}${tick('swap', 'Swap the two columns')}${tick('phonePrices', 'Open Prices first on phones')}${tick('peek', 'Details button next to names')}${tick('hideAmounts', 'Hide my amounts (the eye at the top)')}</div>
       <h2>Colours</h2><form class="edit"><label>Theme<select data-pref="colours">${opts([['blue', 'Blue'], ['amber', 'Amber (the old look)']], prefs.colours)}</select></label></form>
-      <h2>Buttons at the bottom of the phone</h2><form class="edit">${[0, 1, 2].map(i => `<label>Button ${i + 1}<select data-tabpick="${i}">${fnOpts(prefs.tabs[i])}</select></label>`).join('')}</form>
+      <h2>Buttons at the bottom of the ${inApp ? 'screen' : 'phone'}</h2><form class="edit">${(inApp ? prefs.appTabs : prefs.tabs).slice(0, inApp ? 4 : 3).map((pick, i) => `<label>Button ${i + 1}<select data-tabpick="${i}">${inApp ? opts([['board', 'Prices'], ...Object.entries(FN).filter(([k]) => k !== 'PICK').map(([k, f]) => [k, f.name])], pick) : fnOpts(pick)}</select></label>`).join('')}</form>${inApp ? hint('More is always the last button.') : ''}
       <h2>Version</h2><p>Desk Terminal ${esc(v.version || '')}${v.new ? `. Version ${esc(v.new)} is ready.` : v.online ? ', up to date.' : '. GitHub is private or not reachable: new versions arrive directly in the program folder.'}</p>${v.note ? `<p class="note">${esc(v.note)}</p>` : ''}${v.new ? `<p style="padding-top:8px">${v.can_restart ? '<button class="btn go" data-update="1">Update and reopen</button>' : 'Close and reopen Desk Terminal to install it.'}</p>` : ''}<p class="note">An update never changes your portfolio or what you choose here.</p>
       <p style="padding-top:14px"><button class="btn" data-defaults="1">Back to the original layout</button></p>`],
     menu: ['Menu', () => `<h2>Pages in the menu</h2>${hint('Drag, or use the arrows. You can also drag the buttons in the menu itself. A hidden page still opens by typing its code.')}${sorter('menu')}`],
@@ -1992,7 +1998,7 @@ document.addEventListener('change', async e => {
     if (d.pref === 'tapeMode') { layoutChanged(); return render(true); }
   }
   else if (d.clock) { const c = [0, 1, 2].map(i => $(`[data-clock="${i}"]`).value).filter(Boolean); prefs.clocks = [...new Set(c)]; }
-  else if (d.tabpick) prefs.tabs = [0, 1, 2].map(i => $(`[data-tabpick="${i}"]`).value);
+  else if (d.tabpick) prefs[inApp ? 'appTabs' : 'tabs'] = [...document.querySelectorAll('[data-tabpick]')].map(el => el.value);
   else return;
   layoutChanged();
 });

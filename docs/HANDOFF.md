@@ -2,6 +2,13 @@
 
 Last updated: 2026-12-28, by ChatGPT.
 
+## Android app: start screen, bottom bar and loading speed (pull request 14)
+
+- Contains pull request 28 (the personal line below the all-time high): merge 28 first.
+- Pull requests 18, 22 and 27 are a second Android proposal (complete-export restore with rollback) and 25 changes the Home page and phone navigation; none of them is in this branch. The owner decides which to combine.
+- The next end of the start animation is being prepared elsewhere: change `static/welcome.html` and the app picks it up at the next build.
+- Not tested on a device: the start screen from Java, the new bar, and the real speed on a phone (news timing was measured with a simulated network).
+
 ## 2.18.0 (your own line below the all-time high, asked by the owner on 2026-12-28; not merged yet)
 `prefs.ruleDrop` (string, default `'60'`), `ruleDrop()` in `static/app.js` and `rule_drop()` in `server.py`. The Android build needs both halves: the static files and the two server changes (`/api/rule` and rule alerts).
 Tested on Linux: unit tests, RULE, daily chart, Customize and alerts in a browser at desktop and phone width, update from 2.17.0. Not tested: Windows, the phone through Tailscale.

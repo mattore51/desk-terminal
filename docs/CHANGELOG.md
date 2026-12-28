@@ -4,7 +4,15 @@ Newest first. The version number lives in `VERSION` and must be `MAJOR.MINOR.PAT
 
 ## Unreleased
 
+### Changed
+- News arrives after a few seconds with the sources that have answered; slower ones are added at the next refresh.
+- On narrow screens the hidden news column is no longer downloaded.
+
 ### Added
+- The Android app opens with the same start screen as the computer, with your greeting and name (Customize > General).
+- The app's bottom bar is Portfolio, News, Chart, Market map and More, and you can choose its four buttons in Customize > General. The breakdown sits next to the positions under Portfolio; Prices is in More.
+- A company page opened from More asks which company. From the chart, its tabs keep the company on screen.
+- The app shows the last prices, portfolio and headlines at once, marked with their time, while it updates them.
 - A first version of the Android app (`android/`), which runs the terminal on the phone with no computer.
 - In the Android app, a layout made for a phone: a bar with the name of the page, search, hide amounts, refresh and Customize; buttons with icons at the bottom; the portfolio total in the middle with what it is made of; positions as a list; company pages as tabs under the price. The computer and Tailscale layouts do not change.
 - A new Android app icon in the app's blue, drawn to fit the shape the phone gives it.

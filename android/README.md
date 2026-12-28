@@ -7,12 +7,14 @@ in a WebView. It starts empty; "Import export file" on `PORT` loads a file saved
 
 ## How it is put together
 
+- `static/welcome.html` is also copied into the package as the start screen (`MainActivity.welcome`).
 - At build time the shared `*.py`, the `desk/` package, `static/` and `VERSION` are packed into `desk.zip`.
 - `app/src/main/python/desk_android.py` unpacks it, starts the server on `127.0.0.1` and returns the page address.
   Other apps can reach a local port, so only the page holding the key of this launch gets in.
 - `duckdb.py`, `openbb.py`, `edgar.py` in the same folder stand in for libraries with no Android build:
   SQLite instead of DuckDB, yfinance instead of OpenBB, and no `edgartools`.
 - `MainActivity.java` shows the page, opens articles in the browser and handles the file picker and saving.
+- The bottom bar follows the `appTabs` preference; the app keeps the last answers in the page's local storage (`kept.*`).
 - `static/phone.js` and `static/phone.css` are the phone layout. They act only inside the app (`window.DeskAndroid`);
   `phone.js` wraps functions of `app.js`, so look at it after renaming any of them.
 - `NewsWidget.java`, `NewsService.java` and `OpenLink.java` are the Home screen widget. The list is filled by
@@ -27,7 +29,7 @@ A change to the server must keep working with these stand-ins (SQLite, pydantic 
 - SEC filings (also as marks on the price chart), insider trades and large holders are not available.
 - Price alerts ring only while the app is open (see `ROADMAP.md`).
 - Updates arrive as a new package, not from GitHub by themselves.
-- No desktop welcome screen.
+- The start screen is the computer's (`static/welcome.html`), shown while Python starts.
 - A layout of its own, and a Home screen widget with the news.
 
 ## Build

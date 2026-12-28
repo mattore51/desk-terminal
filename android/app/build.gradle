@@ -16,6 +16,13 @@ def packDesk = tasks.register("packDesk", Zip) {
     reproducibleFileOrder = true
 }
 
+// The start screen is the computer's, shown before Python is ready.
+def welcome = layout.buildDirectory.dir("welcome-assets")
+def packWelcome = tasks.register("packWelcome", Copy) {
+    from rootProject.file("../static/welcome.html")
+    into welcome
+}
+
 // curl_cffi (used to talk to Yahoo) asks for a newer cffi than exists for Android.
 def curl = layout.buildDirectory.file("wheels/curl_cffi-0.17.1-cp313-cp313-android_24_arm64_v8a.whl").get().asFile
 def made = providers.exec { commandLine "python3", file("patch_curl.py"), curl }.result.get()
@@ -24,6 +31,9 @@ made.assertNormalExitValue()
 android {
     namespace "io.github.mattore51.deskterminal"
     compileSdk 35
+    sourceSets {
+        main { assets.srcDir welcome.get().asFile }
+    }
     defaultConfig {
         applicationId "io.github.mattore51.deskterminal"
         minSdk 24
@@ -72,4 +82,5 @@ chaquopy {
 
 tasks.configureEach {
     if (name.startsWith("merge") && name.endsWith("PythonSources")) dependsOn packDesk
+    if ((name.startsWith("merge") && name.endsWith("Assets")) || name.toLowerCase().contains("lint")) dependsOn packWelcome
 }

@@ -184,3 +184,11 @@
 .app .top:has(>.price):not(.hero):not(:has(.who)){justify-content:center;text-align:center}
 .app .top:has(>.price):not(.hero):not(:has(.who))>div:first-child{flex:1 1 100%}
 .app .pie h2,.app .pies h2{text-align:center}
+
+/* Which company: the list under the search box, and the person's own */
+.app .picklist{display:flex;flex-direction:column;margin:0 0 6px}
+.app .picklist button{display:flex;align-items:baseline;gap:12px;min-height:50px;padding:8px 2px;border:0;border-bottom:1px solid var(--line);text-align:left}
+.app .picklist b{color:var(--accent);min-width:76px}
+.app .picklist span{color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+.app .saved{margin:0 0 8px}
+.app #board .saved{margin:0;padding:8px var(--side) 0}

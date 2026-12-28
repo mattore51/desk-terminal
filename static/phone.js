@@ -63,7 +63,7 @@
   $('#back').onclick = back;
 
   // ---------- the buttons at the bottom, and the page with everything else
-  const GROUPS = [['My money', ['PORT', 'SINC', 'DIV', 'PIE', 'ALRT', 'IMPH']], ['Markets', ['MON', 'HEAT', 'MOV', 'NEWS', 'VOL', 'HOUR', 'ECO', 'RULE']], ['One company', ['GP', 'DES', 'FA', 'CN', 'IV', 'CF', 'INS']], ['Research', ['SRCH', 'SCR', 'COMP', 'HOLD', 'SQL', 'HELP']]];
+  const GROUPS = [['My money', ['PORT', 'SINC', 'DIV', 'PIE', 'ALRT', 'IMPH']], ['Markets', ['MON', 'HEAT', 'MOV', 'NEWS', 'VOL', 'HOUR', 'ECO', 'RULE']], ['Company pages', ['GP', 'DES', 'FA', 'CN', 'IV', 'CF', 'INS']], ['Research', ['SRCH', 'SCR', 'COMP', 'HOLD', 'SQL', 'HELP']]];
   const paintMenu0 = paintMenu;
   paintMenu = () => {
     paintMenu0();
@@ -74,8 +74,10 @@
     const shown = arrange(PAGES, prefs.menu).filter(k => !prefs.menuOff.includes(k));
     $('#functions').innerHTML = GROUPS.map(([title, keys]) => {
       const mine = shown.filter(k => keys.includes(k));
-      const about = title === 'One company' ? `${title}: ${code(state.symbol)}` : title;
-      return mine.length ? `<section><h2 data-group="${esc(title)}">${esc(about)}</h2><div>${mine.map(k => `<button data-fn="${k}">${icon(k, 24)}<span>${esc(FN[k].name)}</span></button>`).join('')}</div></section>` : '';
+      // A company page opened from here asks which company: the one on the chart is reached from the chart's tabs.
+      const prices = title === 'Markets' && !prefs.appTabs.includes('board') ? `<button data-tab="board">${icon('board', 24)}<span>Prices</span></button>` : '';
+      const tiles = mine.map(k => `<button ${FN[k].sym ? 'data-pick' : 'data-fn'}="${k}">${icon(k, 24)}<span>${esc(FN[k].name)}</span></button>`).join('');
+      return prices || tiles ? `<section><h2>${esc(title)}</h2><div>${prices}${tiles}</div></section>` : '';
     }).join('');
     paintTitle();
   };
@@ -85,14 +87,48 @@
   render = quiet => {
     const done = render0(quiet);
     paintTitle();
-    const company = $('[data-group="One company"]');
-    if (company) company.textContent = `One company: ${code(state.symbol)}`;
     return done.then(tidy);
   };
   // The name of the page is already at the top: do not write it twice.
   function tidy() {
     const h = view.querySelector('h1');
     if (h && !pane && h.textContent.trim().toLowerCase() === $('#apptitle b').textContent.toLowerCase()) h.classList.add('said');
+  }
+
+  // ---------- which company: a company page opened from More starts empty
+  let looking = 0, asked = 0;
+  const found = list => list.length ? list.map(([s, name]) => `<button data-go="${esc(state.query)} ${esc(s)}"><b>${esc(code(s))}</b><span>${esc(name)}</span></button>`).join('') : '<p class="empty">Nothing found.</p>';
+  FN.PICK = {
+    name: 'Choose a company',
+    run: async () => {
+      if (!FN[state.query]?.sym) state.query = 'GP';
+      view.innerHTML = `<h2>${esc(state.query === 'DES' ? 'Overview' : FN[state.query].name)}: which company?</h2><form class="find" id="pickform"><input id="pickq" aria-label="Company or symbol" placeholder="Company or symbol" autocomplete="off"></form><div id="picked" class="picklist"></div><div id="yours"></div>`;
+      $('#pickform').onsubmit = e => { e.preventDefault(); $('#picked button')?.click(); };
+      $('#pickq').oninput = e => {
+        const q = e.target.value.trim(), turn = ++asked;
+        clearTimeout(looking);
+        if (!q) { $('#picked').innerHTML = ''; return; }
+        looking = setTimeout(async () => {
+          const list = await api('search?q=' + encodeURIComponent(q)).catch(() => []);
+          if (turn === asked && $('#picked')) $('#picked').innerHTML = found(list.map(x => [x.symbol, x.name]));
+        }, 250);
+      };
+      const layout = board || await api('board?layout=true').catch(() => null);
+      const mine = new Map([...(layout?.portfolio || []), ...(layout?.watchlist || [])].map(r => [r.symbol, r.label]));
+      if (mine.size && $('#yours')) $('#yours').innerHTML = `<h3>Yours and watched</h3><div class="picklist">${found([...mine])}</div>`;
+    }
+  };
+  document.addEventListener('click', e => { const b = e.target.closest('[data-pick]'); if (b) go('PICK', state.symbol, b.dataset.pick); });
+
+  // ---------- Portfolio and its breakdown, side by side
+  const UNDER = [['PORT', 'Positions'], ['PIE', 'Breakdown']];
+  for (const fn of ['PORT', 'PIE']) {
+    const run0 = FN[fn].run;
+    FN[fn].run = async (alive, quiet) => {
+      await run0(alive, quiet);
+      if (!alive() || imported || view.querySelector('.subtabs')) return;
+      view.insertAdjacentHTML('afterbegin', `<div class="subtabs" role="tablist">${UNDER.map(([k, n]) => `<button role="tab" data-fn="${k}" aria-selected="${state.fn === k}">${n}</button>`).join('')}</div>`);
+    };
   }
 
   // ---------- a company: its pages as tabs under the price

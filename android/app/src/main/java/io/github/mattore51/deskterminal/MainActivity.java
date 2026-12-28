@@ -10,6 +10,7 @@ import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.text.TextUtils;
 import android.util.Base64;
 import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
@@ -23,8 +24,16 @@ import android.widget.Toast;
 
 import com.chaquo.python.Python;
 
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+
+import org.json.JSONArray;
+import org.json.JSONException;
 
 /** Starts the terminal inside the app and shows its page, the same one as on the computer. */
 public class MainActivity extends Activity {
@@ -78,19 +87,47 @@ public class MainActivity extends Activity {
         frame.setFitsSystemWindows(true);
         frame.addView(web);
         setContentView(frame);
-        show("<h2 style='color:#4da3ff'>Desk Terminal</h2><p>Loading. The first start takes longer.</p>");
+        welcome();
 
         new Thread(() -> {
             String page;
             try {
                 page = Python.getInstance().getModule("desk_android").callAttr("start", getFilesDir().getAbsolutePath()).toString();
             } catch (Exception e) {
-                String error = android.text.TextUtils.htmlEncode(String.valueOf(e.getMessage()));
+                String error = TextUtils.htmlEncode(String.valueOf(e.getMessage()));
                 runOnUiThread(() -> show("<h3 style='color:#f66'>Could not start</h3><pre style='white-space:pre-wrap'>" + error + "</pre>"));
                 return;
             }
             runOnUiThread(() -> web.loadUrl(page));
         }).start();
+    }
+
+    /** The same start screen as the computer's window, with the greeting chosen in Customize. */
+    private void welcome() {
+        try (InputStream in = getAssets().open("welcome.html")) {
+            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+            byte[] part = new byte[4096];
+            for (int n; (n = in.read(part)) > 0; ) bytes.write(part, 0, n);
+            String page = bytes.toString("UTF-8");
+            try {
+                File saved = new File(getFilesDir(), "data/welcome.json");
+                JSONArray chosen = new JSONArray(new String(Files.readAllBytes(saved.toPath()), StandardCharsets.UTF_8));
+                String greeting = cut(chosen.getString(0), 48, "Welcome"), name = cut(chosen.getString(1), 32, "Trader");
+                page = page.replace("Welcome <strong>Trader</strong>",
+                        TextUtils.htmlEncode(greeting) + " <strong>" + TextUtils.htmlEncode(name) + "</strong>");
+            } catch (IOException | JSONException nothingChosen) {
+                // the usual greeting stays
+            }
+            web.loadDataWithBaseURL(null, page, "text/html", "utf-8", null);
+        } catch (IOException e) {
+            show("<h2>Desk Terminal</h2><p>Loading.</p>");
+        }
+    }
+
+    private static String cut(String text, int most, String otherwise) {
+        String kept = text.trim();
+        if (kept.length() > most) kept = kept.substring(0, most);
+        return kept.isEmpty() ? otherwise : kept;
     }
 
     private void show(String body) {
