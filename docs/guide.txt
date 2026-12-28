@@ -7,9 +7,20 @@ Then open Desk Terminal from its icon on the Desktop. Right-click the icon in th
 START.bat does the same in the browser, without the app window.
 Closing the window stops everything, alerts included: minimise it to keep them working.
 
+HOME
+New installations open HOME. Earlier choices are kept. Customize > Home sets the first page
+and the order and visibility of each section separately for desktop and phone.
+The portfolio strip opens PORT. The eye hides amounts. Choose Gainers, Losers or Most active
+for the latest US session. Phones show three movers before index ETFs by default.
+Tap a row for its chart or the three dots to explore it without changing your selection.
+See all opens the full rankings. The 23/5 timeline shows scheduled hours in New York time.
+Open HOUR for the calendar. Access to an extended session depends on your broker.
+Press the symbol beside Search for stock and company pages. Find another company there
+to browse it temporarily. Use the main search to change your selection.
+
 PRICES
 Commodity funds and US index ETFs lead the Prices column and its default ticker.
-On phones Prices opens first. Change this in Customize > General.
+Prices is always available at the bottom of the phone.
   UNG   US natural gas       USO   WTI crude oil       BNO   Brent crude oil
   GLD   Gold                 SLV   Silver              CPER  Copper
   PPLT  Platinum             DBA   Agriculture basket

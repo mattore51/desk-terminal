@@ -2,6 +2,23 @@
 
 Last updated: 2026-12-28, by ChatGPT.
 
+## Home review
+
+Branch `chatgpt/home-and-stock-navigation` starts at `c015e01` on `main`. **Draft for owner review. Keep VERSION at 2.17.0. No merge or release until the owner approves.**
+
+| Task | Implemented here | Review still needed |
+| --- | --- | --- |
+| Startup | New profiles start on HOME. Existing first pages, tabs, hidden entries and menu order survive. | On an upgraded profile, select Home explicitly under Customize → Home. Confirm both launch choices on Windows and phone. |
+| Layout | Desktop keeps side columns. Phone uses one scrolling view with a short portfolio strip, session clock, three US movers, index ETFs and news. Each layout has its own ordering and visibility. | Check portrait and landscape on a real phone. Move ETFs above movers, reload and verify that desktop stays unchanged. Test the eye. |
+| Stock | Press the symbol for a two-column directory. Use Find or the three dots beside a mover for temporary browsing. Tapping the row selects it. | Try NVDA → MSFT → company news → Back to NVDA. Decide whether to retain the list or prototype a radial menu. |
+| Sessions | HOME and HOUR share the scheduled 23/5 timeline. Symbols keep their own last trade age. | Check a real overnight transition and venue-specific holiday exceptions. The app has no broker or halt status feed. |
+
+**For the next contributor.** Read [Home and navigation](ARCHITECTURE.md#home-and-navigation) before editing `static/app.js`. This branch changes the shared web interface. Android PRs 14 and 22 remain separate. Check their UI settings merge, restore allowlist and support for the calendar, quotes, portfolio, movers and news before integrating. Preserve the new preference keys and the old phone migration. Social Radar PR 21 should register any new pages in the appropriate group and keep its existing opt-in behavior. Do not copy an older full UI file over this branch.
+
+Linux verification used disposable data, 63 unit tests, Python and JavaScript syntax checks, a live service, all 29 pages at desktop and phone widths, and narrow layouts down to 320 px. SEC pages stopped at the contact prompt. One New York Times feed failed through the proxy while other news loaded. Tested live symbol lookup and return, streaming, separate layouts and privacy. At 375 × 667, three movers fit above the bottom bar. At 844 × 390 with touch emulation, the session clock and movers sit side by side. Both phone section orders survived reloads. A 2.17.0 database with a sample position, watchlist and preferences survived reopening. Local ZIP simulations covered a successful update, syntax rejection and failed-start rollback with a test-only version. No Windows GUI, physical phone, Tailscale or standalone Android test.
+
+Run `python tests/home_browser.py` with Python Playwright and Chromium for the optional offline browser checks. All requests are intercepted. The regular unit suite covers New York calendar boundaries. Neither test requires a personal account.
+
 ## Repository layout (no version change)
 
 Start at the [project README](../README.md) for installation and the [user guide](README.md) for page codes. The [file map](ARCHITECTURE.md#files) covers the new layout. When bringing in open branches, apply edits to the files under `docs/`, `desk/` and `windows/` instead of restoring old paths. Preserve the paths required by older updaters and the three top-level launchers. The dependencies, `VERSION` and updater are unchanged.
@@ -15,6 +32,7 @@ Tested on Linux: unit tests, desktop and phone width, update from 2.4.1 with pos
 The latest GitHub Release is `v2.5.0`, published on 2026-12-24. A copy installed from it should update itself to `main`. Claude sessions get error 403 on releases, so the owner (or ChatGPT) publishes them.
 
 ## Open pull requests (2026-12-28)
+- [25](https://github.com/mattore51/desk-terminal/pull/25) (draft): Home and stock navigation. See [Home review](#home-review).
 - 14: Android app. Never run on a real phone or emulator. 22 (draft) builds on it and makes the import of an export file safer.
 - 21 (draft): Social Radar on 2.17.0. Needs five market sessions of data checks before a release.
 - 17 and 18 (drafts): earlier work, in conflict with `main`. 21 continues 17. 22 carries over only the import safety of 18, so check the rest of 18 before closing it.
