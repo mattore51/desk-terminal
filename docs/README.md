@@ -4,6 +4,15 @@
 
 Open the desktop shortcut for the app window or run `START.bat` for the browser version. Press `/` to focus the search box, type a symbol, a company name or a page code, then press Enter. Use **Customize** at the top left to change the opening page, clocks, menu, columns, charts and news sources.
 
+## Home and navigation
+
+New installations open **Home** (`HOME`). Existing installations keep their first pages. In **Customize → Home**, choose separate first pages for desktop and phone. You can also keep using Prices on the phone, follow the desktop setting or reopen the last page used on that device.
+
+- **Edit Home** lets you show, hide and reorder sections separately for each screen. Try moving US movers above the index ETFs on your phone. The portfolio strip opens `PORT` and follows the eye button. The ETFs show prices per share in USD.
+- The white line marks New York time. The highlighted band shows the current phase of the [US 23/5 schedule](https://www.nasdaq.com/23-5-trading). **Hours** opens the calendar. NYSE regular hours, extended sessions and the age of the last trade are separate indicators. Your broker may offer different hours.
+- Press the symbol beside Search or open **Stock**. Chart and implied volatility follow the selected instrument. Company groups the profile, financials, news, filings and insider trades. Use **Find** inside this menu to explore a second symbol, then **Back to** to return. Use the main search to change the selection.
+- **Customize → Menu** switches between grouped and individual buttons. Hidden pages still open by code.
+
 ## Your portfolio
 
 - Open `PORT` to enter purchases and sales by hand or import a CSV, Excel (.xlsx) or text file. Check the preview and resolve possible duplicates before saving. `IMPH` explains how to prepare a statement.

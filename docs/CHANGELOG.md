@@ -2,6 +2,12 @@
 
 Newest first. The version number lives in `VERSION` and must be `MAJOR.MINOR.PATCH`.
 
+## Unreleased · Home review
+
+- Added `HOME` with a portfolio strip, US session timeline, index ETFs, movers, headlines and watchlist. Choose each screen’s first page and arrange its Home sections independently. Existing first pages and phone buttons are kept.
+- Grouped the menu and added temporary symbol lookup to Stock. A previously customized menu keeps its individual buttons.
+- The phone and desktop send only changed preferences. An unavailable US ranking leaves other rankings visible.
+
 ## 2.17.0 - 2026-12-27
 
 ### Changed

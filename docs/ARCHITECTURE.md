@@ -122,6 +122,14 @@ What has no market price lives in the `holdings` table, apart from `positions`, 
 The page sends its preferences to `/api/ui`, which merges them into one JSON value in `settings`.
 New preferences need a default in `DEFAULTS` (`static/app.js`). `quoteLayout` marks the one-time 2.3.0 migration.
 
+### Home and navigation
+
+- `home` is the desktop start page. `phoneHome` accepts a page code, `board`, `desktop` or `last`. On upgrade, the old `phonePrices` flag maps to `board` or `desktop`. A saved `home` always wins on desktop. New profiles use `HOME` on both screens. The existing 820 px breakpoint selects the layout.
+- `desktopCards`, `phoneCards`, `desktopOff` and `phoneOff` store order and hidden sections. Both layouts live in the same settings row. `savePrefs` queues changes against the last successful snapshot. The server merges each patch under `db_lock`. Windows already open read other devices’ edits on reload. For simultaneous edits to one key, the last write wins.
+- `groupMenu` groups visible pages by the first occurrence in the saved order. The symbol button opens the same Stock directory. Only pages with `FN[k].sym` follow temporary inspection. `primary` holds the original symbol while `state.symbol` drives the displayed page. Temporary navigation skips the local state write. Leaving stock pages restores the primary selection.
+- `showHome` uses the portfolio totals and stream, board rows, news feed, `/api/movers` and `/api/nyse`. ETF and watchlist subscriptions also work with the matching price group hidden. The first eight watchlist entries and first five headlines are available. Each Yahoo ranking has its own two-minute cache. A failed ranking returns no rows and total failure returns 502.
+- `tradingPhase` derives a [23/5 US equities reference schedule](https://www.nasdaq.com/23-5-trading) from New York session timestamps. The overnight phase starts seven hours before the 04:00 pre-market. Regular trading starts at 09:30. A normal session closes at 16:00 with extended trading until 20:00. A one-hour pause appears only between adjacent sessions. The NYSE calendar supplies holidays and short days (13:00 and 17:00). The previous trading day anchors the closed interval. Broker access, venue exceptions and halts cannot be inferred from this schedule.
+
 ## Security
 
 - The server listens only on the local machine, checks the `Host` header and requires the `X-Desk` header on the API.

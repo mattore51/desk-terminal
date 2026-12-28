@@ -90,7 +90,7 @@ function spark(a, up, style) {
   return '<svg class="spark" viewBox="0 0 46 16" aria-hidden="true" style="color:' + colour + '">' + shape + '</svg>';
 }
 const small = matchMedia('(max-width: 820px)');
-if (small.matches) $('#cmd').placeholder = 'Search a company';
+const desktopPrompt = cmd.placeholder;
 const wait = t => `<p class="wait">${t}</p>`;
 const symBtn = (s, fn = 'GP') => `<button class="linkish tk" data-go="${esc(s)} ${fn}">${esc(code(s))}</button>`;
 
@@ -103,6 +103,7 @@ const nameOf = (s, name) => ownName(s).name || name;
 
 // ---------- functions
 const FN = {
+  HOME: { name: 'Home', run: showHome, live: 120 },
   PORT: { name: 'Portfolio', run: showPortfolio, live: 120 },
   SINC: { name: 'Since last visit', run: showSince, live: 120 },
   DIV: { name: 'Dividends', run: showDividends },
@@ -137,13 +138,17 @@ const FN = {
 const NEWYORK = 'America/New_York', HERE_TZ = Intl.DateTimeFormat().resolvedOptions().timeZone;
 const FAST = ['Commodity funds', 'US index ETFs'];
 const OPTIONAL = ['Futures', 'US indices', 'Europe & Asia', 'Rates & FX'];
-const DEFAULTS = { quoteLayout: 1, phonePrices: true, home: 'PORT', tz: NEWYORK, clocks: [HERE_TZ], menu: [], menuOff: [], panels: [...FAST], panelsOff: [...OPTIONAL], rows: {}, rowsOff: [], tape: true, board: true, news: true, tabs: ['PORT', 'PIE', 'NEWS'], newsOff: [], newsSeen: [], newsPlan: 0,
+const DEFAULTS = { quoteLayout: 1, home: 'HOME', phoneHome: 'HOME', groupMenu: true, desktopCards: [], desktopOff: ['headlines','watch'], phoneCards: [], phoneOff: ['watch'], tz: NEWYORK, clocks: [HERE_TZ], menu: [], menuOff: [], panels: [...FAST], panelsOff: [...OPTIONAL], rows: {}, rowsOff: [], tape: true, board: true, news: true, tabs: ['HOME', 'PORT', 'NEWS'], newsOff: [], newsSeen: [], newsPlan: 0,
   panelsOn: [], swap: false, boardW: 318, newsW: 350, greeting: 'Welcome', trader: 'Trader', boardPeriod: '1D', wallSymbols: [], wallCols: 'auto', mini: 'line', miniGroups: {}, qname: 'name', qspark: true, qprice: true, qpct: true,
   newsTopic: 'All', newsSource: true, newsTags: true, newsSize: 'normal',
   tapeMode: 'panels', tapeSets: [], tapeOff: [], tapeOwn: [], tapeSpeed: 'normal', tapePrice: true, tapePct: true, colours: 'blue', qsub: 'other', names: {}, awayAfter: '30', dividendTax: '0', peek: true, hideAmounts: false, volOff: [], keepVol: true, marks: [] };
 const MINE = 'My portfolio';  // a panel that stays off until it is switched on
 let prefs = { ...DEFAULTS, ...store.get('prefs', {}) }, sources = [], sourceGroups = {}, topics = ['Markets'];
 const takePrefs = d => { const p = d.prefs || {}; for (const k in DEFAULTS) prefs[k] = p[k] != null && typeof p[k] === typeof DEFAULTS[k] && Array.isArray(p[k]) === Array.isArray(DEFAULTS[k]) ? p[k] : structuredClone(DEFAULTS[k]); try { new Date().toLocaleString('en-GB', { timeZone: prefs.tz }); } catch { prefs.tz = NEWYORK; } sources = d.sources; sourceGroups = d.groups;
+  savedPrefs = structuredClone(p);
+  // Earlier versions opened Prices by default on phones, or followed the desktop.
+  if (!p.phoneHome && ('phonePrices' in p || p.home)) prefs.phoneHome = p.phonePrices === false ? 'desktop' : 'board';
+  if (!('groupMenu' in p) && (p.menu?.length || p.menuOff?.length)) prefs.groupMenu = false;
   // Only the main news is on at the start. Sources that arrive later follow the same rule and never touch the choices already made.
   const fresh_ = sources.filter(x => !prefs.newsPlan || !prefs.newsSeen.includes(x.id));
   prefs.newsOff = [...new Set([...prefs.newsOff.filter(id => sources.some(x => x.id === id)), ...fresh_.filter(x => x.group !== 'main').map(x => x.id)])];
@@ -153,21 +158,50 @@ const takePrefs = d => { const p = d.prefs || {}; for (const k in DEFAULTS) pref
     prefs.panels = [...FAST, ...prefs.panels.filter(t => !FAST.includes(t))];
     prefs.panelsOff = [...new Set([...prefs.panelsOff, ...OPTIONAL])];
   }
-  const save = migrate || !prefs.newsPlan || fresh_.length; prefs.newsPlan = 1; prefs.newsSeen = sources.map(x => x.id); if (save) savePrefs();
+  const save = migrate || !p.phoneHome || !prefs.newsPlan || fresh_.length; prefs.newsPlan = 1; prefs.newsSeen = sources.map(x => x.id); if (save) savePrefs();
   topics = d.topics; store.set('prefs', prefs); };
-let saving = Promise.resolve();
-function savePrefs() { store.set('prefs', prefs); const copy = structuredClone(prefs); return saving = saving.catch(() => 0).then(() => api('ui', copy)).catch(e => { $('#status').textContent = 'Not saved: ' + e.message; }); }
+let saving = Promise.resolve(), savedPrefs = structuredClone(prefs);
+// Send just the changed keys. A phone left open must not undo a desktop edit.
+function savePrefs() {
+  store.set('prefs', prefs);
+  const copy = structuredClone(prefs);
+  return saving = saving.then(async () => {
+    const patch = Object.fromEntries(Object.entries(copy).filter(([k,v]) => JSON.stringify(savedPrefs[k]) !== JSON.stringify(v)));
+    if (!Object.keys(patch).length) return { ok:true };
+    const result = await api('ui', patch);
+    savedPrefs = copy;
+    return result;
+  }).catch(e => { $('#status').textContent = 'Not saved: ' + e.message; });
+}
 // The saved order first, then whatever is new since then.
 const arrange = (all, order) => [...order.filter(k => all.includes(k)), ...all.filter(k => !order.includes(k))];
 const at = (t, o) => new Date(t * 1000).toLocaleString('en-GB', { timeZone: prefs.tz, ...o });
 const city = z => z === 'UTC' ? 'UTC' : z.split('/').pop().replace(/_/g, ' ');
 const zoneName = () => city(prefs.tz) + ' time';
 const PAGES = Object.keys(FN).filter(k => k !== 'SET');  // Customize has its own button, always visible
+const groups = {
+  Portfolio: ['PORT','SINC','DIV','PIE','ALRT','IMPH'],
+  Markets: ['MON','HEAT','MOV','VOL','HOUR','ECO'],
+  Research: ['SRCH','SCR','COMP','RULE','HOLD','SQL'],
+};
+const groupOf = k => FN[k].sym ? 'Stock' : Object.keys(groups).find(g => groups[g].includes(k));
+const visiblePages = () => arrange(PAGES, prefs.menu).filter(k => !prefs.menuOff.includes(k));
+function markMenu() {
+  for (const b of document.querySelectorAll('nav button, #gear')) {
+    if (b.dataset.fn === state.fn || (b.dataset.group && b.dataset.group === groupOf(state.fn))) b.setAttribute('aria-current', 'page');
+    else b.removeAttribute('aria-current');
+  }
+  paintTabs();
+}
 function paintMenu() {
-  $('#functions').innerHTML = arrange(PAGES, prefs.menu).filter(k => !prefs.menuOff.includes(k)).map(k => `<button data-fn="${k}" draggable="true" data-drag="menu" data-key="${k}"><b>${k}</b>${FN[k].name}</button>`).join('');
+  cmd.placeholder = innerWidth <= 1100 ? 'Search' : desktopPrompt;
+  const keys = visiblePages().map(k => prefs.groupMenu && groupOf(k) || k);
+  $('#functions').innerHTML = [...new Set(keys)].map(k => FN[k]
+    ? `<button data-fn="${k}" draggable="true" data-drag="menu" data-key="${k}">${prefs.groupMenu ? '' : '<b>' + k + '</b>'}${FN[k].name}</button>`
+    : `<button data-group="${k}" aria-haspopup="dialog">${k} ▾</button>`).join('');
   const short = { PORT: 'Portfolio', PIE: 'Breakdown', NEWS: 'News' };
   $('#tabs').innerHTML = [...prefs.tabs.filter(k => FN[k]).slice(0, 3).map(k => `<button data-tab="${k}">${short[k] || FN[k].name}</button>`), '<button data-tab="board">Prices</button><button data-tab="menu">All</button>'].join('');
-  $('#tape').hidden = !prefs.tape; paintColumns(); paintEye(); paintColours();
+  $('#tape').hidden = !prefs.tape; paintColumns(); paintEye(); paintColours(); markMenu();
 }
 function paintColours() {
   document.documentElement.classList.toggle('amber', prefs.colours === 'amber');
@@ -209,13 +243,60 @@ function setWidth(which, w) {
 }
 addEventListener('resize', () => paintMenu());
 
-let state = store.get('state', { fn: 'PORT', symbol: 'NVDA' });
-if (!FN[state.fn]) state = { fn: 'PORT', symbol: 'NVDA' };
+let state = store.get('state', { fn: 'HOME', symbol: 'NVDA' });
+if (!FN[state.fn]) state = { fn: 'HOME', symbol: 'NVDA' };
 let pane = '', active = null, turn = 0, chart = null, held = new Set(), board = null;
 
-function go(fn, symbol = state.symbol, query = '') {
+// Browse a second instrument without replacing the selection stored on this device.
+const directory = $('#directory');
+let primary = null;
+const selection = () => primary || state.symbol;
+function showDirectory(group) {
+  const stock = group === 'Stock';
+  const pages = visiblePages().filter(k => groupOf(k) === group);
+  const links = keys => `<div class="pageLinks">${keys.map(k => `<button class="btn" data-fn="${k}" ${k === state.fn ? 'aria-current="page"' : ''}><b>${k}</b>${FN[k].name}</button>`).join('')}</div>`;
+  directory.innerHTML = `<div class="bar"><h1 id="dirTitle">${stock ? 'Stock · ' + esc(code(state.symbol)) : group}</h1><button class="btn" data-dismiss="1" aria-label="Close menu">✕</button></div>`
+    + (stock ? `<form id="lookup"><input aria-label="Other symbol or company" placeholder="Other symbol or company" required maxlength="60" autocomplete="off"><button class="btn">Find</button></form>
+      <div id="matches" role="status"></div>
+      <div class="bar">${primary ? `<button class="btn" data-inspect="${esc(primary)}">Back to ${esc(code(primary))}</button>` : ''}
+      ${[...new Set([...(board?.watchlist || []), ...(board?.portfolio || [])].map(r => r.symbol))].filter(s => ![primary,state.symbol].includes(s)).slice(0,5).map(s => `<button class="linkish tk" data-inspect="${esc(s)}">${esc(code(s))}</button>`).join('')}</div>
+      <p class="note">Explore another symbol here. Your selection stays on ${esc(code(selection()))}.</p>` : '')
+    + (stock ? ['Stock','Company'].map((title,i) => {
+        const part = pages.filter(k => ['GP','IV'].includes(k) === (i === 0));
+        return part.length ? `<h2>${title}</h2>` + links(part) : '';
+      }).join('') : links(pages))
+    + '<button class="linkish" data-set-tab="menu">Customize menu</button>';
+  if (!directory.open) directory.showModal();
+  if (!stock) return;
+  const form = $('#lookup'), results = $('#matches');
+  form.onsubmit = async e => {
+    e.preventDefault();
+    const q = $('input', form).value.trim();
+    if (!q) return;
+    results.textContent = 'Searching…';
+    $('button', form).disabled = true;
+    try {
+      const found = await api('search?q=' + encodeURIComponent(q));
+      results.innerHTML = found.map(r => `<button data-inspect="${esc(r.symbol)}"><b>${esc(code(r.symbol))}</b> ${esc(nameOf(r.symbol,r.name))} · ${esc(r.exchange)}</button>`).join('') || 'No matches.';
+    } catch (e) { results.textContent = e.message; }
+    finally { $('button', form).disabled = false; }
+  };
+}
+directory.addEventListener('click', e => {
+  const r = directory.getBoundingClientRect();
+  if (e.target === directory && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) directory.close();
+});
+
+function go(fn, symbol, query = '', inspect = false) {
+  if (directory.open) directory.close();
+  if (inspect) primary = symbol === selection() ? null : selection();
+  else if (symbol || !FN[fn].sym) {
+    symbol ||= selection();
+    primary = null;
+  }
+  symbol ||= state.symbol;
   pane = ''; state = { fn, symbol, query };
-  store.set('state', state);
+  if (!primary) store.set('state', state);
   render();
 }
 function paintTabs() {
@@ -227,15 +308,18 @@ async function render(quiet) {
   const edit = state.fn === 'SET';
   document.body.classList.toggle('editing',edit);
   document.querySelectorAll('.split').forEach(bar => { bar.tabIndex = edit ? 0 : -1; bar.setAttribute('aria-disabled', String(!edit)); });
-  $('#active').textContent = code(state.symbol);
+  $('#active').textContent = code(state.symbol) + ' ▾';
+  $('#active').setAttribute('aria-label', 'Stock and company pages for ' + state.symbol);
+  $('#active').classList.toggle('inspecting', !!primary);
+  $('#previewStock').hidden = !primary;
+  $('#previewStock').innerHTML = primary ? `Viewing ${esc(code(state.symbol))} <button class="linkish" data-inspect="${esc(primary)}">Back to ${esc(code(primary))}</button>` : '';
   document.title = (f.sym ? code(state.symbol) + ' ' : '') + f.name + ' | Desk Terminal';
-  document.querySelectorAll('nav button, #gear').forEach(b => b.dataset.fn === state.fn ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
-  paintTabs(); if (board) paintBoard();
-  if (!quiet) { heatCells.clear(); dropChart(); dropWall(); folio = null; follow(f.sym ? [state.symbol] : []); view.innerHTML = wait(f.wait || 'Loading ' + f.name.toLowerCase()); view.scrollTop = 0; }
+  markMenu(); if (board) paintBoard();
+  if (!quiet) { heatCells.clear(); dropChart(); dropWall(); folio = null; view.innerHTML = wait(f.wait || 'Loading ' + f.name.toLowerCase()); follow(f.sym ? [state.symbol] : []); view.scrollTop = 0; }
   try {
     await f.run(() => my === turn, quiet);
     if (my === 1 && turn === my) {
-      unveil('page', view, '.top, tbody tr, .stories .story, #wall section>button, #heat button, #heat .sec',
+      unveil('page', view, '#home section, .top, tbody tr, .stories .story, #wall section>button, #heat button, #heat .sec',
         ':scope > td:not(:has(button[data-edit])), :scope > b, :scope > i, :scope > span, :scope > div > h1, :scope > div > p, :scope > .price > *');
     }
   }
@@ -496,6 +580,10 @@ function onTick(t) {
   document.querySelectorAll(`[data-since="${CSS.escape(t.symbol)}"]`).forEach(e => { const p = { base: +e.dataset.base, range: e.dataset.period, since: e.dataset.from }; e.innerHTML = periodChange(t.price, p); e.classList.remove('up', 'down'); const way = tone(t.price - p.base); if (way) e.classList.add(way); });
   document.querySelectorAll(`[data-when="${CSS.escape(t.symbol)}"]`).forEach(e => { e.textContent = when(t); });
   if (state.fn === 'HEAT') updateCell(t);
+  for (const cell of document.querySelectorAll(`#home [data-px="${CSS.escape(t.symbol)}"]`)) {
+    const svg = $('.spark', cell.closest('button'));
+    if (svg) svg.style.color = t.pct >= 0 ? 'var(--up)' : 'var(--down)';
+  }
   const mini = document.querySelectorAll(`#board [data-px="${CSS.escape(t.symbol)}"]`);
   for (const el of mini) {
     const row = el.closest('.q'), svg = $('.spark',row);
@@ -1114,11 +1202,94 @@ async function showCompanyNews(alive) {
   if (alive()) view.innerHTML = head + d.items.map(n => story(n)).join('');
 }
 
+// ---------- Home. A slow or missing feed only affects its own section.
+const cards = { balance:'Portfolio', sessions:'US trading hours', funds:'US index ETFs', moves:'US movers', headlines:'Headlines', watch:'Watchlist' };
+const cardOrder = device => arrange(Object.keys(cards), prefs[device + 'Cards']);
+const homeDevice = () => small.matches ? 'phone' : 'desktop';
+const homeCards = () => cardOrder(homeDevice()).filter(k => !prefs[homeDevice() + 'Off'].includes(k));
+const cardList = device => ({
+  all: () => cardOrder(device), order: v => { prefs[device + 'Cards'] = v; },
+  off: k => prefs[device + 'Off'].includes(k), flip: k => flip(prefs[device + 'Off'], k), label: k => cards[k],
+});
+const cardTitle = (label, fn, more) => `<div class="cardTitle"><h2>${label}</h2><button class="linkish" data-fn="${fn}">${more} →</button></div>`;
+let portfolioRequest, moverTab = 0, homeMovers = [], homeNews = '';
+function readPortfolio() {
+  return portfolioRequest ??= api('portfolio').finally(() => { portfolioRequest = null; });
+}
+function homeRows(key) {
+  if (!board || state.fn !== 'HOME' || !$('#home-' + key)) return [];
+  return key === 'funds' ? board.markets.find(g => g.title === 'US index ETFs')?.rows || [] : board.watchlist.slice(0,8);
+}
+function paintHomeQuotes() {
+  if (!board) return;
+  for (const key of ['funds','watch']) {
+    const box = $('#home-' + key);
+    if (!box) continue;
+    const rows = homeRows(key);
+    box.innerHTML = cardTitle(key === 'funds' ? 'US index ETFs · USD' : 'Watchlist', 'MON', 'Live wall')
+      + '<div class="funds">' + rows.map(r => {
+        const q = live.get(r.symbol) || r;
+        return `<button data-go="${esc(r.symbol)} GP"><span class="fundName">${esc(nameOf(r.symbol,r.label))}</span>
+          <span class="fundSymbol"><b class="tk">${esc(code(r.symbol))}</b>${spark(r.spark, q.pct >= 0, prefs.mini)}${ageTag(r)}</span>
+          <span class="fundValue">${pxs(r.symbol,r.price)}${pcts(r.symbol,r.pct)}</span></button>`;
+      }).join('') + '</div>' + (rows.length ? '' : '<p class="dim">No symbols to show.</p>');
+  }
+}
+function paintMovers() {
+  const box = $('#home-moves');
+  if (!box) return;
+  const groups = homeMovers.slice(0,3);
+  const tabs = groups.map((g,i) => `<button class="btn" data-movers="${i}" aria-pressed="${i === moverTab}">${esc(g.title)}</button>`).join('');
+  box.innerHTML = cardTitle('US movers · last session', 'MOV', 'See all')
+    + `<div class="moveTabs">${tabs}</div><div class="moveGroups">${groups.map((g,i) =>
+      `<div class="${i === moverTab ? 'picked' : ''}"><h3>${esc(g.title)}</h3>${g.rows.slice(0,5).map(r =>
+        `<button class="mover" data-go="${esc(r.symbol)} GP"><b class="tk">${esc(code(r.symbol))}</b><span class="${tone(r.pct)}">${pct(r.pct)}</span>
+        <small>${esc(nameOf(r.symbol, r.name))}</small><small>${r.price == null ? '–' : '$' + px(r.price)}</small></button>`).join('') || '<p class="dim">Unavailable</p>'}</div>`
+    ).join('')}</div>` + (groups.length ? '<small class="dim">Yahoo Finance · quotes may be delayed</small>' : '<p class="dim">Rankings unavailable.</p>');
+}
+function paintHomeNews() {
+  const box = $('#home-headlines');
+  if (box) box.innerHTML = cardTitle('Headlines', 'NEWS', 'More news') + (homeNews || wait('Loading headlines'));
+}
+const homeDay = s => `Day ${eurS(s.day)} (${pct(s.dayPct)})`;
+function showHome(alive, quiet) {
+  const keys = homeCards();
+  if (!quiet || !$('#home')) {
+    view.innerHTML = `<div id="home"><div class="cardTitle"><h1>Market overview</h1><button class="linkish" data-set-tab="home">Edit Home</button></div>
+      ${keys.map(k => `<section id="home-${k}">${wait('Loading ' + cards[k])}</section>`).join('') || '<p>Choose sections in Edit Home.</p>'}</div>`;
+    paintHomeQuotes(); paintHomeNews(); paintSession();
+    if (board && [...homeRows('funds'), ...homeRows('watch')].some(r => !live.has(r.symbol))) fillBoard();
+    connect();
+  }
+  if (keys.includes('balance')) readPortfolio().then(({rows, example}) => {
+    if (!alive()) return;
+    const s = folioSum(rows);
+    $('#home-balance').innerHTML = `<button data-fn="PORT"><span>${example ? 'Example' : 'Portfolio'} →</span>${rows.length ?
+      `<b data-f="hvalue">${s.missing === rows.length ? '–' : eur(s.value)}</b><span data-f="homeDay" aria-label="Change in the last session" class="${tone(s.day)}">${s.missing === rows.length ? 'Unavailable' : homeDay(s)}</span>`
+      : 'Add holdings or try an example'}</button>${s.missing ? `<small class="dim">Partial total · ${s.missing} unpriced</small>` : ''}`;
+    folio = rows;
+    follow(rows.filter(r => r.turbo).map(r => r.turbo.symbol), rows.filter(r => !r.manual).map(r => r.symbol));
+  }).catch(() => { if (alive()) $('#home-balance').innerHTML = '<button data-fn="PORT">Portfolio unavailable →</button>'; });
+  if (keys.includes('moves')) api('movers').then(data => {
+    if (!alive()) return;
+    homeMovers = data;
+    if (!data[moverTab]?.rows.length) moverTab = Math.max(0, data.slice(0,3).findIndex(g => g.rows.length));
+    paintMovers();
+  }).catch(() => {
+    if (alive()) $('#home-moves').innerHTML = cardTitle('US movers', 'MOV', 'Try again') + '<p class="dim">Rankings unavailable. Try again in a minute.</p>';
+  });
+}
+small.addEventListener('change', () => {
+  if (!small.matches) pane = '';
+  paintMenu();
+  if (state.fn === 'HOME') render();
+});
+
 // ---------- screens
 async function showMovers(alive) {
   const d = await api('movers');
   if (!alive()) return;
-  view.innerHTML = `<h1>Movers on the US market</h1><div class="cols">${d.map(g => `<section><h2>${g.title}</h2><table><thead><tr><th>Symbol</th><th>Company</th><th class="n">Price $</th><th class="n">Day %</th><th class="n">Volume</th></tr></thead><tbody>${g.rows.map(r => `<tr><td>${symBtn(r.symbol)}</td><td>${esc(r.name)}</td><td class="n">${px(r.price)}</td><td class="n ${tone(r.pct)}">${pct(r.pct)}</td><td class="n">${big(r.volume)}</td></tr>`).join('')}</tbody></table></section>`).join('')}</div>`;
+  view.innerHTML = `<h1>Movers on the US market</h1><div class="cols">${d.map(g => `<section><h2>${esc(g.title)}</h2>${g.rows.length ? '' : '<p class="dim">Ranking unavailable.</p>'}<table><thead><tr><th>Symbol</th><th>Company</th><th class="n">Price $</th><th class="n">Day %</th><th class="n">Volume</th></tr></thead><tbody>${g.rows.map(r => `<tr><td>${symBtn(r.symbol)}</td><td>${esc(r.name)}</td><td class="n">${px(r.price)}</td><td class="n ${tone(r.pct)}">${pct(r.pct)}</td><td class="n">${big(r.volume)}</td></tr>`).join('')}</tbody></table></section>`).join('')}</div>`;
 }
 async function showRule(alive) {
   view.innerHTML = wait('Reading the full price history of your shares');
@@ -1145,7 +1316,7 @@ function folioTick(t) {
   for (const p of [...new Set(hit.map(r => r.platform)), '*']) {
     const s = folioSum(p === '*' ? folio : folio.filter(r => r.platform === p));
     setCell(`sday${p}`, eurS(s.day), s.day); setCell(`svalue${p}`, eur(s.value)); setCell(`sgain${p}`, eurS(s.gain), s.gain); setCell(`sgp${p}`, pct(s.pct), s.gain);
-    if (p === '*') { setCell('hvalue', eur(s.value)); setCell('hday', `${eurS(s.day)} last session (${pct(s.dayPct)})`, s.day); setCell('hgain', eurS(s.gain), s.gain); setCell('hgp', `${pct(s.pct)} since purchase`, s.gain); }
+    if (p === '*') { setCell('hvalue', eur(s.value)); setCell('homeDay', homeDay(s), s.day); setCell('hday', `${eurS(s.day)} last session (${pct(s.dayPct)})`, s.day); setCell('hgain', eurS(s.gain), s.gain); setCell('hgp', `${pct(s.pct)} since purchase`, s.gain); }
   }
   paintDividends(folio, realisedShown);
 }
@@ -1424,7 +1595,7 @@ async function showSql() {
   };
 }
 async function showHelp() {
-  const what = { PORT: 'All your positions, cash and money market funds, with totals. Bring in a file from your bank, add purchases by hand, or try a famous example', DIV: 'Dividends received, announced and expected from your positions', SINC: 'What moved your portfolio while you were away, with currency effects and your own purchases and sales apart', SET: 'Order, hide, first page, time zone, clocks and version', HOUR: 'When the New York Stock Exchange is open or closed, day by day', PIE: 'Your whole portfolio in pie charts, with every company inside your funds', MON: 'Up to 12 charts moving at once', NEWS: 'News by topic, with search and a switch for every source', SRCH: 'Search companies, news and SEC documents for any words', HEAT: 'The US market at a glance', RULE: 'How far each share is from 60% below its all-time high', GP: 'Price chart, with candles from 1 minute to 1 month and optional marks for trades, earnings, filings and news', DES: 'What the company does and its key numbers', FA: 'Income, balance sheet and cash flow', CF: 'Official documents filed with the SEC', INS: 'Managers buying or selling their own shares', CN: 'Latest headlines about one company', MOV: 'Biggest rises and falls in the latest US session', SCR: 'Find shares by size, price, fall, growth and more', COMP: 'Several companies on one chart, side by side', HOLD: 'What Berkshire and others own, and what they bought or sold', ECO: 'Coming results and economic data', VOL: 'How nervous the markets are, and how far your shares are expected to move', IV: 'How far options expect one share or index to move, by date', ALRT: 'A sound and a notification when a price is reached', SQL: 'Query the saved data', IMPH: 'How to prepare a file from your bank, by hand or with your AI' };
+  const what = { HOME: 'Your portfolio, US trading sessions, index ETFs, movers and headlines', PORT: 'All your positions, cash and money market funds, with totals. Bring in a file from your bank, add purchases by hand, or try a famous example', DIV: 'Dividends received, announced and expected from your positions', SINC: 'What moved your portfolio while you were away, with currency effects and your own purchases and sales apart', SET: 'Order, hide, first page, time zone, clocks and version', HOUR: 'When the New York Stock Exchange is open or closed, day by day', PIE: 'Your whole portfolio in pie charts, with every company inside your funds', MON: 'Up to 12 charts moving at once', NEWS: 'News by topic, with search and a switch for every source', SRCH: 'Search companies, news and SEC documents for any words', HEAT: 'The US market at a glance', RULE: 'How far each share is from 60% below its all-time high', GP: 'Price chart, with candles from 1 minute to 1 month and optional marks for trades, earnings, filings and news', DES: 'What the company does and its key numbers', FA: 'Income, balance sheet and cash flow', CF: 'Official documents filed with the SEC', INS: 'Managers buying or selling their own shares', CN: 'Latest headlines about one company', MOV: 'Biggest rises and falls in the latest US session', SCR: 'Find shares by size, price, fall, growth and more', COMP: 'Several companies on one chart, side by side', HOLD: 'What Berkshire and others own, and what they bought or sold', ECO: 'Coming results and economic data', VOL: 'How nervous the markets are, and how far your shares are expected to move', IV: 'How far options expect one share or index to move, by date', ALRT: 'A sound and a notification when a price is reached', SQL: 'Query the saved data', IMPH: 'How to prepare a file from your bank, by hand or with your AI' };
   view.innerHTML = `<h1>How to use it</h1><p class="text" style="margin:8px 0 14px">Press / to jump to the command line. Type a company name and choose it, or type a symbol and a function together, such as <b>IONQ INS</b>. For a search, start with the function: <b>SRCH solid state battery</b> or <b>COMP NVDA INTC</b>. Click any symbol to open its chart.</p>
     <table><thead><tr><th>Function</th><th>What it shows</th><th>Try it</th></tr></thead><tbody>${Object.entries(what).map(([k, t]) => `<tr><td><b>${k}</b></td><td>${t}</td><td><button class="linkish" data-go="${FN[k].sym ? 'NVDA ' : ''}${k}">${FN[k].sym ? 'NVDA ' : ''}${k}</button></td></tr>`).join('')}</tbody></table>`;
 }
@@ -1493,7 +1664,7 @@ function tapeRows(all = false) {
 }
 function visibleSymbols() {
   const rows = shownPanels().flatMap(p => p.rows).filter(r => !prefs.rowsOff.includes(r.symbol));
-  return [...new Set([...rows, ...(prefs.tape ? tapeRows(true) : [])].map(r => r.symbol))];
+  return [...new Set([...rows, ...(prefs.tape ? tapeRows(true) : []), ...homeRows('funds'), ...homeRows('watch')].map(r => r.symbol))];
 }
 function paintTape() {
   const l = tapeRows(), key = JSON.stringify(l.map(r => [r.symbol,r.label,code(r.symbol)])) + prefs.tapeSpeed + prefs.tapePrice + prefs.tapePct;
@@ -1530,7 +1701,7 @@ async function fillBoard() {
           }
         }
       }
-      paintBoard();
+      paintBoard(); paintHomeQuotes();
       refreshAge();
       paintTape();
     }));
@@ -1550,25 +1721,39 @@ async function loadBoard() {
       if (old.has(r.symbol)) Object.assign(r,old.get(r.symbol),{label:r.label});
     }
     const top = $('#board').scrollTop; paintBoard(); $('#board').scrollTop = top;
-    paintDemo(layout.example); connect(); paintTape(); getTrends(); await fillBoard();
-  } catch (e) { $('#status').textContent = e.message; if (!board) $('#board').innerHTML = `<p class="empty">${esc(e.message)}</p>`; }
+    paintDemo(layout.example); paintHomeQuotes(); connect(); paintTape(); getTrends(); await fillBoard();
+  } catch (e) {
+    if (!board) for (const key of ['funds','watch']) {
+      const box = $('#home-' + key);
+      if (box) box.textContent = cards[key] + ' unavailable.';
+    }
+    $('#status').textContent = e.message; if (!board) $('#board').innerHTML = `<p class="empty">${esc(e.message)}</p>`; }
 }
 let newsRequest = 0;
 async function loadNews() {
   const request = ++newsRequest;
   try {
-    if (!held.size) held = new Set((await api('portfolio')).rows.map(r => r.symbol));
+    const holdings = !held.size && readPortfolio().catch(() => ({rows:[]}));
     const pickd = topics.includes(prefs.newsTopic) ? prefs.newsTopic : prefs.newsTopic === 'My shares' ? 'My shares' : 'All';
     const d = await api(pickd === 'All' ? 'news' : pickd === 'My shares' ? 'news/mine' : 'topic/' + pickd), top = $('#news').scrollTop, urls = d.items.map(n => n.url);
+    if (holdings) {
+      const {rows} = await holdings;
+      if (request === newsRequest) held = new Set(rows.map(r => r.symbol));
+    }
     if (request !== newsRequest) return;
     fresh = new Set(known ? urls.filter(u => !known.has(u)) : []); known = new Set([...(known || []), ...urls]);
+    homeNews = d.items.slice(0,5).map(n => story(n, true)).join('') || '<p class="dim">No headlines right now.</p>';
+    paintHomeNews();
     $('#news').innerHTML = `<h2>News${pickd === 'All' ? '' : ': ' + esc(pickd)}<button class="linkish" data-set-tab="news">Change</button></h2>${d.items.map(n => story(n, true)).join('') || '<p class="empty">No headlines right now.</p>'}`; $('#news').scrollTop = top;
     if (d.items.length) unveil('headlines', $('#news'), 'h2, .story');
-  } catch (e) { if (request === newsRequest && !$('#news .story')) $('#news').innerHTML = `<h2>News</h2><p class="empty">${esc(e.message)}</p>`; }
+  } catch (e) {
+    if (request !== newsRequest) return;
+    homeNews = '<p class="dim">Headlines unavailable.</p>'; paintHomeNews();
+    if (!$('#news .story')) $('#news').innerHTML = `<h2>News</h2><p class="empty">${esc(e.message)}</p>`; }
 }
 // ---------- New York Stock Exchange
-let nyse = null;
-async function loadNyse() { try { nyse = await api('nyse'); store.set('nyse', nyse); } catch { nyse ??= store.get('nyse', null); } clocks(); }
+let nyse = null, nyseReady = false;
+async function loadNyse() { try { nyse = await api('nyse'); store.set('nyse', nyse); } catch { nyse ??= store.get('nyse', null); } nyseReady = true; clocks(); }
 const span_ = s => { const m = Math.max(1, Math.ceil(s / 60)), d = Math.floor(m / 1440), h = Math.floor(m % 1440 / 60); return [d && `${d} d`, h && `${h} h`, !d && m % 60 && `${m % 60} min`].filter(Boolean).join(' ') || '1 min'; };
 function nyseNow() {
   if (!nyse) return null;
@@ -1578,9 +1763,51 @@ function nyseNow() {
   if (now >= s.open && now < s.close) return { open: 1, text: `NYSE open, closes in ${span_(s.close - now)}${s.short ? ' (early close)' : ''}`, s };
   const next = now < s.open ? s : nyse.sessions.find(x => x.open > now);
   const why = now >= s.pre && now < s.open ? 'NYSE pre-market' : now >= s.close ? 'NYSE after hours' : info?.closed ? `NYSE closed for ${info.name}` : 'NYSE closed';
-  return { open: 0, text: `${why}, opens in ${span_(next.open - now)}`, s: next };
+  return { open: 0, text: `${why}, opens ${next ? 'in ' + span_(next.open - now) : 'later'}`, s: next };
+}
+// Session timestamps come from the New York calendar, including short days.
+// The overnight window starts the previous evening. No US DST change falls
+// inside this seven-hour window for a Monday to Friday trading date.
+function tradingPhase(sessions, now) {
+  const s = sessions.find(x => x.post > now);
+  if (!s) return null;
+  const night = s.pre - 7 * 3600;
+  const stops = [night, s.pre, s.open, s.close, s.post, night + 86400];
+  const labels = ['Overnight', 'Pre-market', 'Regular', 'After hours', 'Closed'];
+  const index = stops.findIndex(t => t > now) - 1;
+  if (index < 0) {
+    const pause = night - now <= 3600 && sessions.some(x => x.post === night - 3600);
+    return { phase:pause ? 'Daily pause' : 'Closed', end:night, next:'Overnight', s, stops, labels, index };
+  }
+  return { phase:labels[index], end:stops[index+1], next:index === 3 && sessions.some(x => x.pre === s.post + 8*3600) ? 'Daily pause' : labels[index+1], s, stops, labels, index };
+}
+function paintSession() {
+  const box = $('#sessionLine') || $('#home-sessions');
+  if (!box) return;
+  const now = Date.now()/1000, p = nyse && tradingPhase(nyse.sessions, now);
+  if (!p) {
+    box.innerHTML = nyseReady ? '<button class="linkish" data-fn="HOUR">Schedule unavailable · check hours</button>' : wait('Checking US hours');
+    return;
+  }
+  const clock = (t, date = false) => new Date(t*1000).toLocaleTimeString('en-GB', {timeZone:NEWYORK, weekday:date ? 'short' : undefined, hour:'2-digit', minute:'2-digit'});
+  const { phase, end, next, s, stops, labels, index } = p;
+  const pause = phase === 'Daily pause';
+  const position = (now - stops[0] + (pause ? 86400 : 0)) / 864;
+  const previous = index < 0 && !pause && nyse.sessions.filter(x => x.post <= now).at(-1);
+  const closedLine = previous ? `<div class="timeLine closed" aria-hidden="true"><span><small>${clock(previous.post,true)}</small></span><i style="left:${100*(now-previous.post)/(end-previous.post)}%"></i><span><small>${clock(end,true)}</small></span></div>` : '';
+  const line = index < 0 && !pause ? closedLine : `<div class="timeLine" aria-hidden="true">${labels.map((label,i) =>
+    `<span class="${(pause ? i === 4 : i === index) ? 'current' : ''}" style="width:${(stops[i+1]-stops[i])/864}%"><small>${clock(stops[i])}</small></span>`).join('')}<i style="left:${position}%"></i></div>`;
+  const detail = `<strong>${phase}</strong> · ${clock(now,true)} ET`;
+  const exchange = index === 2 ? 'NYSE open' : 'NYSE closed';
+  const notice = nyse.days[new Date(now*1000).toLocaleDateString('en-CA', {timeZone:NEWYORK})];
+  const summary = notice?.closed ? 'NYSE closed · ' + esc(notice.name) : exchange + (s.short && index >= 0 ? ' · Early close' : '');
+  const title = box.id === 'sessionLine' ? '' : cardTitle('US market · 23/5', 'HOUR', 'Hours');
+  if (!$('.phaseBody', box)) box.innerHTML = title + '<div class="phaseBody"></div>';
+  $('.phaseBody', box).innerHTML = `<div class="phase"><span>${detail}</span><span>${next} ${clock(end,index < 0)} · in ${span_(end-now)}</span></div>
+    ${line}<small class="dim">${summary} · ${nyse.sources[s.date.slice(0,4)] === 'calculated' ? 'Estimated schedule' : 'Scheduled hours'}</small>`;
 }
 function clocks() {
+  paintSession();
   const t = tz => new Date().toLocaleTimeString('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit' }), n = nyseNow();
   $('#clocks').innerHTML = `<button data-fn="HOUR" class="${n?.open ? 'open' : ''}">${n ? esc(n.text) : 'NYSE hours'}</button>` + [...new Set([prefs.tz, NEWYORK, ...prefs.clocks])].slice(0, 5).map(z => `<span>${esc(city(z))} <b>${t(z)}</b></span>`).join('');
   const box = $('#nysenow'); if (box && n) { box.textContent = n.text; box.className = n.open ? 'up' : ''; }
@@ -1592,12 +1819,14 @@ async function showHours(alive) {
   const years = Object.keys(nyse.sources).map(Number), today = new Date().toLocaleDateString('en-CA', { timeZone: NEWYORK });
   if (!years.includes(nyYear)) nyYear = +today.slice(0, 4);
   const mine = prefs.tz !== NEWYORK ? prefs.tz : HERE_TZ, both = mine !== NEWYORK, hm = (x, z) => new Date(x * 1000).toLocaleTimeString('en-GB', { timeZone: z, hour: '2-digit', minute: '2-digit' });
-  const s = nyse.sessions.find(x => x.post > Date.now() / 1000), list = nyse.sessions.filter(x => x.post > Date.now() / 1000).slice(0, 7);
+  const list = nyse.sessions.filter(x => x.post > Date.now() / 1000).slice(0, 7);
   const long = d => new Date(d + 'T12:00').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
   const month = m => { const first = new Date(Date.UTC(nyYear, m, 1)), lead = (first.getUTCDay() + 6) % 7, n = new Date(Date.UTC(nyYear, m + 1, 0)).getUTCDate();
     return `<section><h3>${first.toLocaleDateString('en-GB', { month: 'long', timeZone: 'UTC' })}</h3><div class="cal">${['M', 'T', 'W', 'T', 'F', 'S', 'S'].map(x => `<i>${x}</i>`).join('')}${'<span></span>'.repeat(lead)}${Array.from({ length: n }, (_, k) => { const d = `${nyYear}-${String(m + 1).padStart(2, '0')}-${String(k + 1).padStart(2, '0')}`, x = nyse.days[d], we = (lead + k) % 7 > 4; return `<span class="${x ? (x.closed ? 'shut' : 'early') : we ? 'we' : ''}${d === today ? ' today' : ''}" ${x ? `title="${esc(x.name)}"` : ''}>${k + 1}</span>`; }).join('')}</div></section>`; };
   const days = Object.entries(nyse.days).filter(([d]) => d.startsWith(nyYear));
   view.innerHTML = `<div class="top"><div><h1>New York Stock Exchange</h1><p id="nysenow"></p></div></div>
+    <section id="sessionLine"></section>
+    <p class="note"><a href="https://www.nasdaq.com/23-5-trading" target="_blank" rel="noopener noreferrer">US 23/5 schedule</a> in New York time. Overnight starts at 21:00 before a trading day. Pre-market starts at 04:00, regular trading at 09:30 and after hours at the close. A normal weekday has a 20:00–21:00 break. Holidays and early closes follow the NYSE calendar. Check your venue and broker for exceptions. This clock cannot confirm trading or quote availability.</p>
     <h2>Next trading days</h2><div class="scroll"><table><thead><tr><th>Day</th><th>New York</th>${both ? `<th>${esc(city(mine))}</th>` : ''}<th>Pre-market from</th><th>After hours until</th></tr></thead><tbody>${list.map(x => `<tr><td>${small.matches ? new Date(x.date + 'T12:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }) : long(x.date)}${x.short ? ' <span class="chip">early close</span>' : ''}</td><td><b>${hm(x.open, NEWYORK)}–${hm(x.close, NEWYORK)}</b></td>${both ? `<td>${hm(x.open, mine)}–${hm(x.close, mine)}</td>` : ''}<td>${hm(x.pre, NEWYORK)}</td><td>${hm(x.post, NEWYORK)}</td></tr>`).join('')}</tbody></table></div>
     <p class="note">Pre-market and after hours are in New York time and are the hours of NYSE Arca. Your broker may offer fewer.</p>
     <h2>Calendar</h2><div class="bar">${years.map(y => `<button class="btn" data-nyyear="${y}" aria-pressed="${y === nyYear}">${y}</button>`).join('')}<span class="key"><i class="shut"></i>closed</span><span class="key"><i class="early"></i>closes at 13:00 New York</span></div><div class="year">${Array.from({ length: 12 }, (_, m) => month(m)).join('')}</div>
@@ -1611,6 +1840,7 @@ const ZONES = [NEWYORK, 'Europe/Rome', 'Europe/London', 'Europe/Berlin', 'Europe
 const allZones = () => [...new Set([prefs.tz, ...ZONES, ...(Intl.supportedValuesOf?.('timeZone') || [])])];
 const flip = (list, k) => { const i = list.indexOf(k); if (i < 0) list.push(k); else list.splice(i, 1); };
 const lists = {
+  desktop: cardList('desktop'), phone: cardList('phone'),
   menu: { all: () => arrange(PAGES, prefs.menu), order: v => { prefs.menu = v; }, off: k => prefs.menuOff.includes(k), flip: k => flip(prefs.menuOff, k), label: k => `<b>${k}</b> ${FN[k].name}` },
   panels: { all: () => panels().map(p => p.title), order: v => { prefs.panels = v; }, off: panelOff, flip: k => flip(k === MINE ? prefs.panelsOn : prefs.panelsOff, k), label: k => esc(k) },
   // A group is in the ticker when it is in tapeSets and not in tapeOff: the order survives switching it off.
@@ -1626,7 +1856,6 @@ function sorter(id) {
 function moveItem(id, key, to) { const l = listOf(id), all = l.all().filter(k => k !== key); all.splice(Math.max(0, Math.min(all.length, to)), 0, key); l.order(all); layoutChanged(id); }
 function layoutChanged(id) {
   savePrefs(); paintMenu(); if (board) { paintBoard(); paintTape(); connect(); } clocks(); paintTabs();
-  document.querySelectorAll('nav button, #gear').forEach(b => b.dataset.fn === state.fn && b.setAttribute('aria-current', 'page'));
   const box = id && view.querySelector(`[data-list="${CSS.escape(id)}"]`); if (box) box.outerHTML = sorter(id);
   if (board && (id === 'panels' || id?.startsWith('row:') || id === 'tape' || !id)) {
     getTrends();
@@ -1649,19 +1878,24 @@ async function showCustomize(alive) {
   const mine = setTab === 'names' ? (await api('portfolio')).rows.filter(r => !r.kind) : [];
   if (!alive()) return;
   const named = [...new Map([...mine.map(r => [r.symbol, r.name]), ...[...board.watchlist, ...board.own].map(r => [r.symbol, r.label])])].sort((a, b) => ISIN_LIKE.test(b[0]) - ISIN_LIKE.test(a[0]) || a[0].localeCompare(b[0]));
+  const startPages = `<label>First page on desktop<select data-pref="home"><option value="last" ${prefs.home === 'last' ? 'selected' : ''}>The last page I used</option>${fnOpts(prefs.home)}</select></label><label>First page on phone<select data-pref="phoneHome">${opts([['board','Prices'],['desktop','Follow desktop'],['last','The last page I used']], prefs.phoneHome)}${fnOpts(prefs.phoneHome)}</select></label>`;
   const tabs = {
     general: ['General', () => `<h2>Desktop welcome</h2><form class="edit" id="welcomeForm"><label>Opening phrase<input data-pref="greeting" maxlength="48" placeholder="Welcome" value="${esc(prefs.greeting)}"></label><label>Display name<input data-pref="trader" maxlength="32" placeholder="Trader" value="${esc(prefs.trader)}"></label><button class="btn" type="submit">Save greeting</button></form>
       <p class="note" id="greetStatus" role="status">Shown next time you open the desktop app. Clear both fields to restore Welcome Trader.</p>
       <h2>Dividends</h2><form class="edit"><label>Tax withheld on dividends (%)<input data-pref="dividendTax" inputmode="decimal" size="6" value="${esc(prefs.dividendTax)}"></label></form>
       <p class="note">0 shows them before tax. In Italy the tax is 26%, plus a foreign tax on some shares.</p>
-      <h2>Start and time</h2><form class="edit"><label>First page when it opens<select data-pref="home"><option value="last" ${prefs.home === 'last' ? 'selected' : ''}>The last page I used</option>${fnOpts(prefs.home)}</select></label><label>A new visit starts after<select data-pref="awayAfter">${opts(AWAY.map(([k, t]) => [k, t + ' away']), prefs.awayAfter)}</select></label><label>Time used everywhere<select data-pref="tz">${zoneOpts(prefs.tz)}</select></label>${[0, 1, 2].map(i => `<label>Extra clock ${i + 1}<select data-clock="${i}"><option value="">None</option>${zoneOpts(prefs.clocks[i])}</select></label>`).join('')}</form>
+      <h2>Start and time</h2><form class="edit">${startPages}<label>A new visit starts after<select data-pref="awayAfter">${opts(AWAY.map(([k, t]) => [k, t + ' away']), prefs.awayAfter)}</select></label><label>Time used everywhere<select data-pref="tz">${zoneOpts(prefs.tz)}</select></label>${[0, 1, 2].map(i => `<label>Extra clock ${i + 1}<select data-clock="${i}"><option value="">None</option>${zoneOpts(prefs.clocks[i])}</select></label>`).join('')}</form>
       <h2>Events on the price chart</h2><div class="bar">${markButtons()}</div><p class="note">Marks on GP for your trades, earnings results, SEC filings and news. All off at first. Filings cover US companies and need a contact email.</p>
-      <h2>Parts of the screen</h2><div class="ticks">${tick('board', 'Prices column')}${tick('news', 'News column')}${tick('tape', 'Moving ticker')}${tick('swap', 'Swap the two columns')}${tick('phonePrices', 'Open Prices first on phones')}${tick('peek', 'Details button next to names')}${tick('hideAmounts', 'Hide my amounts (the eye at the top)')}</div>
+      <h2>Parts of the screen</h2><div class="ticks">${tick('board', 'Prices column')}${tick('news', 'News column')}${tick('tape', 'Moving ticker')}${tick('swap', 'Swap the two columns')}${tick('peek', 'Details button next to names')}${tick('hideAmounts', 'Hide my amounts (the eye at the top)')}</div>
       <h2>Colours</h2><form class="edit"><label>Theme<select data-pref="colours">${opts([['blue', 'Blue'], ['amber', 'Amber (the old look)']], prefs.colours)}</select></label></form>
       <h2>Buttons at the bottom of the phone</h2><form class="edit">${[0, 1, 2].map(i => `<label>Button ${i + 1}<select data-tabpick="${i}">${fnOpts(prefs.tabs[i])}</select></label>`).join('')}</form>
       <h2>Version</h2><p>Desk Terminal ${esc(v.version || '')}${v.new ? `. Version ${esc(v.new)} is ready.` : v.online ? ', up to date.' : '. GitHub is private or not reachable: new versions arrive directly in the program folder.'}</p>${v.note ? `<p class="note">${esc(v.note)}</p>` : ''}${v.new ? `<p style="padding-top:8px">${v.can_restart ? '<button class="btn go" data-update="1">Update and reopen</button>' : 'Close and reopen Desk Terminal to install it.'}</p>` : ''}<p class="note">An update never changes your portfolio or what you choose here.</p>
       <p style="padding-top:14px"><button class="btn" data-defaults="1">Back to the original layout</button></p>`],
-    menu: ['Menu', () => `<h2>Pages in the menu</h2>${hint('Drag, or use the arrows. You can also drag the buttons in the menu itself. A hidden page still opens by typing its code.')}${sorter('menu')}`],
+    home: ['Home', () => `<div class="bar"><button class="btn go" data-fn="HOME">View Home</button></div>
+      <form class="edit">${startPages}</form>
+      ${hint('Drag sections or use the arrows. Hidden sections keep their position.')}
+      <h2>Desktop Home</h2>${sorter('desktop')}<h2>Phone Home</h2>${sorter('phone')}`],
+    menu: ['Menu', () => `<h2>Pages in the menu</h2>${tick('groupMenu', 'Group related pages in one button')}${hint('The first visible page in each group sets its position. The symbol beside Search also opens Stock and Company.')}${hint('Drag or use the arrows. With grouping off, you can also drag the buttons in the menu itself. A hidden page still opens by typing its code.')}${sorter('menu')}`],
     prices: ['Prices column', () => `<h2>Quote timing</h2>
       <p class="note">US funds show dollars per share. Their returns can differ from spot prices and futures. UNG tracks US natural gas. DBA covers a basket of crops. For contracts, turn on Futures below.</p>
       <p class="note">With Age of the price under each line: green up to 10 seconds, white under a minute, amber from one minute, — unknown. DLY means delayed. A quiet or closed market can show an old trade even when connected. STREAM is the connection status.</p><h2>Small charts</h2><form class="edit">${miniSelect('Default style', 'data-pref="mini"', miniStyles, prefs.mini)}${miniSelect('Chart and change period', 'data-pref="boardPeriod"',periods.map(([k,label]) => [k,k + ' · ' + label]),prefs.boardPeriod)}</form>
@@ -1679,7 +1913,7 @@ async function showCustomize(alive) {
       ${prefs.tapeMode === 'own' ? `<h2>Groups</h2>${sorter('tape')}<h2>Single shares, indices, funds or coins</h2>${hint('They run before the groups.')}<form class="edit" id="tapeadd"><label>Company, index or symbol<input name="q" required size="26" autocomplete="off" placeholder="Apple, FTSE MIB, BTC-EUR"></label><button class="btn go">Add</button></form><p class="note" id="tapemsg" role="status"></p>${prefs.tapeOwn.length ? sorter('own') : ''}` : ''}`],
   };
   if (!tabs[setTab]) setTab = 'general';
-  view.innerHTML = `<div class="top"><div><h1>Customize</h1><p>Saved by itself, and the same on the computer and on the phone</p></div></div><div class="bar" role="group" aria-label="What to customize">${Object.entries(tabs).map(([k, t]) => `<button class="btn" data-set-tab="${k}" aria-pressed="${k === setTab}">${t[0]}</button>`).join('')}</div><div id="setbody">${tabs[setTab][1]()}</div>`;
+  view.innerHTML = `<div class="top"><div><h1>Customize</h1><p>Saved automatically. Choose a separate start page and Home layout for each screen.</p></div></div><div class="bar" role="group" aria-label="What to customize">${Object.entries(tabs).map(([k, t]) => `<button class="btn" data-set-tab="${k}" aria-pressed="${k === setTab}">${t[0]}</button>`).join('')}</div><div id="setbody">${tabs[setTab][1]()}</div>`;
   if ($('#welcomeForm')) $('#welcomeForm').onsubmit = async e => {
     e.preventDefault();
     const status = $('#greetStatus');
@@ -1761,7 +1995,7 @@ function open(symbol, fn) {
 }
 async function submit() {
   const { fn, rest, ask } = split(cmd.value);
-  if (ask) { closeList(); cmd.value = ''; cmd.blur(); return go(fn, state.symbol, rest); }
+  if (ask) { closeList(); cmd.value = ''; cmd.blur(); return go(fn, undefined, rest); }
   if (pick >= 0) { const o = options[pick]; return o.fn ? (closeList(), cmd.value = '', cmd.blur(), go(o.fn)) : open(o.key, fn); }
   if (!rest) { if (fn) { closeList(); cmd.value = ''; cmd.blur(); go(fn); } return; }
   if (fn === 'COMP') return open(rest, fn);
@@ -1796,6 +2030,10 @@ $('#command').onsubmit = e => { e.preventDefault(); asked++; clearTimeout(timer)
 document.addEventListener('keydown', e => { if (e.key === '/' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); cmd.focus(); } });
 document.addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
+  if (d.movers) { moverTab = +d.movers; paintMovers(); $('[data-movers="' + moverTab + '"]').focus({preventScroll:true}); return; }
+  if (d.dismiss) return directory.close();
+  if (d.group) return showDirectory(d.group);
+  if (d.inspect) return go(FN[state.fn].sym ? state.fn : 'DES', d.inspect, '', true);
   if (d.peek) return togglePeek(b);
   if (d.resetWidth && state.fn === 'SET') { setWidth(d.resetWidth, DEFAULTS[d.resetWidth+'W']); return; }
   if (d.mark) { flip(prefs.marks, d.mark); savePrefs(); const y = view.scrollTop; await render(state.fn !== 'GP'); view.scrollTop = y; return; }
@@ -1817,7 +2055,11 @@ document.addEventListener('click', async e => {
   if (d.tab) { if (['board', 'menu'].includes(d.tab)) { pane = pane === d.tab ? '' : d.tab; paintTabs(); scrollTo(0, 0); } else go(d.tab); }
   else if (d.wide) { store.set('wide', !store.get('wide', false)); render(); }
   else if (d.fn) go(d.fn);
-  else if (d.go) { const { fn, rest } = split(d.go); go(fn, rest || state.symbol); }
+  else if (d.go) {
+    // A ticker may itself be a command (e.g. HOME). Buttons always end with the page.
+    const parts = d.go.trim().split(/\s+/), fn = parts.pop(), symbol = parts.join(' ');
+    go(fn, primary && symbol === state.symbol ? undefined : symbol);
+  }
   else if (d.mv) { const li = b.closest('li'), id = li.dataset.drag, key = li.dataset.key; moveItem(id, key, listOf(id).all().indexOf(key) + +d.mv); [...view.querySelectorAll(`[data-list="${CSS.escape(id)}"] li`)].find(x => x.dataset.key === key)?.querySelector(`[data-mv="${d.mv}"]:not(:disabled), .btn:not(:disabled)`)?.focus(); }
   else if (d.hide) { const li = b.closest('li'), id = li.dataset.drag; listOf(id).flip(li.dataset.key); layoutChanged(id); }
   else if (d.defaults) { if (confirm('Put the menu, panels, clocks and news sources back as they were at the start? Your portfolio does not change.')) { prefs = { ...structuredClone(DEFAULTS), hideAmounts: prefs.hideAmounts, names: prefs.names }; mainOnly(); layoutChanged(); render(); loadNews(); } }
@@ -1881,7 +2123,7 @@ document.addEventListener('click', async e => {
   else if (d.watch) { b.disabled = true; try { await api('watch', { symbol: d.watch, remove: !!d.remove }); await loadBoard(); d.remove = d.remove ? '' : '1'; b.textContent = d.remove ? 'Remove from watchlist' : 'Add to watchlist'; } catch (x) { $('#status').textContent = x.message; } b.disabled = false; }
 });
 
-document.addEventListener('submit', e => { const f = e.target.dataset?.find; if (f) { e.preventDefault(); go(f, state.symbol, e.target.q.value.trim()); } });
+document.addEventListener('submit', e => { const f = e.target.dataset?.find; if (f) { e.preventDefault(); go(f, undefined, e.target.q.value.trim()); } });
 document.addEventListener('change', e => { const k = e.target.dataset?.sec; if (k) { sec[k] = k === 'days' ? +e.target.value : e.target.value; secPart(() => state.fn === 'SRCH', state.query); } });
 
 document.addEventListener('change', async e => {
@@ -1944,14 +2186,16 @@ $('#refresh').onclick = async function () {
 paintMenu(); clocks(); setInterval(clocks, 10000); setInterval(pulse, 1000);
 (async () => {
   try { takePrefs(await api('ui')); } catch { /* the pages below say what is wrong */ }
-  if (prefs.home !== 'last' && FN[prefs.home]) state = { ...state, fn: prefs.home, query: '' };
-  if (small.matches && prefs.phonePrices) pane = 'board';
+  const first = small.matches && prefs.phoneHome !== 'desktop' ? prefs.phoneHome : prefs.home;
+  if (first === 'board') pane = 'board';
+  const page = pane ? prefs.home : first;
+  if (page !== 'last') state = { ...state, fn: FN[page] ? page : 'HOME', query: '' };
   paintMenu(); markVisit(true); render(); loadBoard(); loadNews(); loadNyse(); setTimeout(checkVersion, 8000);
 })();
 setInterval(loadNyse, 36e5); setInterval(checkVersion, 36e5); setInterval(markVisit, 60000);
 document.addEventListener('visibilitychange', () => {  // a phone freezes hidden pages: catch up at once
   if (document.hidden || !small.matches) return;
-  feedKey = ''; loadBoard().then(connect); loadNews(); if (FN[state.fn].live) render(true);
+  clocks(); loadNyse(); feedKey = ''; loadBoard().then(connect); loadNews(); if (FN[state.fn].live) render(true);
 });
 let ticks = 0;
 setInterval(() => {
