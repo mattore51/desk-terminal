@@ -2,6 +2,13 @@
 
 Newest first. The version number lives in `VERSION` and must be `MAJOR.MINOR.PATCH`.
 
+## 2.19.0 - 2026-12-28
+
+### Changed
+- Pressing something on an open page (period, candle size, group, another symbol) keeps the page on screen and updates it when the new figures arrive, instead of blanking it.
+- Desktop: price, change over the period, with dividends and day change sit in labelled columns under the company name. Chart periods are one centred row, candle sizes are centred below it.
+- The event buttons left the chart page. The marks are still available in Customize > Events on the price chart, and stay on for anyone who had enabled them.
+
 ## 2.17.0 - 2026-12-27
 
 ### Changed
