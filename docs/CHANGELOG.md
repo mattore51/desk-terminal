@@ -2,6 +2,15 @@
 
 Newest first. The version number lives in `VERSION` and must be `MAJOR.MINOR.PATCH`.
 
+## Unreleased
+
+### Added
+- A first version of the Android app (`android/`), which runs the terminal on the phone with no computer.
+- In the Android app, a layout made for a phone: a bar with the name of the page, search, hide amounts, refresh and Customize; buttons with icons at the bottom; the portfolio total in the middle with what it is made of; positions as a list; company pages as tabs under the price. The computer and Tailscale layouts do not change.
+- A new Android app icon in the app's blue, drawn to fit the shape the phone gives it.
+- In the Android app, a **News widget** for the Home screen that can be stretched up to the whole screen and scrolls. It follows the sources you switched on; Customize > News and widget chooses which headlines and how large the text is. The shares a headline names are underlined tags, amber on the blue theme and blue on the amber theme, and the newest headline is larger.
+- **Import export file** on the portfolio page replaces the data with a file saved by Export portfolio, after a confirmation. A safety copy of the previous data is made first (alerts and matched ISINs are not part of it).
+
 ## 2.17.0 - 2026-12-27
 
 ### Changed

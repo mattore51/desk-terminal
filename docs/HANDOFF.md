@@ -8,6 +8,24 @@ Start at the [project README](../README.md) for installation and the [user guide
 
 Linux checks covered Python and JavaScript syntax, 59 unit tests, all 28 pages at desktop and phone widths, and streaming quotes. SEC pages stopped at the contact prompt. Local ZIP simulations from v2.5.0 and the previous 2.17.0 layout preserved positions, preferences and watchlists. Syntax errors were rejected and failed starts rolled back. A simulated Tailscale CLI produced the setup QR code. The Windows desktop window, shortcuts and a real Tailscale connection still need hands-on testing.
 
+## Android layout reconciliation (2026-12-28)
+
+This draft starts from main `c015e01`, the repository layout after #24, and retains the native app and news widget from #14 plus the complete transaction safeguards from #22. The independent Home and navigation proposal #25 is not included. VERSION and versionCode remain 2.17.0 and 8. The desktop launcher and updater paths are unchanged.
+
+The Android archive now contains the complete shared `desk/` package and its sector data. The Java bridge calls `desk_android`, avoiding a Python name collision with the relocated shared package. The package check in the draft workflow verifies the archive contents before preserving its debug APK.
+
+Linux: all 66 tests passed with desktop DuckDB and all 66 with the Android SQLite adapter. Actual boot from a temporary archive, local HTTP access control, invalid import rejection, complete import and undo/redo passed. Chromium import and restore passed at 1280 and 390 pixels with the actual packaged server and a simulated native bridge, with no page script errors. The mobile restore control is inside Start from zero. A physical phone, native picker, signed update and Windows GUI have not been tested.
+
+## Draft follow-up: Android 2.17.0 transactional export restore (2026-12-27)
+
+This proposal starts from Claude's Android #14 at `c6ed6dd` (main `d2a04dd`) and ports the targeted import/restore safeguards from the older integration #18. The 2.17.0 ticker colours, 2.16.0 dividend/import guide, Android widget and existing Android version code 8 are preserved. No new VERSION, production signing, release or merge is proposed. Social Radar is a separate proposal.
+
+- A complete v1 export must contain all seven tables; invalid data is refused before writing. No missing table silently becomes empty. The user's current data must itself be readable before replacing it.
+- A single database transaction covers each complete import and complete-snapshot undo/redo, including backup rotation, the seven tables and database preferences. A late write failure rolls back the transaction. Existing portfolio-only backups still follow the earlier compatible restore path. IDs are regenerated as before; visit snapshots remain excluded by the export format.
+- Alert notifications are rebuilt from committed rows, and the watch loop rechecks that a waiting alert still exists before firing it. The import and restore controls explain the data being replaced; a successful restore reloads the interface to read the restored preferences.
+- Linux: 66 unit tests per engine (native DuckDB 2.0.1 and Android SQLite stand-in with pandas 2.1.4/FastAPI 0.115.14); Python and JavaScript syntax checked. Actual local HTTP smoke on both engines served the static app, refused unauthorized and incomplete requests, imported an invented portfolio, and swapped it back and forward with alerts, matches and preferences intact. Chromium at 1280px desktop and 390px simulated Android bridge (actual local server and static app; only unrelated market reads stubbed): clicked Portfolio and import file input, declined once, rejected the incomplete file, imported, then used the on-screen restore control twice; both flows ended without page script errors. Native Android file chooser and physical rendering remain untested. The branch-only debug workflow builds a temporary ARM64 APK; it uses no release key. A successful APK build is not a physical Android test.
+- Before integration: compare against the then-current head of #14 and main, test the native file chooser/undo, background/foreground transitions, widget resize and real Windows update/rollback using disposable synthetic records. Do not uninstall any existing data-bearing app to install a debug APK.
+
 ## Status
 `main` holds 2.17.0 (tickers stand out, pull request 20) on top of 2.16.0 (grouped dividend notes and Import help, pull request 19) on top of 2.15.1 (new icon) on top of 2.15.0 (pull request 15), approved by the owner on 2026-12-26. 2.5.0 was approved by the owner on 2026-12-24: the import fix (2.4.1, pull request 2) and Since last visit, `SINC` (pull request 1). Installed copies update to it at their next start.
 Tested on Linux: unit tests, desktop and phone width, update from 2.4.1 with positions and preferences kept, rollback. Not tested: Windows, the phone through Tailscale, real overlapping broker exports, a real overnight gap between two visits.
@@ -52,6 +70,13 @@ Not available for free: options of European listings, a volatility index of the 
 ## 2.14.0 (pull request 4, approved by the owner on 2026-12-26)
 Optional marks on `GP` for trades, earnings, SEC filings and news (`marks.py`, `/api/events`, `prefs.marks`). Built as 2.6.0, merged after 2.13.0. Trade amounts in the panel follow Hide my amounts.
 Tested on Linux with live data, desktop and phone width, and an update from 2.13.0. Not tested: Windows, the phone through Tailscale, SEC filing marks against the live SEC (only a stand-in).
+
+## Android app and import of the export file (pull request 14, not merged)
+The whole terminal runs inside `android/` (see `android/README.md`). `server.py` has `POST /api/export/restore` and `PORT` has **Import export file**; both reach Windows only after a merge with a higher `VERSION`. The safety copy made before an import does not cover `alerts` and `isins`.
+2.15.0 to 2.17.0 are merged into this branch. In the app the copy button of Import help goes through `DeskAndroid.copy`. The app has its own layout (`static/phone.js`, `static/phone.css`) and a News widget for the Home screen (`versionCode 8`, new launcher icon); neither has run on an Android device yet, and the widget can only be tried on a real phone.
+Tested on Linux: unit tests with the desktop libraries and with the phone's library versions plus the Android stand-ins, the pages at phone width against the server as the app starts it, import and export with invented data, data kept after a restart and a changed package. The package is built and signed; its native libraries resolve.
+Not tested: any Android device or emulator, Windows, the SEC document search, an update from 2.13.0 to the next desktop version (needed before merging).
+Next: price alerts while the app is closed (`ROADMAP.md`).
 
 ## 2.13.0 (pull request 13, approved by the owner on 2026-12-26)
 **Export portfolio** on `PORT` (`/api/export`, format in `EXPORT.md`). `app.py` now allows downloads in the window, which pywebview blocks by default. The Android app is meant to restore this file.
