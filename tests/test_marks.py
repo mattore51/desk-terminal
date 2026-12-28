@@ -4,7 +4,7 @@ from zoneinfo import ZoneInfo
 
 import pandas as pd
 
-import marks
+from desk import marks
 
 NY = ZoneInfo("America/New_York")
 

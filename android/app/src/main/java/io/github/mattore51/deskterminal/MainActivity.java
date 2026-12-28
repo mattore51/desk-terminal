@@ -83,7 +83,7 @@ public class MainActivity extends Activity {
         new Thread(() -> {
             String page;
             try {
-                page = Python.getInstance().getModule("desk").callAttr("start", getFilesDir().getAbsolutePath()).toString();
+                page = Python.getInstance().getModule("android_main").callAttr("start", getFilesDir().getAbsolutePath()).toString();
             } catch (Exception e) {
                 String error = android.text.TextUtils.htmlEncode(String.valueOf(e.getMessage()));
                 runOnUiThread(() -> show("<h3 style='color:#f66'>Could not start</h3><pre style='white-space:pre-wrap'>" + error + "</pre>"));

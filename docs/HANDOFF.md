@@ -1,12 +1,36 @@
 # Handoff
 
-Last updated: 2026-12-27, by Claude.
+Last updated: 2026-12-28, by ChatGPT.
+
+## Repository layout (no version change)
+
+Start at the [project README](../README.md) for installation and the [user guide](README.md) for page codes. The [file map](ARCHITECTURE.md#files) covers the new layout. When bringing in open branches, apply edits to the files under `docs/`, `desk/` and `windows/` instead of restoring old paths. Preserve the paths required by older updaters and the three top-level launchers. The dependencies, `VERSION` and updater are unchanged.
+
+Linux checks covered Python and JavaScript syntax, 59 unit tests, all 28 pages at desktop and phone widths, and streaming quotes. SEC pages stopped at the contact prompt. Local ZIP simulations from v2.5.0 and the previous 2.17.0 layout preserved positions, preferences and watchlists. Syntax errors were rejected and failed starts rolled back. A simulated Tailscale CLI produced the setup QR code. The Windows desktop window, shortcuts and a real Tailscale connection still need hands-on testing.
 
 ## Status
 `main` holds 2.17.0 (tickers stand out, pull request 20) on top of 2.16.0 (grouped dividend notes and Import help, pull request 19) on top of 2.15.1 (new icon) on top of 2.15.0 (pull request 15), approved by the owner on 2026-12-26. 2.5.0 was approved by the owner on 2026-12-24: the import fix (2.4.1, pull request 2) and Since last visit, `SINC` (pull request 1). Installed copies update to it at their next start.
 Tested on Linux: unit tests, desktop and phone width, update from 2.4.1 with positions and preferences kept, rollback. Not tested: Windows, the phone through Tailscale, real overlapping broker exports, a real overnight gap between two visits.
 
-The latest GitHub Release is still not `v2.5.0`: Claude sessions get error 403 on releases, so the owner (or ChatGPT) publishes it on the merge commit `4d28b9b` with `DeskTerminal-2.5.0-Windows.zip`.
+The latest GitHub Release is `v2.5.0`, published on 2026-12-24. A copy installed from it should update itself to `main`. Claude sessions get error 403 on releases, so the owner (or ChatGPT) publishes them.
+
+## Open pull requests (2026-12-28)
+- 14: Android app. Never run on a real phone or emulator. 22 (draft) builds on it and makes the import of an export file safer.
+- 21 (draft): Social Radar on 2.17.0. Needs five market sessions of data checks before a release.
+- 17 and 18 (drafts): earlier work, in conflict with `main`. 21 continues 17. 22 carries over only the import safety of 18, so check the rest of 18 before closing it.
+
+## Automatic tests (no version change)
+`.github/workflows/tests.yml` runs the syntax checks and the unit tests on Windows, with the locked libraries, on each pull request and on `main`. It does not open the app window, the pages or the updater.
+
+To run the tests on Linux, use Python 3.12 and leave out `pywin32`, which exists only for Windows. Keep the environment outside the repository:
+
+```bash
+T=$(mktemp -d)
+grep -vE '^ *(#|--hash)|^pywin32==' requirements.txt | sed 's/ *\\$//' > "$T/req.txt"
+uv venv --python 3.12 "$T/env"
+uv pip install --python "$T/env/bin/python" --no-deps -r "$T/req.txt"
+DESK_DATA="$T" "$T/env/bin/python" -m unittest discover tests
+```
 
 ## 2.17.0 (tickers stand out, asked by the owner on 2026-12-27; approved by the owner on 2026-12-27)
 Ticker symbols are underlined and coloured against the theme (`--tk`), news sources and headings got their own colours (`--src`, `--title`). Pull request 20, merged after 2.16.0. The Android build should take these static files.
@@ -93,6 +117,6 @@ The change on the chart follows the picked period (pull request 5), approved by 
 - There is no license.
 
 ## Next steps
-1. The owner publishes the release `v2.5.0`.
-2. The owner reopens the app on Windows and checks the version, the import, `SINC` and the phone.
-3. Then, one at a time: Windows update and rollback checks, event chart (2.6), sector radar (2.7), screener changes (2.8), portfolio history (2.9).
+1. The owner opens the app on Windows and checks that it says 2.17.0, that positions and preferences are still there, and that the icon, `PORT` and `VOL` work. Then the same from the phone.
+2. The owner tries the Android app (pull request 14, then 22) on a real phone.
+3. Then, one at a time: Windows update and rollback checks, sector radar, screener changes, portfolio history.

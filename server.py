@@ -52,18 +52,12 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from openbb import obb
 
-import english
-import marks
-import examples
-import importer
-import nyse
-import research
 import dividends
-import since
+import english
 import updater
 import volatility
-import xray
-from live import Hub
+from desk import examples, importer, marks, nyse, research, since, xray
+from desk.live import Hub
 
 for name in ("yfinance", "edgar", "httpx"):
     logging.getLogger(name).setLevel(logging.CRITICAL)

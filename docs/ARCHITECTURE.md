@@ -5,43 +5,58 @@ There is no build step and no cloud backend.
 
 ```
 app.py (window) -> updater.py (new version?) -> server.py (API) -> static/ (page)
-                                                  |- live.py      price stream
-                                                  |- research.py  sources, screener, holders
-                                                  |- xray.py      fund contents
-                                                  |- nyse.py      exchange calendar
-                                                  |- english.py   translation
-                                                  `- DuckDB       local data
+                                                  |- desk/live.py      price stream
+                                                  |- desk/research.py  sources, screener, holders
+                                                  |- desk/xray.py      fund contents
+                                                  |- desk/nyse.py      exchange calendar
+                                                  |- english.py        translation
+                                                  `- DuckDB            local data
 ```
 
 ## Files
+
+Paths below start at the repository root. The Windows launchers stay at the top level so existing instructions keep working. Installed versions validate the main branch ZIP against a fixed list in `updater.NEEDED`. Keep those paths in place, including the root Python modules, dependency files, `VERSION` and core files in `static/`. Older installations may still contain copies of moved files, so import modules through their package names.
+
+| Directory | Contents |
+| --- | --- |
+| [desk/](../desk/) | Market data, research and portfolio modules |
+| [docs/](./) | User guide, export format, architecture, handoff, roadmap and changelog |
+| [static/](../static/) | Browser and desktop interface, fonts and icons |
+| [tests/](../tests/) | Unit tests |
+| [windows/](../windows/) | Windows helper scripts, shortcut icons and bundled wheels |
+
+### Entry points and modules
 
 | File | Role |
 | --- | --- |
 | `app.py` | Desktop window, welcome screen, taskbar alerts, restart |
 | `server.py` | API, database, cache, portfolio, alerts, access control |
-| `importer.py` | Reads bank and broker files (CSV, text, xlsx, HTML tables). No network, no database |
-| `examples.py` | The model portfolios and their funds |
+| `desk/importer.py` | Reads bank and broker files (CSV, text, xlsx, HTML tables). No network, no database |
+| `desk/xray.py`, `desk/sectors.json` | Fund holdings and sector classifications |
+| `desk/nyse.py` | Exchange calendar |
+| `english.py` | Headline translation |
+| `desk/examples.py` | The model portfolios and their funds |
 | `dividends.py` | Who received which dividend. No network, no database |
-| `since.py` | What changed between two snapshots of the portfolio. No network, no database |
-| `marks.py` | Events drawn on the price chart. No network, no database |
+| `desk/since.py` | What changed between two snapshots of the portfolio. No network, no database |
+| `desk/marks.py` | Events drawn on the price chart. No network, no database |
 | `volatility.py` | Implied and real volatility from prices. No network, no database |
 | `tests/` | `python -m unittest discover tests` |
-| `live.py` | `Hub`: one Yahoo stream shared by every open page, plus fallback polling |
-| `research.py` | News sources, screener, market map, large holders |
+| `desk/live.py` | `Hub`: one Yahoo stream shared by every open page, plus fallback polling |
+| `desk/research.py` | News sources, screener, market map, large holders |
 | `updater.py` | Download, check, install and roll back versions |
 | `android/` | The Android app: the same server and pages, with stand-ins for missing libraries, and the news widget (`android/README.md`) |
 | `static/phone.js`, `static/phone.css` | The layout of the Android app only; the other layouts ignore them |
-| `setup_phone.py`, `CONNECT PHONE.bat` | Publish the app inside the user's Tailscale network |
-| `INSTALL APP.bat`, `START.bat`, `make_shortcut.py` | Windows installation and launchers |
+| `windows/setup_phone.py`, `CONNECT PHONE.bat` | Publish the app inside the user's Tailscale network |
+| `INSTALL APP.bat`, `START.bat`, `windows/make_shortcut.py` | Windows installation and launchers |
 | `static/app.js`, `style.css`, `index.html` | The whole interface |
 | `static/welcome.html` | Startup screen, shown before the server is ready |
 | `requirements.txt`, `app-requirements.txt` | Locked Windows libraries with hashes |
-| `vendor/` | Small wheels installed offline |
+| `windows/vendor/` | Small wheels installed offline |
 
 ## Portfolio import and examples
 
 - `POST /api/import/read` understands a file and returns a preview. `POST /api/import/preview` shows the result without writing. `POST /api/import/apply` saves it, after a backup, in one transaction. Files stay in memory, never on disk.
-- Columns are recognised by name in several languages (`FIELDS` in `importer.py`). To support a new broker, add its column names there and a test with invented data.
+- Columns are recognised by name in several languages (`FIELDS` in `desk/importer.py`). To support a new broker, add its column names there and a test with invented data.
 - Saved operations are paired with those of a file when broker, symbol, date, side and quantity match, one to one. `importer.compare` then uses the execution ID (or order reference), account, time, total and fees. Different IDs or accounts mean different operations, one order ID can cover several fills, and doubtful pairs are listed in the preview with a suggestion the user can change. Identical rows inside one file are all kept.
 - Writing inside `atomic()` updates positions in place: DuckDB cannot delete and insert the same primary key in one transaction.
 - An example lives in `example_positions`, and the `example` setting says which one is on screen. Pages read the table given by `shown()`; everything that writes uses `positions` and closes the example.
@@ -55,13 +70,13 @@ app.py (window) -> updater.py (new version?) -> server.py (API) -> static/ (page
 
 ## Cash and other holdings
 
-What has no market price lives in the `holdings` table, apart from `positions`, so imports and earlier versions never touch it. `valued("positions")` appends them as rows with `kind`, symbol `@<id>`, one unit of its currency each at price 1: only the exchange rate moves them. For `cash` and `deposit` the amount paid is the value when saved. `closed` rows are realised results: value zero, `result` in euro fixed when recorded (kept in `cost_eur`), left out of Since last visit. Only `other` and `closed` may be negative. Listed money market funds are ordinary positions, recognised by name (`MONEY_MARKET` in `xray.py`).
+What has no market price lives in the `holdings` table, apart from `positions`, so imports and earlier versions never touch it. `valued("positions")` appends them as rows with `kind`, symbol `@<id>`, one unit of its currency each at price 1: only the exchange rate moves them. For `cash` and `deposit` the amount paid is the value when saved. `closed` rows are realised results: value zero, `result` in euro fixed when recorded (kept in `cost_eur`), left out of Since last visit. Only `other` and `closed` may be negative. Listed money market funds are ordinary positions, recognised by name (`MONEY_MARKET` in `desk/xray.py`).
 
 ## Since the last visit
 
 - While someone uses a page, it calls `POST /api/visit` (at most every two minutes). The server saves the user's own positions, quotes, exchange rates and entries in `visits`; a gap longer than `awayAfter` starts a new row. Ten rows are kept, on this computer only. Emptying the portfolio deletes them.
 - `GET /api/since` compares the end of the previous visit with now and records nothing.
-- `since.py` does the arithmetic: only the quantity held at both times is a gain or a loss. Tests are in `tests/test_since.py`.
+- `desk/since.py` does the arithmetic: only the quantity held at both times is a gain or a loss. Tests are in `tests/test_since.py`.
 
 ## Dividends
 
@@ -87,7 +102,7 @@ What has no market price lives in the `holdings` table, apart from `positions`, 
 | VSTOXX, VDAX-NEW | Daily text files of STOXX |
 | Company data | OpenBB with the yfinance provider |
 | Filings, insider trades, holdings | SEC EDGAR through edgartools. SEC requires a contact email |
-| News | RSS feeds listed in `research.py` |
+| News | RSS feeds listed in `desk/research.py` |
 | Translation | Google Translate, with MyMemory as a reserve |
 
 ## Live prices

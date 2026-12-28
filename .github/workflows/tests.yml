@@ -1,0 +1,47 @@
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    # The app ships for Windows and its libraries are locked for it.
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: "*requirements.txt"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Check the syntax
+        run: |
+          python -m py_compile *.py desk/*.py windows/*.py
+          node --check static/app.js
+      - name: Install the locked libraries, as INSTALL APP.bat does
+        run: |
+          python -m pip install --require-hashes --only-binary :all: -r requirements.txt
+          python -m pip install --no-deps --require-hashes --only-binary :all: -r app-requirements.txt
+      - name: Run the unit tests
+        run: |
+          export DESK_DATA="$RUNNER_TEMP/desk-data"
+          mkdir -p "$DESK_DATA"
+          python -m unittest discover tests

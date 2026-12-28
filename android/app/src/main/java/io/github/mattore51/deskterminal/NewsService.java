@@ -62,7 +62,7 @@ public class NewsService extends RemoteViewsService {
         public void onDataSetChanged() {
             String status;
             try {
-                String json = Python.getInstance().getModule("desk")
+                String json = Python.getInstance().getModule("android_main")
                         .callAttr("widget_news", context.getFilesDir().getAbsolutePath()).toString();
                 read(json);
                 Files.write(saved().toPath(), json.getBytes(StandardCharsets.UTF_8));

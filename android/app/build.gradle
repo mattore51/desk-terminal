@@ -7,8 +7,8 @@ plugins {
 def shared = layout.buildDirectory.dir("shared-python")
 def packDesk = tasks.register("packDesk", Zip) {
     from(rootProject.file("..")) {
-        include "*.py", "static/**", "VERSION", "sectors.json"
-        exclude "app.py", "make_shortcut.py", "setup_phone.py"
+        include "*.py", "desk/**/*.py", "desk/sectors.json", "static/**", "VERSION"
+        exclude "app.py"
     }
     archiveFileName = "desk.zip"
     destinationDirectory = shared
@@ -28,7 +28,7 @@ android {
         applicationId "io.github.mattore51.deskterminal"
         minSdk 24
         targetSdk 35
-        versionCode 8
+        versionCode 9
         versionName file("../../VERSION").text.trim()
         ndk { abiFilters "arm64-v8a" }
     }

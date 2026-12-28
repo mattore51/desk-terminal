@@ -1,6 +1,6 @@
 import unittest
 
-import since
+from desk import since
 
 
 def position(symbol="NVDA", quantity=10, price=100.0, rate=1.0, currency="EUR", platform="Broker", note=""):

@@ -81,7 +81,7 @@ def restart():
 
 def new_icon():
     try:
-        import make_shortcut
+        from windows import make_shortcut
         make_shortcut.refresh_icon(BASE)
     except Exception:  # the old picture stays: nothing else depends on it
         traceback.print_exc()
@@ -129,7 +129,7 @@ def main():
     webview.settings["ALLOW_DOWNLOADS"] = True  # lets the window save the exported portfolio
     window = webview.create_window(TITLE, html=welcome_page(), width=1600, height=950,
                                    min_size=(900, 600), maximized=True, background_color="#000000", text_select=True)
-    webview.start(boot, window, private_mode=False, storage_path=str(BASE / "window"), icon=str(HERE / "desk-blue.ico"))
+    webview.start(boot, window, private_mode=False, storage_path=str(BASE / "window"), icon=str(HERE / "windows" / "desk-blue.ico"))
     os._exit(0)  # closing the window stops everything
 
 
