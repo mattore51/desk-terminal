@@ -112,6 +112,7 @@ const FN = {
   HEAT: { name: 'Market map', run: showHeat, live: 90 },
   MOV: { name: 'Movers', run: showMovers, live: 120 },
   NEWS: { name: 'News', run: showNews, live: 60, ask: 1 },
+  SOC: { name: 'Social Radar', run: showSocial, live: 30 },
   VOL: { name: 'Volatility', run: showVolatility },
   HOUR: { name: 'NYSE hours', run: showHours },
   ECO: { name: 'Calendar', run: showCalendar },
@@ -603,6 +604,43 @@ async function showWall(alive) {
     walls.set(s.symbol, mover(line, s.bars.map(b => [b[0], b[1], b[1], b[1], b[1]]), { intraday: true, range: 'LIVE', offset: s.offset, step: s.step }, b => ({ time: b[0], value: b[4] })));
     if (live.get(s.symbol)) walls.get(s.symbol).tick(live.get(s.symbol));
   }
+}
+
+// ---------- Social Radar: separate provider samples, never a global market ranking
+let socWindow = 3600, socSort = 'mentions', socSource = 'tradestie', socSelected = null;
+const socialPercent = x => x == null ? '—' : fmt(x, 1) + '%';
+const socialTime = t => t ? at(t, {dateStyle:'short',timeStyle:'short'}) : 'not received';
+async function showSocial(alive, quiet) {
+  const d = await api('social/overview?window=' + socWindow);
+  if (!alive()) return;
+  const t = d.tradestie, b = d.bluesky, src = socSource === 'tradestie' ? t : b,
+    isBlue = socSource === 'bluesky';
+  let rows = [...src.rows];
+  if (socSort === 'growth') rows.sort((a,c) => isBlue ?
+    (Number(c.new) - Number(a.new) || (c.growth_pct ?? -Infinity) - (a.growth_pct ?? -Infinity) || c.mentions-a.mentions) :
+    (c.growth_pct ?? -Infinity) - (a.growth_pct ?? -Infinity) || (c.new_mentions ?? -Infinity) - (a.new_mentions ?? -Infinity) || c.mentions-a.mentions);
+  if (socSort === 'bullish') rows.sort((a,c) => (isBlue ? c.bullish_pct ?? -Infinity : c.score ?? -Infinity) - (isBlue ? a.bullish_pct ?? -Infinity : a.score ?? -Infinity) || c.mentions-a.mentions);
+  if (socSort === 'bearish') rows.sort((a,c) => (isBlue ? c.bearish_pct ?? -Infinity : -(c.score ?? Infinity)) - (isBlue ? a.bearish_pct ?? -Infinity : -(a.score ?? Infinity)) || c.mentions-a.mentions);
+  const control = (key, name, data, about) => `<div class="soc-provider"><b>${name}</b><span class="dim">${esc(data.status)}${data.enabled && data.stale ? ' · partial / stale' : ''}</span><small>${about}</small><small>Last data: ${socialTime(data.last_success)}</small><button class="btn" data-social-toggle="${key}" data-enabled="${!data.enabled}">${data.enabled ? 'Stop' : 'Start'} source</button></div>`;
+  const tabs = [['tradestie','Reddit · Tradestie'], ['bluesky','Bluesky']].map(([key,title]) => `<button class="btn" data-social-source="${key}" aria-pressed="${socSource===key}">${title}</button>`).join('');
+  const sort = [['mentions','Most discussed'], ['growth','Fastest rising'], ['bullish','Most bullish'], ['bearish','Most bearish']].map(([key,title]) => `<button class="btn" data-social-sort="${key}" aria-pressed="${socSort===key}">${title}</button>`).join('');
+  const windows = [[900,'15 min'],[3600,'1 h'],[86400,'24 h']].map(([key,title]) => `<button class="btn" data-social-window="${key}" aria-pressed="${socWindow===key}">${title}</button>`).join('');
+  const item = rows.find(r => r.ticker === socSelected);
+  const cards = rows.map(r => {
+    const growth = isBlue ? r.new ? 'NEW' : socialPercent(r.growth_pct) : r.new_mentions == null ? '—' : '+' + fmt(r.new_mentions,0) + (r.growth_pct == null ? '' : ' ('+pct(r.growth_pct)+')');
+    const sentiment = isBlue ? `<span class="up">${socialPercent(r.bullish_pct)}</span> / <span class="down">${socialPercent(r.bearish_pct)}</span> / ${socialPercent(r.unclear_pct)}` : `<span class="${tone(r.score)}">${esc(r.polarity)} ${r.score == null ? '—' : signed(r.score,3)}</span>`;
+    return `<tr><td data-label="Ticker"><button class="linkish tk" data-social-detail="${esc(r.ticker)}">${esc(r.ticker)}</button></td><td data-label="Mentions">${fmt(r.mentions,0)}</td><td data-label="${isBlue?'Growth':'New / growth'}">${growth}</td><td data-label="${isBlue?'Bull / Bear / Unclear':'Polarity'}">${sentiment}</td><td data-label="Sample">${esc(r.sample)}${isBlue ? ' · '+fmt(r.authors,0)+' authors' : ''}</td></tr>`;
+  }).join('');
+  const detail = item ? `<section class="soc-detail"><h2>${esc(item.ticker)} · social sample</h2><p>${isBlue ? `${fmt(item.mentions,0)} deduplicated cashtag posts from ${fmt(item.authors,0)} authors; explicit bullish cues ${fmt(item.bullish,0)}, bearish cues ${fmt(item.bearish,0)}, unresolved ${fmt(item.unclear,0)}. This is not a verified security mapping or a full sentiment model.` : `${fmt(item.mentions,0)} reported comments for the requested date. Provider label: ${esc(item.polarity)}. Its polarity score is not a share of bullish or bearish comments.`}</p><p><a href="${isBlue ? 'https://bsky.app/search?q='+encodeURIComponent('$'+item.ticker) : 'https://tradestie.com/apps/reddit/wallstreetbets/'}" target="_blank" rel="noopener noreferrer">Inspect source discussions</a> · ${isBlue?'Bluesky search':'Tradestie dashboard'}</p><p class="note">Underlying reasons cannot be inferred from aggregate counts alone. Social chatter is not verified news or a prediction.</p></section>` : '';
+  const fallback = !src.enabled ? 'Start this free source to begin receiving real data.' : src.stale ? 'Waiting for source data or connection. No-data does not mean zero discussion.' : 'No qualifying ticker observations returned in this sample.';
+  view.innerHTML = `<div class="top"><div><h1>Social Radar <small class="dim">PILOT</small></h1><p>Social discussion, not news or investment signals.</p></div></div>
+    <div class="soc-providers">${control('tradestie','Tradestie · Reddit',t,'WallStreetBets daily counts · 15-minute polling')}${control('bluesky','Bluesky',b,'Live explicit cashtags · local processing')}</div>
+    <p class="note soc-state">X / Stocktwits: not connected. Free sources are opt-in; samples stay in memory.</p>
+    <div class="bar">${tabs}</div><div class="bar">${sort}</div>${isBlue ? '<div class="bar">'+windows+'</div>' : ''}
+    <p class="note">${isBlue ? `Observed since ${socialTime(b.observed_since)} · ${b.complete?'Full local window':'Partial window'} · ${b.comparable?'Previous window comparable':'Growth needs two complete windows'}${b.capped?' · Memory cap reached':''}. Explicit directional words only; unresolved posts included in denominator. Percentages hidden below 20 posts / 10 authors or incomplete coverage.` : `Requested date: ${esc(t.date || '—')} (New York). Daily cumulative comments; polarity is a score, not a percentage. Growth needs three same-date snapshots and at least five comments in each interval.`}</p>
+    ${src.stale && src.enabled && rows.length?'<p class="note">Showing last known or partial sample; not live coverage.</p>':''}
+    ${rows.length ? `<table class="soc-table"><thead><tr><th>Ticker candidate</th><th>Mentions</th><th>${isBlue?'Growth vs prior':'New / growth'}</th><th>${isBlue?'Bull / Bear / Unclear':'Provider polarity'}</th><th>Sample</th></tr></thead><tbody>${cards}</tbody></table>` : `<p class="empty">${fallback}</p>`}
+    ${detail}<p class="note">Source: <a href="https://tradestie.com/apps/reddit/api/" target="_blank" rel="noopener noreferrer">Tradestie</a> and <a href="https://bsky.network/docs/jetstream/" target="_blank" rel="noopener noreferrer">Bluesky Jetstream</a>. Never combine overlapping counts or infer prices from these samples. Sources run until stopped or the terminal closes; no paid API or account is required for these two providers.</p>`;
 }
 
 // ---------- news and research
@@ -1424,7 +1462,7 @@ async function showSql() {
   };
 }
 async function showHelp() {
-  const what = { PORT: 'All your positions, cash and money market funds, with totals. Bring in a file from your bank, add purchases by hand, or try a famous example', DIV: 'Dividends received, announced and expected from your positions', SINC: 'What moved your portfolio while you were away, with currency effects and your own purchases and sales apart', SET: 'Order, hide, first page, time zone, clocks and version', HOUR: 'When the New York Stock Exchange is open or closed, day by day', PIE: 'Your whole portfolio in pie charts, with every company inside your funds', MON: 'Up to 12 charts moving at once', NEWS: 'News by topic, with search and a switch for every source', SRCH: 'Search companies, news and SEC documents for any words', HEAT: 'The US market at a glance', RULE: 'How far each share is from 60% below its all-time high', GP: 'Price chart, with candles from 1 minute to 1 month and optional marks for trades, earnings, filings and news', DES: 'What the company does and its key numbers', FA: 'Income, balance sheet and cash flow', CF: 'Official documents filed with the SEC', INS: 'Managers buying or selling their own shares', CN: 'Latest headlines about one company', MOV: 'Biggest rises and falls in the latest US session', SCR: 'Find shares by size, price, fall, growth and more', COMP: 'Several companies on one chart, side by side', HOLD: 'What Berkshire and others own, and what they bought or sold', ECO: 'Coming results and economic data', VOL: 'How nervous the markets are, and how far your shares are expected to move', IV: 'How far options expect one share or index to move, by date', ALRT: 'A sound and a notification when a price is reached', SQL: 'Query the saved data', IMPH: 'How to prepare a file from your bank, by hand or with your AI' };
+  const what = { PORT: 'All your positions, cash and money market funds, with totals. Bring in a file from your bank, add purchases by hand, or try a famous example', DIV: 'Dividends received, announced and expected from your positions', SINC: 'What moved your portfolio while you were away, with currency effects and your own purchases and sales apart', SET: 'Order, hide, first page, time zone, clocks and version', HOUR: 'When the New York Stock Exchange is open or closed, day by day', PIE: 'Your whole portfolio in pie charts, with every company inside your funds', MON: 'Up to 12 charts moving at once', NEWS: 'News by topic, with search and a switch for every source', SOC: 'Opt-in social discussion samples, volume, direction and source coverage', SRCH: 'Search companies, news and SEC documents for any words', HEAT: 'The US market at a glance', RULE: 'How far each share is from 60% below its all-time high', GP: 'Price chart, with candles from 1 minute to 1 month and optional marks for trades, earnings, filings and news', DES: 'What the company does and its key numbers', FA: 'Income, balance sheet and cash flow', CF: 'Official documents filed with the SEC', INS: 'Managers buying or selling their own shares', CN: 'Latest headlines about one company', MOV: 'Biggest rises and falls in the latest US session', SCR: 'Find shares by size, price, fall, growth and more', COMP: 'Several companies on one chart, side by side', HOLD: 'What Berkshire and others own, and what they bought or sold', ECO: 'Coming results and economic data', VOL: 'How nervous the markets are, and how far your shares are expected to move', IV: 'How far options expect one share or index to move, by date', ALRT: 'A sound and a notification when a price is reached', SQL: 'Query the saved data', IMPH: 'How to prepare a file from your bank, by hand or with your AI' };
   view.innerHTML = `<h1>How to use it</h1><p class="text" style="margin:8px 0 14px">Press / to jump to the command line. Type a company name and choose it, or type a symbol and a function together, such as <b>IONQ INS</b>. For a search, start with the function: <b>SRCH solid state battery</b> or <b>COMP NVDA INTC</b>. Click any symbol to open its chart.</p>
     <table><thead><tr><th>Function</th><th>What it shows</th><th>Try it</th></tr></thead><tbody>${Object.entries(what).map(([k, t]) => `<tr><td><b>${k}</b></td><td>${t}</td><td><button class="linkish" data-go="${FN[k].sym ? 'NVDA ' : ''}${k}">${FN[k].sym ? 'NVDA ' : ''}${k}</button></td></tr>`).join('')}</tbody></table>`;
 }
@@ -1796,6 +1834,17 @@ $('#command').onsubmit = e => { e.preventDefault(); asked++; clearTimeout(timer)
 document.addEventListener('keydown', e => { if (e.key === '/' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); cmd.focus(); } });
 document.addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
+  if (d.socialToggle && state.fn === 'SOC') {
+    b.disabled = true;
+    try { await api('social/source', {source:d.socialToggle,enabled:d.enabled==='true'}); }
+    catch (e) { alert(e.message); }
+    if (state.fn === 'SOC') render(true);
+    return;
+  }
+  if (d.socialSource && state.fn === 'SOC') { socSource=d.socialSource; socSelected=null; render(true); return; }
+  if (d.socialWindow && state.fn === 'SOC') { socWindow=Number(d.socialWindow); render(true); return; }
+  if (d.socialSort && state.fn === 'SOC') { socSort=d.socialSort; render(true); return; }
+  if (d.socialDetail && state.fn === 'SOC') { socSelected=d.socialDetail; render(true); return; }
   if (d.peek) return togglePeek(b);
   if (d.resetWidth && state.fn === 'SET') { setWidth(d.resetWidth, DEFAULTS[d.resetWidth+'W']); return; }
   if (d.mark) { flip(prefs.marks, d.mark); savePrefs(); const y = view.scrollTop; await render(state.fn !== 'GP'); view.scrollTop = y; return; }

@@ -16,7 +16,7 @@ Open the desktop shortcut for the app window or run `START.bat` for the browser 
 | Area | Page codes |
 | --- | --- |
 | Markets | `MON` live wall, `HEAT` market map, `MOV` movers, `HOUR` NYSE hours, `ECO` calendar |
-| News | `NEWS` headlines by topic and source, `CN` company news |
+| News | `NEWS` headlines by topic and source, `CN` company news, `SOC` optional social samples (draft pilot) |
 | Charts | `GP` candles from one minute to one month, `COMP` comparison across companies |
 | Volatility | `VOL` indices and tracked holdings, `IV` implied volatility and expected ranges |
 | Companies | `DES` profile, `FA` financial statements, `CF` SEC filings, `INS` insider trades |
@@ -26,6 +26,8 @@ Open the desktop shortcut for the app window or run `START.bat` for the browser 
 In `GP`, enable **My trades**, **Earnings**, **Filings** or **News** to mark events on the chart. Select a mark to see its source.
 
 **STREAM** describes the connection. A trade can still be old, especially outside market hours. **DLY** marks delayed futures. Commodity funds show the USD price of one share, which can move differently from spot prices or futures. If Yahoo limits requests, wait a minute before reloading the market map or screener.
+
+In the draft pilot, `SOC` shows separate Reddit aggregate and Bluesky samples. Both providers are off at startup and require an explicit Start action. Stop clears the provider sample. The counts and polarity describe only the source sample, not the whole market or expected prices. See [Social Radar](SOCIAL_RADAR.md).
 
 ## Phone access
 

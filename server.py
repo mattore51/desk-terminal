@@ -56,7 +56,7 @@ import dividends
 import english
 import updater
 import volatility
-from desk import examples, importer, marks, nyse, research, since, xray
+from desk import examples, importer, marks, nyse, research, since, social_radar, xray
 from desk.live import Hub
 
 for name in ("yfinance", "edgar", "httpx"):
@@ -1229,6 +1229,29 @@ def tag(items):
         if hits:
             n["symbols"] = sorted({*n["symbols"], *hits})
     return items
+
+
+# Social data is opt-in and separate from NEWS and portfolio.
+RADAR = social_radar.Radar()
+
+
+@app.get("/api/social/overview")
+def social_overview(window: int = 3600):
+    try:
+        return RADAR.overview(window)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+
+
+@app.post("/api/social/source")
+def social_source(body: dict = Body()):
+    try:
+        RADAR.set_enabled(body.get("source"), body.get("enabled"))
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    except RuntimeError as exc:
+        raise HTTPException(409, str(exc))
+    return RADAR.overview()
 
 
 @app.get("/api/topic/{name}")
