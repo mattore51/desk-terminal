@@ -259,7 +259,10 @@ function dropChart() { active = null; if (chart) { chart.remove(); chart = null;
 const chg = q => `${signed(q.change, Math.abs(q.price) < 10 ? 3 : 2)} (${pct(q.pct)})`;
 // The price change over the period picked on the chart, measured from the close before it.
 const sinceQuote = (price, base) => ({ price, change: price - base, pct: (price / base - 1) * 100 });
-const periodChange = (price, p) => `${chg(sinceQuote(price, p.base))} <span class="dim">${p.range}, since ${day(p.since)}</span>`;
+const periodChange = (price, p) => {
+  const q = sinceQuote(price, p.base);
+  return `<span class="fig"><b class="move">${q.pct > 0 ? '▲ ' : q.pct < 0 ? '▼ ' : ''}${fmt(Math.abs(q.pct))}%</b><span>${signed(q.change, Math.abs(q.price) < 10 ? 3 : 2)}</span></span> <span class="dim">${PERIODS[p.range]}, since ${day(p.since)}</span>`;
+};
 const totalChange = (price, p) => `<span class="dim">With dividends</span> <span class="${tone(price + p.dividends - p.base)}">${pct(((price + p.dividends) / p.base - 1) * 100)}</span>`;
 const peekButton = s => prefs.peek ? `<button class="btn peek" data-peek="${esc(s)}" aria-expanded="false" aria-controls="peek">Details ▾</button>` : '';
 async function heading(extra = '', period = null) {
@@ -366,6 +369,7 @@ const FITS = {  // the sizes that the data source has for each period, the same 
 };
 const NORMAL = { LIVE: '1m', '1D': '5m', '5D': '15m', '1M': '1h' };  // what Auto means, one day elsewhere
 const RANGES = { 'LIVE': 0, '1D': 0, '5D': 0, '1M': 31, '6M': 182, 'YTD': -1, '1Y': 365, '5Y': 1826, 'MAX': 99999 };
+const PERIODS = { LIVE: 'Live', '1D': '1 day', '5D': '5 days', '1M': '1 month', '6M': '6 months', YTD: 'Year to date', '1Y': '1 year', '5Y': '5 years', MAX: 'All history' };
 let refill = null;
 const chartUrl = () => `chart/${encodeURIComponent(state.symbol)}?range=${range}&candle=${size}&tz=${encodeURIComponent(prefs.tz)}`;
 function pickRange(r) { range = r; if (size !== 'auto' && !FITS[r].includes(size)) size = 'auto'; store.set('range2', range); store.set('candle', size); }
@@ -384,8 +388,8 @@ async function showChart(alive, quiet) {
   if (!alive()) return;
   dropChart(); refill = null;
   const unit = { '1w': 'week', '1mo': 'month' }[d.size] || 'day';
-  const bar = `<div class="bar periods" role="group" aria-label="Time range">${Object.keys(RANGES).map(r => `<button class="btn" data-range="${r}" aria-pressed="${r === range}">${r}</button>`).join('')}</div>
-    <div class="chartTools"><div class="bar sizes" role="group" aria-label="Candle size"><span class="dim">Candle</span>${Object.entries(SIZES).map(([k, n]) => `<button class="btn ${k === 'auto' || FITS[range].includes(k) ? '' : 'far'}" data-size="${k}" aria-pressed="${k === size}"${k === 'auto' || FITS[range].includes(k) ? '' : ' title="Changes the period too"'}>${n}</button>`).join('')}</div></div>`;
+  const pick = (name, label, options, chosen) => `<label>${label}<select data-pick="${name}">${options.map(([k, n]) => `<option value="${k}"${k === chosen ? ' selected' : ''}>${n}</option>`).join('')}</select></label>`;
+  const bar = `<div class="bar chartTools">${pick('range', 'Period', Object.entries(PERIODS), range)}${pick('size', 'Candle', Object.entries(SIZES).map(([k, n]) => [k, k === 'auto' || FITS[range].includes(k) ? n : `${n} (changes period)`]), size)}</div>`;
   if (d instanceof Error) { view.innerHTML = head + bar + `<p class="empty">${esc(d.message)}</p>`; return; }
   view.innerHTML = head + bar + '<div id="chart"></div>' + (prefs.marks.length ? '<div id="events"></div>' : '') + (d.intraday ? `<p class="note">One candle is ${SIZES[size === 'auto' ? NORMAL[range] : size]}. ${range === 'LIVE' ? 'Includes trading before and after hours. The last candle moves with every price. ' : ''}Times are ${zoneName()}.</p>`
     : `<p class="note"><span style="color:var(--blue)">Blue: 50-${unit} average.</span> <span style="color:#c792ea">Violet: 200-${unit} average.</span> All-time high ${px(d.ath)} on ${day(d.ath_date)}. The −60% level is ${px(d.ath * .4)}.</p>`);
@@ -1804,7 +1808,7 @@ document.addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
   if (d.peek) return togglePeek(b);
   if (d.resetWidth && state.fn === 'SET') { setWidth(d.resetWidth, DEFAULTS[d.resetWidth+'W']); return; }
-  if (d.range || d.size || d.span || d.group) b.parentElement.querySelectorAll('[aria-pressed]').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+  if (d.span || d.group) b.parentElement.querySelectorAll('[aria-pressed]').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
   if (d.mark) { flip(prefs.marks, d.mark); savePrefs(); const y = view.scrollTop; await render(true); view.scrollTop = y; return; }
   if (d.optional) {
     flip(prefs.panelsOff,d.optional);
@@ -1845,8 +1849,6 @@ document.addEventListener('click', async e => {
   else if (d.copyprompt) copyPrompt();
   else if (d.restore) { if (confirm('Swap the present portfolio and watchlist with the last saved copy? The present one is saved in its place.')) { await api('portfolio/restore', {}); held = new Set(); await loadBoard(); await render(); loadNews(); } }
   else if (d.setTab) { setTab = d.setTab; pane = ''; if (setTab === 'news') sources = (await api('ui').catch(() => ({ sources }))).sources; go('SET'); }
-  else if (d.range) { pickRange(d.range); render(); }
-  else if (d.size) { pickSize(d.size); render(); }
   else if (d.exyears) {
     store.set('exyears', +d.exyears);
     const on = !$('#demo').hidden && exampleOn;
@@ -1889,6 +1891,11 @@ document.addEventListener('click', async e => {
 });
 
 document.addEventListener('submit', e => { const f = e.target.dataset?.find; if (f) { e.preventDefault(); go(f, state.symbol, e.target.q.value.trim()); } });
+document.addEventListener('change', async e => {
+  const name = e.target.dataset?.pick; if (!name) return;
+  (name === 'range' ? pickRange : pickSize)(e.target.value);
+  await render(); $(`[data-pick="${name}"]`)?.focus({ preventScroll: true });  // the keyboard stays on the same menu
+});
 document.addEventListener('change', e => { const k = e.target.dataset?.sec; if (k) { sec[k] = k === 'days' ? +e.target.value : e.target.value; secPart(() => state.fn === 'SRCH', state.query); } });
 
 document.addEventListener('change', async e => {

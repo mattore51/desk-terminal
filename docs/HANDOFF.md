@@ -9,7 +9,7 @@ Start at the [project README](../README.md) for installation and the [user guide
 Linux checks covered Python and JavaScript syntax, 59 unit tests, all 28 pages at desktop and phone widths, and streaming quotes. SEC pages stopped at the contact prompt. Local ZIP simulations from v2.5.0 and the previous 2.17.0 layout preserved positions, preferences and watchlists. Syntax errors were rejected and failed starts rolled back. A simulated Tailscale CLI produced the setup QR code. The Windows desktop window, shortcuts and a real Tailscale connection still need hands-on testing.
 
 ## 2.19.0 (chart page, asked by the owner on 2026-12-28; not yet approved for merge)
-No full blanking on button presses (`render` in `static/app.js`, class `busy`), desktop columns for the price figures, centred chart controls, event buttons moved out of `GP` (still in Customize). 2.18.0 is pull request 28: whoever merges second keeps 2.19.0 or higher and may meet small conflicts in `VERSION`, `CHANGELOG.md` and this file.
+No full blanking on button presses (`render` in `static/app.js`, class `busy`), desktop columns for the price figures, dropdowns for period and candle, larger period percentage, event buttons moved out of `GP` (still in Customize). 2.18.0 is pull request 28: whoever merges second keeps 2.19.0 or higher and may meet small conflicts in `VERSION`, `CHANGELOG.md` and this file.
 Tested on Linux with live data at desktop and phone width, and an update from 2.17.0. Not tested: Windows, the phone through Tailscale.
 
 ## Status
