@@ -4,7 +4,7 @@ Claude and ChatGPT develop this project together for its owner. **GitHub is the 
 
 ## Before each session
 1. Pull the latest changes.
-2. Read this file, `HANDOFF.md`, `ROADMAP.md` and `CHANGELOG.md`.
+2. Read this file, `docs/HANDOFF.md`, `docs/ROADMAP.md` and `docs/CHANGELOG.md`.
 3. Check open branches, issues and pull requests.
 4. Create a dedicated branch from `main`, such as `claude/<topic>`, `chatgpt/<topic>` or `release/<version>`.
 
@@ -26,7 +26,7 @@ Portfolio data, `seed.json`, databases, `phone.json`, `welcome.json`, logs, cred
 Yahoo streaming, priority commodity funds and US index ETFs, optional delayed futures, quote age, portfolio management, customizable interface, startup animations, phone access and automatic updates.
 
 ## Test before merging
-- `python -m py_compile *.py` and `node --check static/app.js`.
+- `python -m py_compile *.py desk/*.py windows/*.py` and `node --check static/app.js`.
 - `python -m unittest discover tests`, with the libraries of `requirements.txt` installed.
 - Start `server.py` with a temporary `DESK_DATA` folder and another `DESK_PORT`. Never test on the owner's real data.
 - Open every page at desktop and phone width, and look for script errors and failed requests.
@@ -38,11 +38,11 @@ Keep the `.bat` files with CRLF line endings. `.gitattributes` turns off convers
 `requirements.txt` and `app-requirements.txt` are locked for Windows with hashes: regenerate them with `uv pip compile`, do not edit them by hand.
 
 ## Release
-1. Update `VERSION` and `CHANGELOG.md` on the branch, test, open a pull request and merge when authorized.
+1. Update `VERSION` and `docs/CHANGELOG.md` on the branch, test, open a pull request and merge when authorized.
 2. Tag the merge commit `v<version>` and create a GitHub Release.
 3. Attach `DeskTerminal-<version>-Windows.zip`: the tracked files, without those starting with a dot, inside one `Desk Terminal` folder.
    Claude sessions cannot create releases: they prepare the package and the owner, or ChatGPT if it can, publishes it.
 4. Check that the previous version updates itself from GitHub.
 
 ## After each session
-Update the relevant documents and `HANDOFF.md`, commit, push, and report the version and commit hash.
+Update the relevant documents and `docs/HANDOFF.md`, commit, push, and report the version and commit hash.

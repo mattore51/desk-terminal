@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 FOLDER = tempfile.TemporaryDirectory()
 os.environ["DESK_DATA"] = os.environ.get("DESK_TEST_DATA") or FOLDER.name
-import importer  # noqa: E402
+from desk import importer  # noqa: E402
 import server  # noqa: E402
 
 ISIN = "US67066G1040"
