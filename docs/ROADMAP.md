@@ -5,8 +5,8 @@ Priorities, not promises. The owner decides what is built. Move finished items t
 ## Now
 - Review the Home draft with the owner before merging or assigning a release version. See [handoff](HANDOFF.md#home-review).
   1. Check both first pages, existing preferences and the phone’s compact portfolio strip.
-  2. Review section order, optional watchlist and the default US rankings on a small phone.
-  3. Try Stock with two symbols, then switch between grouped and individual buttons.
+  2. Check the first three movers in portrait, rotate the phone and change the order under Edit Home. Reload to verify it.
+  3. Compare tapping a mover with using its three dots. Check the two-column Stock menu, temporary company news and return to the original symbol.
   4. Check the timeline around the overnight transition, short days and holidays against the relevant venue.
   5. Bring the agreed behavior to the separate Android work and verify the preference round trip.
 

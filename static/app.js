@@ -89,7 +89,8 @@ function spark(a, up, style) {
   }
   return '<svg class="spark" viewBox="0 0 46 16" aria-hidden="true" style="color:' + colour + '">' + shape + '</svg>';
 }
-const small = matchMedia('(max-width: 820px)');
+// Keep landscape phones on the same layout and startup preferences.
+const small = matchMedia('(max-width:820px), (pointer:coarse) and (max-width:980px) and (max-height:520px)');
 const desktopPrompt = cmd.placeholder;
 const wait = t => `<p class="wait">${t}</p>`;
 const symBtn = (s, fn = 'GP') => `<button class="linkish tk" data-go="${esc(s)} ${fn}">${esc(code(s))}</button>`;
@@ -251,35 +252,53 @@ let pane = '', active = null, turn = 0, chart = null, held = new Set(), board = 
 const directory = $('#directory');
 let primary = null;
 const selection = () => primary || state.symbol;
-function showDirectory(group) {
+function showDirectory(group, symbol = state.symbol, name = '') {
   const stock = group === 'Stock';
   const pages = visiblePages().filter(k => groupOf(k) === group);
-  const links = keys => `<div class="pageLinks">${keys.map(k => `<button class="btn" data-fn="${k}" ${k === state.fn ? 'aria-current="page"' : ''}><b>${k}</b>${FN[k].name}</button>`).join('')}</div>`;
-  directory.innerHTML = `<div class="bar"><h1 id="dirTitle">${stock ? 'Stock · ' + esc(code(state.symbol)) : group}</h1><button class="btn" data-dismiss="1" aria-label="Close menu">✕</button></div>`
-    + (stock ? `<form id="lookup"><input aria-label="Other symbol or company" placeholder="Other symbol or company" required maxlength="60" autocomplete="off"><button class="btn">Find</button></form>
-      <div id="matches" role="status"></div>
-      <div class="bar">${primary ? `<button class="btn" data-inspect="${esc(primary)}">Back to ${esc(code(primary))}</button>` : ''}
-      ${[...new Set([...(board?.watchlist || []), ...(board?.portfolio || [])].map(r => r.symbol))].filter(s => ![primary,state.symbol].includes(s)).slice(0,5).map(s => `<button class="linkish tk" data-inspect="${esc(s)}">${esc(code(s))}</button>`).join('')}</div>
-      <p class="note">Explore another symbol here. Your selection stays on ${esc(code(selection()))}.</p>` : '')
-    + (stock ? ['Stock','Company'].map((title,i) => {
+  const target = stock && symbol !== state.symbol ? `data-inspect="${esc(symbol)}"` : '';
+  const links = keys => `<div class="pageLinks">${keys.map(k => `<button class="btn" data-fn="${k}" ${target} ${!target && k === state.fn ? 'aria-current="page"' : ''}><b>${k}</b>${FN[k].name}</button>`).join('')}</div>`;
+  const known = [...(board?.watchlist || []), ...(board?.portfolio || [])];
+  const company = nameOf(symbol, name || known.find(r => r.symbol === symbol)?.label);
+  const others = [...new Set(known.map(r => r.symbol))].filter(s => ![selection(),symbol].includes(s)).slice(0,5);
+  const title = stock ? esc(code(symbol)) + (company ? `<small>${esc(company)}</small>` : ' · Stock') : group;
+  directory.innerHTML = `<div class="dirHeading"><h1 id="dirTitle">${title}</h1><button class="btn" data-dismiss="1" aria-label="Close menu">✕</button></div>`
+    + (stock ? `<div class="stockDirectory"><div><p class="dirHint">${symbol === selection() ? 'Selected symbol' : 'Preview · keeping ' + esc(code(selection()))}</p>`
+      + ['Stock','Company'].map((title,i) => {
         const part = pages.filter(k => ['GP','IV'].includes(k) === (i === 0));
         return part.length ? `<h2>${title}</h2>` + links(part) : '';
-      }).join('') : links(pages))
+      }).join('')
+      + `</div><div><h2>Explore another symbol</h2>
+      <form id="lookup"><input type="search" aria-label="Other symbol or company" placeholder="Symbol or company" required maxlength="60" autocomplete="off" spellcheck="false"><button class="btn">Find</button></form>
+      <div id="matches" role="status"></div>
+      <div class="quickSymbols">${primary ? `<button class="btn" data-inspect="${esc(primary)}">Back to ${esc(code(primary))}</button>` : ''}
+      ${others.map(s => `<button class="btn tk" data-inspect="${esc(s)}">${esc(code(s))}</button>`).join('')}</div></div></div>` : links(pages))
     + '<button class="linkish" data-set-tab="menu">Customize menu</button>';
   if (!directory.open) directory.showModal();
+  directory.scrollTop = 0;
   if (!stock) return;
   const form = $('#lookup'), results = $('#matches');
+  const input = $('input', form);
+  input.oninput = () => { results.textContent = ''; };
   form.onsubmit = async e => {
     e.preventDefault();
-    const q = $('input', form).value.trim();
+    const q = input.value.trim();
     if (!q) return;
     results.textContent = 'Searching…';
     $('button', form).disabled = true;
     try {
       const found = await api('search?q=' + encodeURIComponent(q));
+      if (input.value.trim() !== q) return;
       results.innerHTML = found.map(r => `<button data-inspect="${esc(r.symbol)}"><b>${esc(code(r.symbol))}</b> ${esc(nameOf(r.symbol,r.name))} · ${esc(r.exchange)}</button>`).join('') || 'No matches.';
-    } catch (e) { results.textContent = e.message; }
-    finally { $('button', form).disabled = false; }
+    } catch (e) {
+      if (input.value.trim() === q) results.textContent = e.message;
+    }
+    finally {
+      $('button', form).disabled = false;
+      if (directory.open && results.isConnected && input.value.trim() === q) {
+        input.blur();
+        (results.firstElementChild || results).scrollIntoView({block:'nearest'});
+      }
+    }
   };
 }
 directory.addEventListener('click', e => {
@@ -1204,7 +1223,11 @@ async function showCompanyNews(alive) {
 
 // ---------- Home. A slow or missing feed only affects its own section.
 const cards = { balance:'Portfolio', sessions:'US trading hours', funds:'US index ETFs', moves:'US movers', headlines:'Headlines', watch:'Watchlist' };
-const cardOrder = device => arrange(Object.keys(cards), prefs[device + 'Cards']);
+function cardOrder(device) {
+  const order = prefs[device + 'Cards'];
+  const first = device === 'phone' ? ['balance','sessions','moves'] : [];
+  return arrange(Object.keys(cards), order.length ? order : first);
+}
 const homeDevice = () => small.matches ? 'phone' : 'desktop';
 const homeCards = () => cardOrder(homeDevice()).filter(k => !prefs[homeDevice() + 'Off'].includes(k));
 const cardList = device => ({
@@ -1235,6 +1258,19 @@ function paintHomeQuotes() {
       }).join('') + '</div>' + (rows.length ? '' : '<p class="dim">No symbols to show.</p>');
   }
 }
+function moverRow(r, active) {
+  const symbol = esc(r.symbol), label = esc(code(r.symbol));
+  const company = esc(nameOf(r.symbol, r.name));
+  const volume = active && r.volume != null ? `<small class="tradeVolume">Vol ${big(r.volume)}</small>` : '';
+  return `<div class="moveRow">
+    <button class="mover" data-go="${symbol} GP">
+      <span class="moveName"><b class="tk">${label}</b><small>${company}</small></span>
+      <span class="movePrice">${r.price == null ? '–' : '$' + px(r.price)}${volume}</span>
+      <span class="moveChange ${tone(r.pct)}">${pct(r.pct)}</span>
+    </button>
+    <button class="stockMenu" aria-label="Stock and company pages for ${symbol}" aria-haspopup="dialog" data-stock="${symbol}" data-company="${company}">•••</button>
+  </div>`;
+}
 function paintMovers() {
   const box = $('#home-moves');
   if (!box) return;
@@ -1242,9 +1278,8 @@ function paintMovers() {
   const tabs = groups.map((g,i) => `<button class="btn" data-movers="${i}" aria-pressed="${i === moverTab}">${esc(g.title)}</button>`).join('');
   box.innerHTML = cardTitle('US movers · last session', 'MOV', 'See all')
     + `<div class="moveTabs">${tabs}</div><div class="moveGroups">${groups.map((g,i) =>
-      `<div class="${i === moverTab ? 'picked' : ''}"><h3>${esc(g.title)}</h3>${g.rows.slice(0,5).map(r =>
-        `<button class="mover" data-go="${esc(r.symbol)} GP"><b class="tk">${esc(code(r.symbol))}</b><span class="${tone(r.pct)}">${pct(r.pct)}</span>
-        <small>${esc(nameOf(r.symbol, r.name))}</small><small>${r.price == null ? '–' : '$' + px(r.price)}</small></button>`).join('') || '<p class="dim">Unavailable</p>'}</div>`
+      `<div class="${i === moverTab ? 'picked' : ''}"><h3>${esc(g.title)}</h3>${g.rows.slice(0,small.matches ? 3 : 5).map(r =>
+        moverRow(r, g.title === 'Most active')).join('') || '<p class="dim">Unavailable</p>'}</div>`
     ).join('')}</div>` + (groups.length ? '<small class="dim">Yahoo Finance · quotes may be delayed</small>' : '<p class="dim">Rankings unavailable.</p>');
 }
 function paintHomeNews() {
@@ -1894,7 +1929,8 @@ async function showCustomize(alive) {
     home: ['Home', () => `<div class="bar"><button class="btn go" data-fn="HOME">View Home</button></div>
       <form class="edit">${startPages}</form>
       ${hint('Drag sections or use the arrows. Hidden sections keep their position.')}
-      <h2>Desktop Home</h2>${sorter('desktop')}<h2>Phone Home</h2>${sorter('phone')}`],
+      ${(small.matches ? ['phone','desktop'] : ['desktop','phone']).map(device =>
+        `<h2>${device === 'phone' ? 'Phone' : 'Desktop'} Home</h2>${sorter(device)}`).join('')}`],
     menu: ['Menu', () => `<h2>Pages in the menu</h2>${tick('groupMenu', 'Group related pages in one button')}${hint('The first visible page in each group sets its position. The symbol beside Search also opens Stock and Company.')}${hint('Drag or use the arrows. With grouping off, you can also drag the buttons in the menu itself. A hidden page still opens by typing its code.')}${sorter('menu')}`],
     prices: ['Prices column', () => `<h2>Quote timing</h2>
       <p class="note">US funds show dollars per share. Their returns can differ from spot prices and futures. UNG tracks US natural gas. DBA covers a basket of crops. For contracts, turn on Futures below.</p>
@@ -2030,10 +2066,16 @@ $('#command').onsubmit = e => { e.preventDefault(); asked++; clearTimeout(timer)
 document.addEventListener('keydown', e => { if (e.key === '/' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); cmd.focus(); } });
 document.addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
-  if (d.movers) { moverTab = +d.movers; paintMovers(); $('[data-movers="' + moverTab + '"]').focus({preventScroll:true}); return; }
+  if (d.movers) {
+    moverTab = +d.movers;
+    document.querySelectorAll('.moveTabs button').forEach((el,i) => el.setAttribute('aria-pressed', String(i === moverTab)));
+    document.querySelectorAll('.moveGroups > div').forEach((el,i) => el.classList.toggle('picked', i === moverTab));
+    return;
+  }
   if (d.dismiss) return directory.close();
   if (d.group) return showDirectory(d.group);
-  if (d.inspect) return go(FN[state.fn].sym ? state.fn : 'DES', d.inspect, '', true);
+  if (d.stock) return showDirectory('Stock', d.stock, d.company);
+  if (d.inspect) return go(d.fn || (FN[state.fn].sym ? state.fn : 'DES'), d.inspect, '', true);
   if (d.peek) return togglePeek(b);
   if (d.resetWidth && state.fn === 'SET') { setWidth(d.resetWidth, DEFAULTS[d.resetWidth+'W']); return; }
   if (d.mark) { flip(prefs.marks, d.mark); savePrefs(); const y = view.scrollTop; await render(state.fn !== 'GP'); view.scrollTop = y; return; }

@@ -11,7 +11,9 @@ HOME
 New installations open HOME. Earlier choices are kept. Customize > Home sets the first page
 and the order and visibility of each section separately for desktop and phone.
 The portfolio strip opens PORT. The eye hides amounts. Choose Gainers, Losers or Most active
-for the latest US session. The 23/5 timeline shows scheduled hours in New York time.
+for the latest US session. Phones show three movers before index ETFs by default.
+Tap a row for its chart or the three dots to explore it without changing your selection.
+See all opens the full rankings. The 23/5 timeline shows scheduled hours in New York time.
 Open HOUR for the calendar. Access to an extended session depends on your broker.
 Press the symbol beside Search for stock and company pages. Find another company there
 to browse it temporarily. Use the main search to change your selection.

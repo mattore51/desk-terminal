@@ -33,10 +33,10 @@ def check(browser):
     data = {
         "nyse": dict(sessions=sessions, sources={"2027": "calculated"}, days={}),
         "board": dict(markets=[dict(title="US index ETFs", rows=[dict(symbol="SPY", label="S&P 500")])],
-                      portfolio=[], watchlist=[], own=[]),
+                      portfolio=[], watchlist=[dict(symbol="SPY", label="S&P 500")], own=[]),
         "board-quotes": {"SPY": dict(symbol="SPY", price=100, pct=1)},
         "portfolio": dict(rows=[dict(symbol="TEST", value=800, day=20, cost=750)]),
-        "movers": [dict(title=name, rows=[dict(symbol="ABC", pct=2, price=15, name="Test")])
+        "movers": [dict(title=name, rows=[dict(symbol="MSFT", pct=2, price=15, name="Microsoft", volume=1200000)])
                    for name in ("Gainers", "Losers", "Most active")],
         "news": {"items": []},
         "dividends/MSFT": {"payments": []},
@@ -61,7 +61,7 @@ def check(browser):
             return route.fulfill(status=502, json={})
         return route.fulfill(json=data.get(key, {}))
 
-    page = browser.new_page(reduced_motion="reduce", viewport={"width": 390, "height": 844})
+    page = browser.new_page(reduced_motion="reduce", has_touch=True, viewport={"width": 390, "height": 844})
     page.set_default_timeout(5000)
     page.route("**/*", intercept)
     page.on("pageerror", lambda error: errors.append(error.stack))
@@ -71,6 +71,31 @@ def check(browser):
     assert "€800" in page.inner_text("#home-balance")
     assert "Regular" in page.inner_text("#home-sessions")
     assert page.is_visible("#home-headlines")
+    assert page.evaluate("homeCards().slice(0,4)") == ["balance", "sessions", "moves", "funds"]
+    page.wait_for_selector("#home-moves .mover")
+    for width, height in [(320, 640), (375, 667), (844, 390), (390, 844)]:
+        page.set_viewport_size(dict(width=width, height=height))
+        page.wait_for_function("small.matches && view.clientWidth === innerWidth")
+        assert page.evaluate("view.scrollWidth === view.clientWidth")
+        assert page.evaluate("document.querySelector('.mover').getBoundingClientRect().bottom <= view.getBoundingClientRect().bottom")
+        page.tap("#active")
+        assert page.evaluate("directory.scrollWidth === directory.clientWidth")
+        assert page.evaluate("Array.from(directory.querySelectorAll('button')).every(b => b.offsetHeight >= 44 && b.offsetWidth >= 44)")
+        if height > width:
+            assert page.evaluate("directory.scrollHeight === directory.clientHeight")
+        page.tap("[data-dismiss]")
+    page.tap('[data-movers="2"]')
+    assert "Vol 1.20M" in page.inner_text(".picked .movePrice")
+    page.tap(".picked .stockMenu")
+    assert "Microsoft" in page.inner_text("#dirTitle")
+    page.keyboard.press("Escape")
+    assert page.evaluate("[state.fn, state.symbol]") == ["HOME", "NVDA"]
+    page.tap(".picked .stockMenu")
+    page.tap('#directory [data-fn="CN"]')
+    assert page.evaluate("[selection(),state.symbol,state.fn]") == ["NVDA", "MSFT", "CN"]
+    assert page.evaluate("store.get('state', {symbol:'NVDA'}).symbol") == "NVDA"
+    page.tap('[data-tab="HOME"]')
+    assert page.evaluate("[state.symbol,state.fn]") == ["NVDA", "HOME"]
     page.click('[data-movers="1"]')
     assert page.is_visible(".moveGroups > div:nth-child(2)")
     page.click("#eye")
@@ -91,6 +116,8 @@ def check(browser):
     assert page.evaluate("tradingPhase([], Date.now()/1000)") is None
 
     page.click('#home [data-set-tab="home"]')
+    page.wait_for_selector('[data-list="phone"]')
+    assert page.evaluate("document.querySelector('#setbody [data-list]').dataset.list") == "phone"
     page.click('[data-list="phone"] [data-key="sessions"] [data-mv="-1"]')
     page.click('[data-list="phone"] [data-key="funds"] [data-hide]')
     page.select_option('[data-pref="home"]', "HELP")
