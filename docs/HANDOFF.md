@@ -2,6 +2,10 @@
 
 Last updated: 2026-12-28, by ChatGPT.
 
+## 2.18.0 (your own line below the all-time high, asked by the owner on 2026-12-28; not merged yet)
+`prefs.ruleDrop` (string, default `'60'`), `ruleDrop()` in `static/app.js` and `rule_drop()` in `server.py`. The Android build needs both halves: the static files and the two server changes (`/api/rule` and rule alerts).
+Tested on Linux: unit tests, RULE, daily chart, Customize and alerts in a browser at desktop and phone width, update from 2.17.0. Not tested: Windows, the phone through Tailscale.
+
 ## Repository layout (no version change)
 
 Start at the [project README](../README.md) for installation and the [user guide](README.md) for page codes. The [file map](ARCHITECTURE.md#files) covers the new layout. When bringing in open branches, apply edits to the files under `docs/`, `desk/` and `windows/` instead of restoring old paths. Preserve the paths required by older updaters and the three top-level launchers. The dependencies, `VERSION` and updater are unchanged.

@@ -2,6 +2,14 @@
 
 Newest first. The version number lives in `VERSION` and must be `MAJOR.MINOR.PATCH`.
 
+## 2.18.0 - 2026-12-28
+
+### Added
+- The −60% rule is now your own line: choose any percentage from 1 to 99 on `RULE`, under a daily chart or in Customize. It changes the line on the price charts, the `RULE` table and new rule alerts, and is shared by the computer and the phone. It stays at 60% until you change it; alerts already set keep their level.
+
+### Fixed
+- On `RULE`, the bar of a share already below the line was invisible.
+
 ## 2.17.0 - 2026-12-27
 
 ### Changed

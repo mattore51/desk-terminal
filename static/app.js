@@ -140,7 +140,11 @@ const OPTIONAL = ['Futures', 'US indices', 'Europe & Asia', 'Rates & FX'];
 const DEFAULTS = { quoteLayout: 1, phonePrices: true, home: 'PORT', tz: NEWYORK, clocks: [HERE_TZ], menu: [], menuOff: [], panels: [...FAST], panelsOff: [...OPTIONAL], rows: {}, rowsOff: [], tape: true, board: true, news: true, tabs: ['PORT', 'PIE', 'NEWS'], newsOff: [], newsSeen: [], newsPlan: 0,
   panelsOn: [], swap: false, boardW: 318, newsW: 350, greeting: 'Welcome', trader: 'Trader', boardPeriod: '1D', wallSymbols: [], wallCols: 'auto', mini: 'line', miniGroups: {}, qname: 'name', qspark: true, qprice: true, qpct: true,
   newsTopic: 'All', newsSource: true, newsTags: true, newsSize: 'normal',
-  tapeMode: 'panels', tapeSets: [], tapeOff: [], tapeOwn: [], tapeSpeed: 'normal', tapePrice: true, tapePct: true, colours: 'blue', qsub: 'other', names: {}, awayAfter: '30', dividendTax: '0', peek: true, hideAmounts: false, volOff: [], keepVol: true, marks: [] };
+  tapeMode: 'panels', tapeSets: [], tapeOff: [], tapeOwn: [], tapeSpeed: 'normal', tapePrice: true, tapePct: true, colours: 'blue', qsub: 'other', names: {}, awayAfter: '30', dividendTax: '0', peek: true, hideAmounts: false, ruleDrop: '60', volOff: [], keepVol: true, marks: [] };
+// The line below the all-time high that each person chooses; 60% until they change it.
+const ruleDrop = () => { const n = Number(String(prefs.ruleDrop).replace(',', '.')); return n >= 1 && n <= 99 ? n : 60; };
+const ruleName = () => `−${ruleDrop()}%`;
+const ruleForm = () => `<form class="edit ruleForm"><label>Your line: % below the all-time high<input data-pref="ruleDrop" inputmode="decimal" size="4" value="${ruleDrop()}"></label></form>`;
 const MINE = 'My portfolio';  // a panel that stays off until it is switched on
 let prefs = { ...DEFAULTS, ...store.get('prefs', {}) }, sources = [], sourceGroups = {}, topics = ['Markets'];
 const takePrefs = d => { const p = d.prefs || {}; for (const k in DEFAULTS) prefs[k] = p[k] != null && typeof p[k] === typeof DEFAULTS[k] && Array.isArray(p[k]) === Array.isArray(DEFAULTS[k]) ? p[k] : structuredClone(DEFAULTS[k]); try { new Date().toLocaleString('en-GB', { timeZone: prefs.tz }); } catch { prefs.tz = NEWYORK; } sources = d.sources; sourceGroups = d.groups;
@@ -164,6 +168,7 @@ const city = z => z === 'UTC' ? 'UTC' : z.split('/').pop().replace(/_/g, ' ');
 const zoneName = () => city(prefs.tz) + ' time';
 const PAGES = Object.keys(FN).filter(k => k !== 'SET');  // Customize has its own button, always visible
 function paintMenu() {
+  FN.RULE.name = `${ruleName()} rule`;
   $('#functions').innerHTML = arrange(PAGES, prefs.menu).filter(k => !prefs.menuOff.includes(k)).map(k => `<button data-fn="${k}" draggable="true" data-drag="menu" data-key="${k}"><b>${k}</b>${FN[k].name}</button>`).join('');
   const short = { PORT: 'Portfolio', PIE: 'Breakdown', NEWS: 'News' };
   $('#tabs').innerHTML = [...prefs.tabs.filter(k => FN[k]).slice(0, 3).map(k => `<button data-tab="${k}">${short[k] || FN[k].name}</button>`), '<button data-tab="board">Prices</button><button data-tab="menu">All</button>'].join('');
@@ -382,7 +387,7 @@ async function showChart(alive, quiet) {
     <div class="bar sizes" role="group" aria-label="Events on the chart"><span class="dim">Events</span>${markButtons()}</div>`;
   if (d instanceof Error) { view.innerHTML = head + bar + `<p class="empty">${esc(d.message)}</p>`; return; }
   view.innerHTML = head + bar + '<div id="chart"></div>' + (prefs.marks.length ? '<div id="events"></div>' : '') + (d.intraday ? `<p class="note">One candle is ${SIZES[size === 'auto' ? NORMAL[range] : size]}. ${range === 'LIVE' ? 'Includes trading before and after hours. The last candle moves with every price. ' : ''}Times are ${zoneName()}.</p>`
-    : `<p class="note"><span style="color:var(--blue)">Blue: 50-${unit} average.</span> <span style="color:#c792ea">Violet: 200-${unit} average.</span> All-time high ${px(d.ath)} on ${day(d.ath_date)}. The −60% level is ${px(d.ath * .4)}.</p>`);
+    : `<p class="note"><span style="color:var(--blue)">Blue: 50-${unit} average.</span> <span style="color:#c792ea">Violet: 200-${unit} average.</span> All-time high ${px(d.ath)} on ${day(d.ath_date)}. The ${ruleName()} level is ${px(d.ath * (1 - ruleDrop() / 100))}.</p>${ruleForm()}`);
   const L = LightweightCharts;
   chart = L.createChart($('#chart'), {
     ...LOOK, autoSize: true,
@@ -411,7 +416,7 @@ async function showChart(alive, quiet) {
       d.bars.forEach((b, i) => { sum += b[4]; if (i >= n) sum -= d.bars[i - n][4]; if (i >= n - 1) pts.push({ time: b[0], value: sum / n }); });
       chart.addSeries(L.LineSeries, { color, lineWidth: 1, lastValueVisible: false, priceLineVisible: false, crosshairMarkerVisible: false }).setData(pts);
     }
-    c.createPriceLine({ price: d.ath * .4, color: '#ffa028', lineWidth: 1, lineStyle: 2, title: '−60%' });
+    c.createPriceLine({ price: d.ath * (1 - ruleDrop() / 100), color: '#ffa028', lineWidth: 1, lineStyle: 2, title: ruleName() });
     const back = RANGES[range], end = d.bars.at(-1)[0];
     const from = back < 0 ? end.slice(0, 4) + '-01-01' : new Date(Date.parse(end) - back * 864e5).toISOString().slice(0, 10);
     const i = d.bars.findIndex(b => b[0] >= from);
@@ -939,7 +944,7 @@ async function showAlerts(alive) {
   const cond = a => a.kind === 'move' ? `moves ${fmt(a.level, 1)}% or more in a day` : `${a.kind === 'above' ? 'rises to' : 'falls to'} ${px(a.level)}`;
   const wait_ = d.filter(a => !a.fired), done = d.filter(a => a.fired), perm = 'Notification' in window ? Notification.permission : 'denied';
   view.innerHTML = `<div class="top"><div><h1>Alerts</h1><p>A sound and a notification when a price arrives where you want</p></div>${perm === 'default' ? '<button class="btn go" data-perm="1">Turn on notifications</button>' : perm === 'granted' ? '<button class="btn" data-ring="1">Try the sound</button>' : ''}</div>${perm === 'denied' ? '<p class="note">The browser is blocking notifications for this page. The sound and the yellow bar still work.</p>' : ''}
-    <form class="edit" id="alert"><label>Symbol<input name="symbol" required size="12" value="${esc(alertFor || state.symbol)}"></label><label>Tell me when it<select name="kind"><option value="below">falls to</option><option value="above">rises to</option><option value="move">moves in a day by %</option><option value="rule">is 60% below its all-time high</option></select></label><label>Number<input name="level" inputmode="decimal" size="10"></label><button class="btn go">Add alert</button><button class="btn" type="button" data-allrule="1">Add the −60% rule to my whole watchlist</button></form><p class="note" id="amsg" role="status"></p>
+    <form class="edit" id="alert"><label>Symbol<input name="symbol" required size="12" value="${esc(alertFor || state.symbol)}"></label><label>Tell me when it<select name="kind"><option value="below">falls to</option><option value="above">rises to</option><option value="move">moves in a day by %</option><option value="rule">is ${ruleDrop()}% below its all-time high</option></select></label><label>Number<input name="level" inputmode="decimal" size="10"></label><button class="btn go">Add alert</button><button class="btn" type="button" data-allrule="1">Add the ${ruleName()} rule to my whole watchlist</button></form><p class="note" id="amsg" role="status"></p>
     <h2>Waiting</h2>${wait_.length ? `<table><thead><tr><th>Symbol</th><th>Name</th><th>When it</th><th class="n">Price now</th><th class="n">Distance</th><th></th></tr></thead><tbody>${wait_.map(a => `<tr><td>${symBtn(a.symbol)}</td><td>${esc(a.name)}</td><td>${cond(a)}${a.note ? ` <span class="dim">(${esc(a.note)})</span>` : ''}</td><td class="n">${pxs(a.symbol, a.price)} ${esc(a.currency)}</td><td class="n">${a.kind === 'move' || !a.price ? '–' : pct((a.level / a.price - 1) * 100)}</td><td><button class="linkish" data-adel="${a.id}">Delete</button></td></tr>`).join('')}</tbody></table>` : '<p class="empty">No alerts yet. Add one above.</p>'}
     ${done.length ? `<h2>Already rung</h2><table><tbody>${done.map(a => `<tr><td>${symBtn(a.symbol)}</td><td>${esc(a.name)}</td><td>${cond(a)}</td><td>at ${px(a.fired_price)}, ${at(a.fired, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</td><td><button class="linkish" data-adel="${a.id}">Delete</button></td></tr>`).join('')}</tbody></table>` : ''}
     <p class="note">Alerts are checked every second while Desk Terminal is open on the computer. The phone rings only while the terminal is open on its screen. If this page is closed they ring as soon as you open it again. With the computer off or asleep they do not work. Each alert rings once.</p>`;
@@ -1124,9 +1129,10 @@ async function showRule(alive) {
   view.innerHTML = wait('Reading the full price history of your shares');
   const d = await api('rule');
   if (!alive()) return;
-  const ok = d.filter(r => r.price != null), no = d.filter(r => r.price == null), hit = ok.filter(r => r.down <= -60).length;
-  view.innerHTML = `<div class="top"><div><h1>The −60% rule</h1><p>${hit} of ${ok.length} are at least 60% below their all-time high.</p></div></div>
-    <div class="scroll"><table><thead><tr><th>Symbol</th><th>Name</th><th class="n">Price</th><th class="n">All-time high</th><th>Reached on</th><th class="n">From high</th><th></th><th class="n">−60% level</th><th class="n">Still to fall</th></tr></thead><tbody>${ok.map(r => `<tr><td>${symBtn(r.symbol)}</td><td>${esc(r.name)} ${r.held ? '<span class="chip">held</span>' : ''}</td><td class="n">${px(r.price)} ${esc(r.currency)}</td><td class="n">${px(r.ath)}</td><td>${day(r.ath_date)}</td><td class="n">${pct(r.down)}</td><td><span class="range" style="--w:${Math.min(100, -r.down / .6).toFixed(0)}%;--c:var(--${r.down <= -60 ? 'amber' : 'blue'})"></span></td><td class="n">${px(r.target)}</td><td class="n">${r.down <= -60 ? '<span class="chip">below level</span>' : pct(r.gap)}</td></tr>`).join('')}</tbody></table></div>
+  const ok = d.filter(r => r.price != null), no = d.filter(r => r.price == null), drop = ruleDrop(), hit = ok.filter(r => r.down <= -drop).length;
+  view.innerHTML = `<div class="top"><div><h1>The ${ruleName()} rule</h1><p>${hit} of ${ok.length} are at least ${drop}% below their all-time high.</p></div></div>
+    <p class="text">You can change this line: write your own percentage. A line like this shows at a glance which shares have fallen far from their highest price, so you decide in advance when one is worth a closer look. It is used here, on the daily price charts and in new rule alerts. Alerts already set keep their level.</p>${ruleForm()}
+    <div class="scroll"><table><thead><tr><th>Symbol</th><th>Name</th><th class="n">Price</th><th class="n">All-time high</th><th>Reached on</th><th class="n">From high</th><th></th><th class="n">${ruleName()} level</th><th class="n">Still to fall</th></tr></thead><tbody>${ok.map(r => `<tr><td>${symBtn(r.symbol)}</td><td>${esc(r.name)} ${r.held ? '<span class="chip">held</span>' : ''}</td><td class="n">${px(r.price)} ${esc(r.currency)}</td><td class="n">${px(r.ath)}</td><td>${day(r.ath_date)}</td><td class="n">${pct(r.down)}</td><td><span class="range" style="--w:${Math.min(100, -r.down * 100 / drop).toFixed(0)}%;--c:var(--${r.down <= -drop ? 'accent' : 'blue'})"></span></td><td class="n">${px(r.target)}</td><td class="n">${r.down <= -drop ? '<span class="chip">below level</span>' : pct(r.gap)}</td></tr>`).join('')}</tbody></table></div>
     <p class="note">Highs are the highest traded price Yahoo has, adjusted for share splits. A big fall alone does not mean a share is cheap.${no.length ? ' No price history for: ' + no.map(r => esc(r.name)).join(', ') + '.' : ''}</p>`;
 }
 let folio = null;
@@ -1424,7 +1430,7 @@ async function showSql() {
   };
 }
 async function showHelp() {
-  const what = { PORT: 'All your positions, cash and money market funds, with totals. Bring in a file from your bank, add purchases by hand, or try a famous example', DIV: 'Dividends received, announced and expected from your positions', SINC: 'What moved your portfolio while you were away, with currency effects and your own purchases and sales apart', SET: 'Order, hide, first page, time zone, clocks and version', HOUR: 'When the New York Stock Exchange is open or closed, day by day', PIE: 'Your whole portfolio in pie charts, with every company inside your funds', MON: 'Up to 12 charts moving at once', NEWS: 'News by topic, with search and a switch for every source', SRCH: 'Search companies, news and SEC documents for any words', HEAT: 'The US market at a glance', RULE: 'How far each share is from 60% below its all-time high', GP: 'Price chart, with candles from 1 minute to 1 month and optional marks for trades, earnings, filings and news', DES: 'What the company does and its key numbers', FA: 'Income, balance sheet and cash flow', CF: 'Official documents filed with the SEC', INS: 'Managers buying or selling their own shares', CN: 'Latest headlines about one company', MOV: 'Biggest rises and falls in the latest US session', SCR: 'Find shares by size, price, fall, growth and more', COMP: 'Several companies on one chart, side by side', HOLD: 'What Berkshire and others own, and what they bought or sold', ECO: 'Coming results and economic data', VOL: 'How nervous the markets are, and how far your shares are expected to move', IV: 'How far options expect one share or index to move, by date', ALRT: 'A sound and a notification when a price is reached', SQL: 'Query the saved data', IMPH: 'How to prepare a file from your bank, by hand or with your AI' };
+  const what = { PORT: 'All your positions, cash and money market funds, with totals. Bring in a file from your bank, add purchases by hand, or try a famous example', DIV: 'Dividends received, announced and expected from your positions', SINC: 'What moved your portfolio while you were away, with currency effects and your own purchases and sales apart', SET: 'Order, hide, first page, time zone, clocks and version', HOUR: 'When the New York Stock Exchange is open or closed, day by day', PIE: 'Your whole portfolio in pie charts, with every company inside your funds', MON: 'Up to 12 charts moving at once', NEWS: 'News by topic, with search and a switch for every source', SRCH: 'Search companies, news and SEC documents for any words', HEAT: 'The US market at a glance', RULE: `How far each share is from ${ruleDrop()}% below its all-time high. You can change the percentage`, GP: 'Price chart, with candles from 1 minute to 1 month and optional marks for trades, earnings, filings and news', DES: 'What the company does and its key numbers', FA: 'Income, balance sheet and cash flow', CF: 'Official documents filed with the SEC', INS: 'Managers buying or selling their own shares', CN: 'Latest headlines about one company', MOV: 'Biggest rises and falls in the latest US session', SCR: 'Find shares by size, price, fall, growth and more', COMP: 'Several companies on one chart, side by side', HOLD: 'What Berkshire and others own, and what they bought or sold', ECO: 'Coming results and economic data', VOL: 'How nervous the markets are, and how far your shares are expected to move', IV: 'How far options expect one share or index to move, by date', ALRT: 'A sound and a notification when a price is reached', SQL: 'Query the saved data', IMPH: 'How to prepare a file from your bank, by hand or with your AI' };
   view.innerHTML = `<h1>How to use it</h1><p class="text" style="margin:8px 0 14px">Press / to jump to the command line. Type a company name and choose it, or type a symbol and a function together, such as <b>IONQ INS</b>. For a search, start with the function: <b>SRCH solid state battery</b> or <b>COMP NVDA INTC</b>. Click any symbol to open its chart.</p>
     <table><thead><tr><th>Function</th><th>What it shows</th><th>Try it</th></tr></thead><tbody>${Object.entries(what).map(([k, t]) => `<tr><td><b>${k}</b></td><td>${t}</td><td><button class="linkish" data-go="${FN[k].sym ? 'NVDA ' : ''}${k}">${FN[k].sym ? 'NVDA ' : ''}${k}</button></td></tr>`).join('')}</tbody></table>`;
 }
@@ -1654,6 +1660,7 @@ async function showCustomize(alive) {
       <p class="note" id="greetStatus" role="status">Shown next time you open the desktop app. Clear both fields to restore Welcome Trader.</p>
       <h2>Dividends</h2><form class="edit"><label>Tax withheld on dividends (%)<input data-pref="dividendTax" inputmode="decimal" size="6" value="${esc(prefs.dividendTax)}"></label></form>
       <p class="note">0 shows them before tax. In Italy the tax is 26%, plus a foreign tax on some shares.</p>
+      <h2>Line below the all-time high</h2>${ruleForm()}<p class="note">Change it as you like: it marks on the charts and on RULE the price where a share has fallen this much from its highest.</p>
       <h2>Start and time</h2><form class="edit"><label>First page when it opens<select data-pref="home"><option value="last" ${prefs.home === 'last' ? 'selected' : ''}>The last page I used</option>${fnOpts(prefs.home)}</select></label><label>A new visit starts after<select data-pref="awayAfter">${opts(AWAY.map(([k, t]) => [k, t + ' away']), prefs.awayAfter)}</select></label><label>Time used everywhere<select data-pref="tz">${zoneOpts(prefs.tz)}</select></label>${[0, 1, 2].map(i => `<label>Extra clock ${i + 1}<select data-clock="${i}"><option value="">None</option>${zoneOpts(prefs.clocks[i])}</select></label>`).join('')}</form>
       <h2>Events on the price chart</h2><div class="bar">${markButtons()}</div><p class="note">Marks on GP for your trades, earnings results, SEC filings and news. All off at first. Filings cover US companies and need a contact email.</p>
       <h2>Parts of the screen</h2><div class="ticks">${tick('board', 'Prices column')}${tick('news', 'News column')}${tick('tape', 'Moving ticker')}${tick('swap', 'Swap the two columns')}${tick('phonePrices', 'Open Prices first on phones')}${tick('peek', 'Details button next to names')}${tick('hideAmounts', 'Hide my amounts (the eye at the top)')}</div>
@@ -1820,7 +1827,7 @@ document.addEventListener('click', async e => {
   else if (d.go) { const { fn, rest } = split(d.go); go(fn, rest || state.symbol); }
   else if (d.mv) { const li = b.closest('li'), id = li.dataset.drag, key = li.dataset.key; moveItem(id, key, listOf(id).all().indexOf(key) + +d.mv); [...view.querySelectorAll(`[data-list="${CSS.escape(id)}"] li`)].find(x => x.dataset.key === key)?.querySelector(`[data-mv="${d.mv}"]:not(:disabled), .btn:not(:disabled)`)?.focus(); }
   else if (d.hide) { const li = b.closest('li'), id = li.dataset.drag; listOf(id).flip(li.dataset.key); layoutChanged(id); }
-  else if (d.defaults) { if (confirm('Put the menu, panels, clocks and news sources back as they were at the start? Your portfolio does not change.')) { prefs = { ...structuredClone(DEFAULTS), hideAmounts: prefs.hideAmounts, names: prefs.names }; mainOnly(); layoutChanged(); render(); loadNews(); } }
+  else if (d.defaults) { if (confirm('Put the menu, panels, clocks and news sources back as they were at the start? Your portfolio does not change.')) { prefs = { ...structuredClone(DEFAULTS), hideAmounts: prefs.hideAmounts, names: prefs.names, ruleDrop: prefs.ruleDrop }; mainOnly(); layoutChanged(); render(); loadNews(); } }
   else if (d.sources) { srcOpen = !srcOpen; if (srcOpen) sources = (await api('ui')).sources; render(true); }
   else if (d.opensources) { srcOpen = true; sources = (await api('ui')).sources; go('NEWS'); }
   else if (d.srcall) { if (d.srcall === 'main') mainOnly(); else prefs.newsOff = d.srcall === 'on' ? [] : sources.map(x => x.id); sourcesChanged(); }
@@ -1881,6 +1888,7 @@ document.addEventListener('click', async e => {
   else if (d.watch) { b.disabled = true; try { await api('watch', { symbol: d.watch, remove: !!d.remove }); await loadBoard(); d.remove = d.remove ? '' : '1'; b.textContent = d.remove ? 'Remove from watchlist' : 'Add to watchlist'; } catch (x) { $('#status').textContent = x.message; } b.disabled = false; }
 });
 
+document.addEventListener('submit', e => { if (e.target.classList.contains('ruleForm')) e.preventDefault(); });  // Enter saves through the change event
 document.addEventListener('submit', e => { const f = e.target.dataset?.find; if (f) { e.preventDefault(); go(f, state.symbol, e.target.q.value.trim()); } });
 document.addEventListener('change', e => { const k = e.target.dataset?.sec; if (k) { sec[k] = k === 'days' ? +e.target.value : e.target.value; secPart(() => state.fn === 'SRCH', state.query); } });
 
@@ -1899,6 +1907,11 @@ document.addEventListener('change', async e => {
     prefs.names = { ...prefs.names, [d.sym]: own };
     if (!own.code && !own.name) delete prefs.names[d.sym];
     savePrefs(); paintBoard(); paintTape(); return;
+  }
+  if (d.pref === 'ruleDrop') {
+    const n = Number(el.value.trim().replace(',', '.'));
+    if (!(n >= 1 && n <= 99)) { el.value = ruleDrop(); $('#status').textContent = 'Write a number from 1 to 99.'; return; }
+    prefs.ruleDrop = String(n); $('#status').textContent = ''; paintMenu(); await savePrefs(); return render();
   }
   if (d.pref) {
     if (d.pref === 'boardPeriod') getTrends();
