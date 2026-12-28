@@ -4,7 +4,7 @@ import unittest
 from datetime import date
 from pathlib import Path
 
-import importer
+from desk import importer
 
 APP = (Path(__file__).resolve().parent.parent / "static" / "app.js").read_text(encoding="utf-8")
 

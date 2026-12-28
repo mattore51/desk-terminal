@@ -34,7 +34,7 @@ jobs:
           node-version: "22"
       - name: Check the syntax
         run: |
-          python -m py_compile *.py
+          python -m py_compile *.py desk/*.py windows/*.py
           node --check static/app.js
       - name: Install the locked libraries, as INSTALL APP.bat does
         run: |

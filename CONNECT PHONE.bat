@@ -14,6 +14,6 @@ pause
 exit /b 1
 
 :run
-"%PY%" setup_phone.py
+"%PY%" windows\setup_phone.py
 echo.
 pause

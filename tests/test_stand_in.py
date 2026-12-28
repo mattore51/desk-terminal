@@ -1,6 +1,6 @@
 import unittest
 
-import xray
+from desk import xray
 
 
 class StandInTest(unittest.TestCase):

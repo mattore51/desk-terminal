@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-import importer
+from desk import importer
 
 EUROPEAN = """date;status;reference;description;assetType;type;isin;shares;price;amount;fee;currency
 2026-10-05;Executed;A1;NVIDIA;Security;Buy;US67066G1040;2;150,50;-301,00;0,99;EUR

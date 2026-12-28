@@ -4,8 +4,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-here = Path(__file__).resolve().parent
-ICON = "desk-blue.ico"  # a new file name makes Windows drop the old picture from its icon cache
+here = Path(__file__).resolve().parent.parent
+ICON = r"windows\desk-blue.ico"  # a new file name makes Windows drop the old picture from its icon cache
 create = r"""
 $shell = New-Object -ComObject WScript.Shell
 foreach ($place in 'Desktop', 'Programs') {

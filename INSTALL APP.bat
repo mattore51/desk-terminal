@@ -43,9 +43,9 @@ copy /y requirements.txt "%BASE%\installed.txt" >nul
 echo Adding the window library...
 "%UV%" pip install --python "%PY%" --no-deps --require-hashes --only-binary :all: -r app-requirements.txt
 if errorlevel 1 goto offline
-"%UV%" pip install --python "%PY%" --no-deps --offline "vendor\proxy_tools-0.1.0-py3-none-any.whl"
+"%UV%" pip install --python "%PY%" --no-deps --offline "windows\vendor\proxy_tools-0.1.0-py3-none-any.whl"
 if errorlevel 1 goto offline
-"%PY%" make_shortcut.py
+"%PY%" windows\make_shortcut.py
 if errorlevel 1 goto crashed
 echo.
 echo Done. Desk Terminal is now on the Desktop and in the Start menu.
