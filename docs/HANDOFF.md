@@ -8,6 +8,9 @@ Start at the [project README](../README.md) for installation and the [user guide
 
 Linux checks covered Python and JavaScript syntax, 59 unit tests, all 28 pages at desktop and phone widths, and streaming quotes. SEC pages stopped at the contact prompt. Local ZIP simulations from v2.5.0 and the previous 2.17.0 layout preserved positions, preferences and watchlists. Syntax errors were rejected and failed starts rolled back. A simulated Tailscale CLI produced the setup QR code. The Windows desktop window, shortcuts and a real Tailscale connection still need hands-on testing.
 
+## 2.19.0 (curtain intro, asked by the owner on 2026-12-28)
+Desktop only: `app.py` loads the terminal with `?intro=1` and `static/intro.js` opens the welcome screen over it; `unveil` in `app.js` waits for it (`window.introHold`). The owner approved the desktop example, asking for a bit more blur and slightly slower. A phone version (gold armour plates) is still a video example waiting for the owner's choice: not in the code. Not tested: Windows. 2.18.0 is pull request 28: merge it first, or renumber whichever lands second.
+
 ## Status
 `main` holds 2.17.0 (tickers stand out, pull request 20) on top of 2.16.0 (grouped dividend notes and Import help, pull request 19) on top of 2.15.1 (new icon) on top of 2.15.0 (pull request 15), approved by the owner on 2026-12-26. 2.5.0 was approved by the owner on 2026-12-24: the import fix (2.4.1, pull request 2) and Since last visit, `SINC` (pull request 1). Installed copies update to it at their next start.
 Tested on Linux: unit tests, desktop and phone width, update from 2.4.1 with positions and preferences kept, rollback. Not tested: Windows, the phone through Tailscale, real overlapping broker exports, a real overnight gap between two visits.

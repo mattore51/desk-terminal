@@ -24,6 +24,7 @@ const openingTimes = new Map();
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 function unveil(region, root, rows, parts) {
   if (!root || !Element.prototype.animate) return;
+  if (window.introHold) return void window.introHold.set(region, () => unveil(region, root, rows, parts));
   const now = performance.now();
   if (!openingTimes.has(region)) openingTimes.set(region, now);
   const age = now - openingTimes.get(region);

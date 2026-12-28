@@ -27,13 +27,18 @@ svg+svg{top:0;left:24px;width:20px;height:20px;animation:turn 3.75s linear infin
 <p role="status"><span class="gears" aria-hidden="true"></span>Database loading...</p>
 </main>
 <script>
+// bars: kept identical in intro.js, so the curtain starts from the same picture.
 const bank=document.querySelector('.bars');
+let seed=7;
+const random=()=>(seed=seed*16807%2147483647)/2147483647;
 for(let i=0;i<100;i++){
   const bar=document.createElement('span');
-  const peak=31+26*Math.abs(Math.cos(i*.066))+14*Math.sin(i*.22)+22*Math.random();
-  bar.style.cssText='height:'+peak+'%;animation-duration:'+(1.05+Math.random()*1.85)+'s;animation-delay:-'+Math.random()*6+'s';
+  const peak=31+26*Math.abs(Math.cos(i*.066))+14*Math.sin(i*.22)+22*random();
+  const time=1.05+random()*1.85,shift=random()*6+Date.now()/1000%3600;
+  bar.style.cssText='height:'+peak+'%;animation-duration:'+time+'s;animation-delay:-'+shift+'s';
   bank.append(bar);
 }
+// end of bars
 for(const teeth of [12,9]){
   let shape='';
   for(let i=0;i<teeth;i++)shape+='<rect x="17.5" y="0" width="5" height="8" rx="1" transform="rotate('+i*360/teeth+' 20 20)"/>';

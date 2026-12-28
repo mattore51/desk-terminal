@@ -8,6 +8,7 @@ import threading
 import time
 import traceback
 from pathlib import Path
+from urllib.parse import urlencode
 
 HERE = Path(__file__).resolve().parent
 BASE = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "DeskTerminal"
@@ -30,19 +31,28 @@ body{margin:0;height:100vh;display:grid;place-content:center;background:#0a0a0b;
 h1{font-size:34px;margin:0 0 8px;color:#ffa028}p{margin:0;max-width:60ch;color:#9c988f}</style><h1>Desk Terminal</h1><p>%s</p>"""
 
 
-def welcome_page():
-    # The window opens before DuckDB is available.
-    page = (HERE / "static" / "welcome.html").read_text(encoding="utf-8")
+def greeting_words():
     try:
         data = Path(os.environ.get("DESK_DATA", HERE / "data"))
         greeting, name = json.loads((data / "welcome.json").read_text(encoding="utf-8"))
         if isinstance(greeting, str) and isinstance(name, str):
-            title = html.escape(greeting.strip()[:48] or "Welcome")
-            person = html.escape(name.strip()[:32] or "Trader")
-            return page.replace("Welcome <strong>Trader</strong>", f"{title} <strong>{person}</strong>")
+            return greeting.strip()[:48] or "Welcome", name.strip()[:32] or "Trader"
     except (OSError, ValueError, TypeError):
         pass
-    return page
+    return "Welcome", "Trader"
+
+
+def welcome_page():
+    # The window opens before DuckDB is available.
+    page = (HERE / "static" / "welcome.html").read_text(encoding="utf-8")
+    title, person = map(html.escape, greeting_words())
+    return page.replace("Welcome <strong>Trader</strong>", f"{title} <strong>{person}</strong>")
+
+
+def terminal_address():
+    """The terminal, asking it to open the welcome screen like a curtain (static/intro.js)."""
+    greeting, name = greeting_words()
+    return f"http://127.0.0.1:{PORT}/?{urlencode({'intro': 1, 'greeting': greeting, 'name': name})}"
 
 
 def listening():
@@ -108,7 +118,7 @@ def boot(window):
             # Keep the computer awake (the screen may still turn off) so that the phone can reach it.
             keep = lambda: ctypes.windll.kernel32.SetThreadExecutionState(0x80000001)
             threading.Thread(target=lambda: (keep(), threading.Event().wait()), daemon=True).start()
-        window.load_url(f"http://127.0.0.1:{PORT}")
+        window.load_url(terminal_address())
     except Exception:
         traceback.print_exc()
         if updater.rollback():  # the new version does not work: go back to the previous one

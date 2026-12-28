@@ -2,6 +2,11 @@
 
 Newest first. The version number lives in `VERSION` and must be `MAJOR.MINOR.PATCH`.
 
+## 2.19.0 - 2026-12-28
+
+### Changed
+- Desktop window: the welcome screen no longer just disappears. It is cut into gold columns that open from the centre to the sides like a stage curtain, and the prices sweep in as they are uncovered. Click or press a key to skip it. It is off when Windows animations are turned off. Phones and browsers are unchanged.
+
 ## 2.17.0 - 2026-12-27
 
 ### Changed
