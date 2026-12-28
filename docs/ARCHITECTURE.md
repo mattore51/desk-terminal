@@ -43,6 +43,7 @@ Paths below start at the repository root. The Windows launchers stay at the top 
 | `tests/` | `python -m unittest discover tests` |
 | `desk/live.py` | `Hub`: one Yahoo stream shared by every open page, plus fallback polling |
 | `desk/research.py` | News sources, screener, market map, large holders |
+| `desk/social_radar.py` | Opt-in pilot with isolated social sources and bounded memory. See [Social Radar](SOCIAL_RADAR.md). |
 | `updater.py` | Download, check, install and roll back versions |
 | `windows/setup_phone.py`, `CONNECT PHONE.bat` | Publish the app inside the user's Tailscale network |
 | `INSTALL APP.bat`, `START.bat`, `windows/make_shortcut.py` | Windows installation and launchers |

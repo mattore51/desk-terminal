@@ -8,6 +8,16 @@ Start at the [project README](../README.md) for installation and the [user guide
 
 Linux checks covered Python and JavaScript syntax, 59 unit tests, all 28 pages at desktop and phone widths, and streaming quotes. SEC pages stopped at the contact prompt. Local ZIP simulations from v2.5.0 and the previous 2.17.0 layout preserved positions, preferences and watchlists. Syntax errors were rejected and failed starts rolled back. A simulated Tailscale CLI produced the setup QR code. The Windows desktop window, shortcuts and a real Tailscale connection still need hands-on testing.
 
+## Social Radar reconciliation (2026-12-27, ChatGPT)
+
+Independent draft based on main 2.17.0 `d2a04dd`; ports the opt-in Tradestie/Bluesky pilot from PR #17 `3b463f0` without rewriting either branch. No VERSION bump, Android change or release. Resolves Help and stylesheet conflicts while keeping Import help and grouped dividend notes (#19), both themes' new ticker colors (#20), Customize and existing preference order. See `SOCIAL_RADAR.md`.
+
+Linux full unit suite (76/76) and actual web-server Chromium fixture at desktop and phone width (both themes). Synthetic providers and disposable data, no actual social collection. The previous PR's connectivity checks remain historical evidence. Five-market-session source-quality review, physical phone, Windows / Tailscale, broad live market and upgrade checks and production rights remain unverified. Keep sources off until explicitly started.
+
+## Social Radar layout reconciliation (2026-12-28, ChatGPT)
+
+Independent draft based on main `c015e01` after PR #24. It preserves the functionality of PR #21 (`799ecc7`) with the existing layout: `desk/social_radar.py`, `docs/SOCIAL_RADAR.md`, and package qualified imports. No changes to the updater, launchers or VERSION (2.17.0). No integration of Android PR #14/#22 or Home PR #25. The latter also changes Help, navigation, server routes and CSS; reconcile these independent changes together if approved later. The previous five session source quality review remains separate. No live collection or credentials used for tests.
+
 ## Status
 `main` holds 2.17.0 (tickers stand out, pull request 20) on top of 2.16.0 (grouped dividend notes and Import help, pull request 19) on top of 2.15.1 (new icon) on top of 2.15.0 (pull request 15), approved by the owner on 2026-12-26. 2.5.0 was approved by the owner on 2026-12-24: the import fix (2.4.1, pull request 2) and Since last visit, `SINC` (pull request 1). Installed copies update to it at their next start.
 Tested on Linux: unit tests, desktop and phone width, update from 2.4.1 with positions and preferences kept, rollback. Not tested: Windows, the phone through Tailscale, real overlapping broker exports, a real overnight gap between two visits.
@@ -16,7 +26,7 @@ The latest GitHub Release is `v2.5.0`, published on 2026-12-24. A copy installed
 
 ## Open pull requests (2026-12-28)
 - 14: Android app. Never run on a real phone or emulator. 22 (draft) builds on it and makes the import of an export file safer.
-- 21 (draft): Social Radar on 2.17.0. Needs five market sessions of data checks before a release.
+- 21 (draft): Social Radar on 2.17.0, now superseded as a reconciliation candidate by the new layout draft (both preserved). Needs five market sessions of data checks before a release.
 - 17 and 18 (drafts): earlier work, in conflict with `main`. 21 continues 17. 22 carries over only the import safety of 18, so check the rest of 18 before closing it.
 
 ## Automatic tests (no version change)

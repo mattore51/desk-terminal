@@ -6,6 +6,7 @@ Priorities, not promises. The owner decides what is built. Move finished items t
 - Confirm 2.17.0 on the owner's Windows computer and phone (see `HANDOFF.md`).
 
 ## Next
+- Social Radar: consolidate the social-monitoring idea from matStock and retire the separate NewsTape idea; use authorized social sources, separate mention and sentiment metrics. See [Social Radar specification](SOCIAL_RADAR.md). Free pilot first implemented in draft PR #17 (Tradestie + Bluesky; opt-in, no release), reconciled onto the current 2.17.0 directory layout in a separate draft. Validate sample quality across five market sessions, resolve ticker identity, assess directional-classifier accuracy, and gate paid sources on explicit owner budget approval.
 - More automated tests: updater, portfolio arithmetic, preference migration and stream ordering.
 - A Windows check of `INSTALL APP.bat` from a clean machine.
 
