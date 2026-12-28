@@ -8,7 +8,7 @@ in a WebView. It starts empty; "Import export file" on `PORT` loads a file saved
 ## How it is put together
 
 - At build time the shared `*.py`, the `desk/` package, `static/` and `VERSION` are packed into `desk.zip`.
-- `app/src/main/python/android_main.py` unpacks it, starts the server on `127.0.0.1` and returns the page address.
+- `app/src/main/python/desk_android.py` unpacks it, starts the server on `127.0.0.1` and returns the page address.
   Other apps can reach a local port, so only the page holding the key of this launch gets in.
 - `duckdb.py`, `openbb.py`, `edgar.py` in the same folder stand in for libraries with no Android build:
   SQLite instead of DuckDB, yfinance instead of OpenBB, and no `edgartools`.
@@ -16,7 +16,7 @@ in a WebView. It starts empty; "Import export file" on `PORT` loads a file saved
 - `static/phone.js` and `static/phone.css` are the phone layout. They act only inside the app (`window.DeskAndroid`);
   `phone.js` wraps functions of `app.js`, so look at it after renaming any of them.
 - `NewsWidget.java`, `NewsService.java` and `OpenLink.java` are the Home screen widget. The list is filled by
-  `android_main.widget_news`, which loads `server.py` without starting the server. Android calls it about every 30 minutes,
+  `desk_android.widget_news`, which loads `server.py` without starting the server. Android calls it about every 30 minutes,
   when the app is closed and from the refresh button.
 - `patch_curl.py` lets `curl_cffi` use the older `cffi` available on Android.
 
