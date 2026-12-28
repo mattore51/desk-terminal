@@ -19,7 +19,7 @@ import threading
 import time
 import webbrowser
 from collections import Counter
-from concurrent.futures import ThreadPoolExecutor, wait
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -1126,6 +1126,8 @@ def merge_news(items):
 
 
 feed_pool = ThreadPoolExecutor(12)
+share_pool = ThreadPoolExecutor(12)  # Yahoo's news on each share: many requests, which must not hold up the sources
+NEWS_SOON, NEWS_MOST = 6, 14  # seconds: answer with what has arrived, and wait longer only if nothing has
 FEED_STATE = {}  # source id: what happened the last time it was read
 
 
@@ -1189,14 +1191,32 @@ def read_source(sid, url):
         return hit[1] if hit else []
 
 
+def arrived(jobs, soon, most):
+    """The jobs that are done after a few seconds. The others carry on and are there at the next refresh."""
+    start = time.monotonic()
+    done, left = wait(jobs, timeout=soon)
+    while left and not any(j.result() for j in done):
+        more, left = wait(left, timeout=max(0, most - (time.monotonic() - start)), return_when=FIRST_COMPLETED)
+        if not more:
+            break
+        done |= more
+    return done
+
+
+def gathered(jobs, soon, most):
+    """Headlines of jobs {cache key: job}: the new ones, or the previous ones of a job still running. And how many are."""
+    done = arrived(list(jobs.values()), soon, most)
+    items = [n for key, j in jobs.items() for n in (j.result() if j in done else (_cache.get(key) or (0, []))[1])]
+    return items, len(jobs) - len(done)
+
+
 def headlines(topic=None):
     """Headlines of every source that is switched on. Slow ones are left for the next refresh."""
     off = switched_off()
     feeds = [(sid, url) for sid, (_, _, country, _, l) in research.SOURCES.items() if sid not in off
              for t, url in l if topic in (None, t) or topic == "World" and country != "United States"]
-    jobs = [feed_pool.submit(read_source, *f) for f in feeds]
-    done, _ = wait(jobs, timeout=14)
-    return tag([dict(n) for j in jobs if j in done for n in j.result()]), len(jobs) - len(done)
+    items, late = gathered({("feed", url): feed_pool.submit(read_source, sid, url) for sid, url in feeds}, NEWS_SOON, NEWS_MOST)
+    return tag([dict(n) for n in items]), late
 
 
 AMBIGUOUS = {"target", "block", "gap", "unity", "snap", "match", "visa", "shell", "ball", "best", "key", "next", "progressive", "global", "energy", "gold", "silver", "copper", "general", "american", "united", "first", "national", "x"}
@@ -1265,9 +1285,9 @@ def secsearch(q: str, form: str = "", days: int = 365):
 
 
 def my_news():
-    """Yahoo's headlines on each share of the portfolio and of the watchlist."""
+    """Yahoo's headlines on each share of the portfolio and of the watchlist, and how many are still on their way."""
     if "yahoo" in switched_off():
-        return []
+        return [], 0
     want = []
     for s, n in followed().items():
         if re.search(r"[=^]|\.SG$", s) or s in xray.FUNDS or xray.asset(s, n) and not s.endswith(("-EUR", "-USD")):
@@ -1282,12 +1302,9 @@ def my_news():
             return cached(("mine", s), 240, run)
         except Exception:
             return []
-    done, _ = wait([feed_pool.submit(one, s) for s in want], timeout=25)
+    items, late = gathered({("mine", s): share_pool.submit(one, s) for s in want}, NEWS_SOON, NEWS_MOST)
     back = {s: s2 for s2 in followed() for s in [re.sub(r"-EUR$", "-USD", s2)]}
-    out = []
-    for j in done:
-        out += [{**x, "symbols": [back.get(y, y) for y in x["symbols"]]} for x in j.result()]
-    return out
+    return [{**x, "symbols": [back.get(y, y) for y in x["symbols"]]} for x in items], late
 
 
 @app.get("/api/news")
@@ -1295,7 +1312,8 @@ def news():
     """Everything at once, for the side panel."""
     mine = pool.submit(my_news)
     items, late = headlines()
-    mine = mine.result()
+    mine, more = mine.result()
+    late += more
     if not items and not mine and not set(research.SOURCES).difference(switched_off()):
         return {"late": late, "items": []}
     if not items and not mine:
@@ -1313,8 +1331,10 @@ def news_mine():
     """Only headlines about the portfolio and the watchlist."""
     mine = pool.submit(my_news)
     ours = set(followed())
-    items = [n for n in headlines()[0] if n["symbols"]] + mine.result()
-    return {"items": [n for n in merge_news(items) if ours & set(n["symbols"])][:200]}
+    items, late = headlines()
+    mine, more = mine.result()
+    items = [n for n in items if n["symbols"]] + mine
+    return {"items": [n for n in merge_news(items) if ours & set(n["symbols"])][:200], "late": late + more}
 
 
 @app.get("/api/news/{s}")

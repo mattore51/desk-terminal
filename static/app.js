@@ -19,6 +19,20 @@ async function api(path, body) {
   return data;
 }
 
+// The app shows the last answers at once, while the new ones are on their way.
+let useKept = false;  // set while a page is first drawn from what was kept
+const clockTime = t => new Date(t).toLocaleString('en-GB', { timeZone: prefs.tz, day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+function reader() {
+  const kept = useKept;
+  return async path => {
+    const old = kept ? store.get('kept.' + path, null) : null;
+    if (old) return old.data;
+    const data = await api(path);
+    if (inApp && !path.startsWith('newsearch')) store.set('kept.' + path, { at: Date.now(), data });
+    return data;
+  };
+}
+
 // Each startup region follows its own data arrival. Repainting resumes the
 // existing sweep instead of replaying it on a live update or a later visit.
 const openingTimes = new Map();
@@ -104,7 +118,7 @@ const nameOf = (s, name) => ownName(s).name || name;
 
 // ---------- functions
 const FN = {
-  PORT: { name: 'Portfolio', run: showPortfolio, live: 120 },
+  PORT: { name: 'Portfolio', run: showPortfolio, live: 120, kept: () => imported ? null : ['portfolio', 'trades'] },
   SINC: { name: 'Since last visit', run: showSince, live: 120 },
   DIV: { name: 'Dividends', run: showDividends },
   PIE: { name: 'Breakdown', run: showBreakdown },
@@ -112,7 +126,7 @@ const FN = {
   MON: { name: 'Live wall', run: showWall },
   HEAT: { name: 'Market map', run: showHeat, live: 90 },
   MOV: { name: 'Movers', run: showMovers, live: 120 },
-  NEWS: { name: 'News', run: showNews, live: 60, ask: 1 },
+  NEWS: { name: 'News', run: showNews, live: 60, ask: 1, kept: () => state.query ? null : [topic === 'My shares' ? 'news/mine' : 'topic/' + topic] },
   VOL: { name: 'Volatility', run: showVolatility },
   HOUR: { name: 'NYSE hours', run: showHours },
   ECO: { name: 'Calendar', run: showCalendar },
@@ -234,7 +248,19 @@ async function render(quiet) {
   paintTabs(); if (board) paintBoard();
   if (!quiet) { heatCells.clear(); dropChart(); dropWall(); folio = null; follow(f.sym ? [state.symbol] : []); view.innerHTML = wait(f.wait || 'Loading ' + f.name.toLowerCase()); view.scrollTop = 0; }
   try {
-    await f.run(() => my === turn, quiet);
+    const alive = () => my === turn, paths = !quiet && inApp ? f.kept?.() : null, saved = paths?.map(path => store.get('kept.' + path, null));
+    if (saved?.every(Boolean)) {
+      useKept = true;
+      const drawn = f.run(alive);  // the page takes its reader before its first pause
+      useKept = false;
+      try { await drawn; } catch { paths.forEach(path => store.set('kept.' + path, null)); if (alive()) render(); return; }
+      if (!alive()) return;
+      const when = clockTime(Math.min(...saved.map(k => k.at)));
+      view.insertAdjacentHTML('afterbegin', `<p class="note saved" role="status">Saved ${when}. Updating…</p>`);
+      try { await f.run(alive, true); } catch { if (alive()) $('.saved', view)?.replaceChildren(`Saved ${when}. Not updated.`); }
+      return;
+    }
+    await f.run(alive, quiet);
     if (my === 1 && turn === my) {
       unveil('page', view, '.top, tbody tr, .stories .story, #wall section>button, #heat button, #heat .sec',
         ':scope > td:not(:has(button[data-edit])), :scope > b, :scope > i, :scope > span, :scope > div > h1, :scope > div > p, :scope > .price > *');
@@ -613,8 +639,9 @@ async function showNews(alive, quiet) {
   const names = [...topics, 'My shares'];
   if (!names.includes(topic)) topic = 'Markets';
   if (quiet && view.contains(document.activeElement) && document.activeElement.name === 'q') return;
-  const q = state.query, d = await api(q ? `newsearch?days=30&q=${encodeURIComponent(q)}` : topic === 'My shares' ? 'news/mine' : 'topic/' + topic);
+  const get = reader(), q = state.query, d = await get(q ? `newsearch?days=30&q=${encodeURIComponent(q)}` : topic === 'My shares' ? 'news/mine' : 'topic/' + topic);
   if (!alive()) return;
+  if (d.late && !quiet) setTimeout(() => { if (alive()) render(true); }, 8000);  // the slower sources, once they are in
   const top = view.scrollTop;
   view.innerHTML = `<div class="top"><h1>${q ? `News about ${esc(q)}` : 'News'}</h1></div><form class="find" data-find="NEWS"><input name="q" value="${esc(q || '')}" aria-label="Search the news" placeholder="Search the news of the last 30 days"><button class="btn go">Search</button></form>
     <div class="bar">${names.map(n => `<button class="btn" data-topic="${n}" aria-pressed="${!q && n === topic}">${n}</button>`).join('')}<button class="btn" data-sources="1" aria-expanded="${srcOpen}">Sources: ${sources.length - prefs.newsOff.length} of ${sources.length} on</button></div><div id="sources" ${srcOpen ? '' : 'hidden'}>${srcOpen ? sourceList() : ''}</div>${q || d.items.length ? stories(d.items) : `<p class="empty">${topic === 'My shares' ? 'No recent headline names your shares. Add positions on the PORT page or symbols to the watchlist.' : ''}</p>${topic === 'My shares' ? '' : noNews(topic)}`}`;
@@ -1297,7 +1324,8 @@ async function showPortfolio(alive, quiet) {
   if (imported) return quiet ? undefined : showImport();
   if (quiet && $('details.more[open]')?.contains(document.activeElement)) return;
   if (quiet && view.contains(document.activeElement) && document.activeElement.closest('form')) return;
-  const [{ rows, example }, tr] = await Promise.all([api('portfolio'), api('trades'), examples || api('examples').then(x => { examples = x; }).catch(() => 0)]);
+  const get = reader();
+  const [{ rows, example }, tr] = await Promise.all([get('portfolio'), get('trades'), examples || api('examples').then(x => { examples = x; }).catch(() => 0)]);
   if (!alive()) return;
   folio = rows; follow(rows.filter(r => r.turbo).map(r => r.turbo.symbol), rows.filter(r => !r.manual).map(r => r.symbol)); held = new Set(rows.filter(r => !r.kind).map(r => r.symbol));
   const cash = rows.filter(r => r.money);
@@ -1504,7 +1532,8 @@ function paintBoard() {
   const period = prefs.boardPeriod;
   const header = `<div class="boardHead">${feedButtons()}<div class="boardTools"><button class="linkish" data-set-tab="prices">Charts</button><div>${periods.map(([k,label]) => `<button data-period="${k}" title="${label}" aria-pressed="${period === k}">${k}</button>`).join('')}</div></div>
     <div class="quoteHead"><span>${prefs.qname === 'symbol' ? 'Symbol' : 'Name'}</span>${prefs.qspark ? `<span>${period} chart</span>` : ''}${prefs.qprice ? '<span>Last price</span>' : ''}${prefs.qpct ? `<span>${periodName()} %</span>` : ''}</div></div>`;
-  $('#board').innerHTML = header + shownPanels().map(p => `<h2 data-panel="${esc(p.title)}">${esc(p.title)}${FAST.includes(p.title) ? '<small>USD / share</small>' : p.title === 'Futures' ? '<small>Delayed</small>' : ''}</h2>${p.rows.filter(r => !prefs.rowsOff.includes(r.symbol)).map(r => qrow(r, p.title)).join('') || `<p class="empty">${p.title === 'Watchlist' ? 'Open a chart and press Add to watchlist.' : 'Nothing to show here.'}</p>`}`).join('') + '<p class="empty"><button class="linkish" data-set-tab="prices">Change this column</button></p>';
+  const behind = keptPrices.size && visibleSymbols().some(s => keptPrices.has(s)), saved = behind ? `<p class="note saved" role="status">${keptBusy ? `Prices saved ${clockTime(keptAt)}. Updating…` : `Some prices are from ${clockTime(keptAt)} or earlier: not updated.`}</p>` : '';
+  $('#board').innerHTML = header + saved + shownPanels().map(p => `<h2 data-panel="${esc(p.title)}">${esc(p.title)}${FAST.includes(p.title) ? '<small>USD / share</small>' : p.title === 'Futures' ? '<small>Delayed</small>' : ''}</h2>${p.rows.filter(r => !prefs.rowsOff.includes(r.symbol)).map(r => qrow(r, p.title)).join('') || `<p class="empty">${p.title === 'Watchlist' ? 'Open a chart and press Add to watchlist.' : 'Nothing to show here.'}</p>`}`).join('') + '<p class="empty"><button class="linkish" data-set-tab="prices">Change this column</button></p>';
   if ($('#board .q')) unveil('board', $('#board'), '.q, h2, .quoteHead', ':scope > *');
 }
 const SPEEDS = { slow: 7, normal: 4, fast: 2 };
@@ -1533,6 +1562,7 @@ function paintTape() {
 }
 let boardRequest = 0, quoteRequest = 0;
 const allBoardRows = () => [...board.markets.flatMap(g => g.rows),...board.watchlist,...board.portfolio,...board.own];
+let keptPrices = new Set(), keptAt = 0, keptBusy = false;  // prices of the last time, not yet renewed
 async function fillBoard() {
   const id = ++quoteRequest, list = visibleSymbols();
   const batches = [];
@@ -1543,6 +1573,7 @@ async function fillBoard() {
       for (const r of allBoardRows()) {
         const q = book[r.symbol];
         if (!q) continue;
+        keptPrices.delete(r.symbol);
         Object.assign(r, q);
         if (isNewer(q,live.get(r.symbol))) {
           live.set(r.symbol,q);
@@ -1560,6 +1591,12 @@ async function fillBoard() {
     }));
   }
   const results = await Promise.allSettled(batches);
+  if (id === quoteRequest) {
+    const shown = keptBusy;
+    keptBusy = false;
+    if (inApp) store.set('kept.quotes', { at: keptPrices.size ? keptAt : Date.now(), data: allBoardRows().filter(r => r.price != null) });
+    if (shown) paintBoard();
+  }
   if (id === quoteRequest) $('#status').textContent = results.some(x => x.status === 'rejected') ?
     'Some requests failed. Check trade ages.' : 'Last trade age · s seconds / m minutes / h hours / d days · DLY delayed';
 }
@@ -1568,7 +1605,9 @@ async function loadBoard() {
   try {
     const layout = await api('board?layout=true');
     if (id !== boardRequest) return;
-    const old = new Map((board ? allBoardRows() : []).map(r => [r.symbol, r]));
+    const kept = !board && inApp ? store.get('kept.quotes', null) : null;
+    if (kept) { keptPrices = new Set(kept.data.map(r => r.symbol)); keptAt = kept.at; keptBusy = true; }
+    const old = new Map((board ? allBoardRows() : kept?.data || []).map(r => [r.symbol, r]));
     board = layout;
     for (const r of allBoardRows()) {
       if (old.has(r.symbol)) Object.assign(r,old.get(r.symbol),{label:r.label});
@@ -1582,6 +1621,7 @@ async function loadNews() {
   const request = ++newsRequest;
   try {
     if (!held.size) held = new Set((await api('portfolio')).rows.map(r => r.symbol));
+    if (!wide() || !prefs.news) return;  // the column is not on the screen: nothing to ask for
     const pickd = topics.includes(prefs.newsTopic) ? prefs.newsTopic : prefs.newsTopic === 'My shares' ? 'My shares' : 'All';
     const d = await api(pickd === 'All' ? 'news' : pickd === 'My shares' ? 'news/mine' : 'topic/' + pickd), top = $('#news').scrollTop, urls = d.items.map(n => n.url);
     if (request !== newsRequest) return;
