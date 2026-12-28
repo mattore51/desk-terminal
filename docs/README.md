@@ -20,7 +20,7 @@ Open the desktop shortcut for the app window or run `START.bat` for the browser 
 | Charts | `GP` candles from one minute to one month, `COMP` comparison across companies |
 | Volatility | `VOL` indices and tracked holdings, `IV` implied volatility and expected ranges |
 | Companies | `DES` profile, `FA` financial statements, `CF` SEC filings, `INS` insider trades |
-| Research | `SRCH` search, `SCR` screener, `RULE` 60% decline from the high, `HOLD` large holders |
+| Research | `SRCH` search, `SCR` screener, `RULE` decline from the high (60% at first, you choose it), `HOLD` large holders |
 | Tools | `ALRT` price alerts, `SQL` read-only queries, `HELP` page directory |
 
 In `GP`, enable **My trades**, **Earnings**, **Filings** or **News** to mark events on the chart. Select a mark to see its source.

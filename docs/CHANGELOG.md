@@ -11,6 +11,14 @@ Newest first. The version number lives in `VERSION` and must be `MAJOR.MINOR.PAT
 - In the Android app, a **News widget** for the Home screen that can be stretched up to the whole screen and scrolls. It follows the sources you switched on; Customize > News and widget chooses which headlines and how large the text is. The shares a headline names are underlined tags, amber on the blue theme and blue on the amber theme, and the newest headline is larger.
 - **Import export file** on the portfolio page replaces the data with a file saved by Export portfolio, after a confirmation. A safety copy of the previous data is made first (alerts and matched ISINs are not part of it).
 
+## 2.18.0 - 2026-12-28
+
+### Added
+- The −60% rule is now your own line: choose any percentage from 1 to 99 on `RULE`, under a daily chart or in Customize. It changes the line on the price charts, the `RULE` table and new rule alerts, and is shared by the computer and the phone. It stays at 60% until you change it; alerts already set keep their level.
+
+### Fixed
+- On `RULE`, the bar of a share already below the line was invisible.
+
 ## 2.17.0 - 2026-12-27
 
 ### Changed
