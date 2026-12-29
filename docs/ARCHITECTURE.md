@@ -32,6 +32,7 @@ Paths below start at the repository root. The Windows launchers stay at the top 
 | `app.py` | Desktop window, welcome screen, taskbar alerts, restart |
 | `server.py` | API, database, cache, portfolio, alerts, access control |
 | `desk/importer.py` | Reads bank and broker files (CSV, text, xlsx, HTML tables). No network, no database |
+| `desk/tickers.py` | Which followed symbols a headline names (company, brand, people, the user's own words) |
 | `desk/xray.py`, `desk/sectors.json` | Fund holdings and sector classifications |
 | `desk/nyse.py` | Exchange calendar |
 | `english.py` | Headline translation |
