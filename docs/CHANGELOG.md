@@ -2,13 +2,10 @@
 
 Newest first. The version number lives in `VERSION` and must be `MAJOR.MINOR.PATCH`.
 
-## Unreleased
-
-### Changed
-- News arrives after a few seconds with the sources that have answered; slower ones are added at the next refresh.
-- On narrow screens the hidden news column is no longer downloaded.
+## 2.27.0 - 2026-12-29
 
 ### Added
+- **Draw** on the `GP` chart: a ruler that measures price change, percentage, candles and time, and trend lines and boxes with your choice of colour and opacity. They are saved for each symbol on the computer, so the phone shows them too, and are included in the portfolio export.
 - The Android app opens with the same start screen as the computer, with your greeting and name (Customize > General).
 - The app's bottom bar is Portfolio, News, Chart, Market map and More, and you can choose its four buttons in Customize > General. The breakdown sits next to the positions under Portfolio; Prices is in More.
 - The Android app has a **Home** page: your portfolio, the US market hours, the day's movers, the main indices, headlines and your watchlist. Open it from More, or choose it as the first page in Customize > Home, where you also pick and order its sections. New installations open it; an existing installation keeps its first page. The computer has no Home page.
@@ -20,6 +17,21 @@ Newest first. The version number lives in `VERSION` and must be `MAJOR.MINOR.PAT
 - A new Android app icon in the app's blue, drawn to fit the shape the phone gives it.
 - In the Android app, a **News widget** for the Home screen that can be stretched up to the whole screen and scrolls. It follows the sources you switched on; Customize > News and widget chooses which headlines and how large the text is. The shares a headline names are underlined tags, amber on the blue theme and blue on the amber theme, and the newest headline is larger.
 - **Import export file** on the portfolio page replaces the data with a file saved by Export portfolio, after a confirmation. A complete safety copy of the previous data is made first, and the import is applied as a whole or not at all. A file that lacks one of the seven tables is refused.
+
+### Changed
+- News arrives after a few seconds with the sources that have answered; slower ones are added at the next refresh.
+- On narrow screens the hidden news column is no longer downloaded.
+- The `GP` chart glides on when you let go while dragging, and the mouse wheel zooms smoothly.
+
+## 2.26.0 - 2026-12-29
+
+### Added
+- **Your break-even** on `GP` and `MON`: a yellow line at the price where a share you hold gets back what it cost you in euro, at today's exchange rate, with an arrow on each day you bought or sold. It is off while your amounts are hidden, and can be switched off in "Chart view" or Customize.
+- **Chart view** next to Indicators: chart height (Standard, Large, Extra tall), the news column beside the chart, and the break-even line.
+
+### Changed
+- The price chart is taller by default on a computer and a phone, and Market insight sits under it. On a computer the news column is hidden on `GP` until you switch it on in "Chart view".
+- Changing period, candle or share no longer redraws the whole chart page.
 
 ## 2.25.0 - 2026-12-29
 

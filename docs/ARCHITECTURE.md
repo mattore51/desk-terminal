@@ -41,6 +41,7 @@ Paths below start at the repository root. The Windows launchers stay at the top 
 | `desk/since.py` | What changed between two snapshots of the portfolio. No network, no database |
 | `desk/insight.py` | Sentences of the Market insight on `GP` and the headline filter. No network, no database |
 | `desk/marks.py` | Events drawn on the price chart. No network, no database |
+| `static/draw.js` | Ruler, lines and boxes on the `GP` chart and the smooth mouse wheel. Saved through `/api/drawings/{symbol}` |
 | `static/indicators.js` | Indicator formulas, their settings and limits. `app.js` draws them; `prefs.indicators` saves them; `/api/chart?warm=1` adds the earlier intraday candles they need |
 | `volatility.py` | Implied and real volatility from prices. No network, no database |
 | `tests/` | `python -m unittest discover tests` |

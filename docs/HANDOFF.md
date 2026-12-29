@@ -2,12 +2,22 @@
 
 Last updated: 2026-12-29, by Claude.
 
+## 2.27.0 (ruler and drawings, asked by the owner on 2026-12-29; approved by the owner on 2026-12-29)
+`static/draw.js` (new: ruler, lines, boxes, smooth wheel), `/api/drawings/{symbol}` in `server.py` (one `settings` row for each symbol, apart from `ui` and its size limit; also in the export as `drawings`). `clearChart` and `dropChart` call `stopDrawing`. Built on top of 2.26.0. The Android build needs the new static file and the server routes.
+Tested on Linux with live data at desktop and phone width (touch emulated). Not tested: Windows, a real phone, the phone through Tailscale.
+Not done: Import export file (pull request 43) does not restore `drawings` yet.
+Next: more drawing tools if wanted.
+
+## 2.26.0 (break-even line and larger chart, asked by the owner on 2026-12-29; approved by the owner on 2026-12-29)
+`/api/breakeven` in `server.py`; in `static/app.js` `breakevenLine`, `tradeMarks`, `clearChart` (the chart object is now kept between renders of `GP`: anything added to it must be removed there) and `prefs.myPosition`, `chartSize`, `chartNews`. The Android build needs the server route and the static files.
+Still open: the owner asked to improve the "day by day" calculation of the charts; which figure looks wrong is being asked.
+
 ## 2.25.0 (pull request 37, tickers on the news; approved by the owner on 2026-12-29)
 `desk/tickers.py` (matching), `tag`, `leaders` (table `people`, officers from Yahoo in the background) and `/api/newstags` in `server.py`; `prefs.newsTagged` and `prefs.newsWords`. Feed items carry a short `text` that `tag` reads and removes: tag before `merge_news`. The Android build needs the new module, the server and static changes, and its `headlines` and `my_news` must still go through `tag`.
 Symbols that Yahoo itself attaches to its per-share news are kept, even when the headline does not name the company.
 Tested on Linux with live data: unit tests, NEWS page, News column and Customize at desktop and phone width, update from 2.24.0. Not tested: Windows, the phone through Tailscale.
 
-## 2.24.0 (chart indicators, phase 2; asked by the owner on 2026-12-29; waits for approval)
+## 2.24.0 (chart indicators, phase 2; asked by the owner on 2026-12-29; merged by the owner on 2026-12-29)
 Only `static/indicators.js` and the indicator section of `static/app.js` (and tests): no server change, no new file, saved `prefs.indicators` stay valid. The Android build needs the two static files.
 An entry in `INDICATORS` now says its colours (`colors`), how each line is drawn (`lines`), `guides`, `ahead` (drawn past the last candle) and `turns` (colour follows the second array). Calculations were compared with TA-Lib on random candles (SAR differs only in its first 15 candles, where the start is a convention).
 Next: phase 3, the rest of TradingView's list in groups, and drawing tools if wanted.
