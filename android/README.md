@@ -29,7 +29,9 @@ A change to the server must keep working with these stand-ins (SQLite, pydantic 
 - SEC filings (also as marks on the price chart), insider trades and large holders are not available.
 - Price alerts ring only while the app is open (see `ROADMAP.md`).
 - Updates arrive as a new package, not from GitHub by themselves.
-- The start screen is the computer's (`static/welcome.html`), shown while Python starts.
+- The start screen is the computer's (`static/welcome.html`), shown while Python starts. It then opens as gold armour
+  plates (`static/armor.js`).
+- A Home page (`static/home.js`), chosen as the first page on new installations.
 - A layout of its own, and a Home screen widget with the news.
 
 ## Build

@@ -14,9 +14,15 @@ Linux checks covered Python and JavaScript syntax, 59 unit tests, all 28 pages a
 
 ## Android app: start screen, bottom bar and loading speed (pull request 14)
 
-- Pull requests 18, 22 and 27 are a second Android proposal (complete-export restore with rollback) and 25 changes the Home page and phone navigation; none of them is in this branch. The owner decides which to combine.
-- The curtain of 2.22.0 is for the desktop window only. A phone version is waiting for the owner's choice; the app shows `static/welcome.html` and then the terminal.
+- The owner asked on 2026-12-29 to bring in the Android and Home work of pull requests 18, 22, 25 and 27: see the next section.
 - Not tested on a device: the start screen from Java, the new bar, and the real speed on a phone (news timing was measured with a simulated network).
+
+## Home and armour intro in the Android app (pull request 14, asked by the owner on 2026-12-29)
+- `static/home.js` is the Home page of pull request 25, rewritten to run only inside the app (`window.DeskAndroid`), so the computer layout does not change. It uses `desk/nyse.py` for the US session hours and `server.py` keeps each movers list on its own when one fails. If pull request 25 is merged into `main` later, replace `home.js` with its Home instead of keeping both.
+- Not taken from pull request 25, because the owner's bottom bar and More pages of 2026-12-28 win or because it changes the computer: the grouped menu, the stock directory with a temporary preview, the symbol button in the header and the landscape layout.
+- A new installation of the app opens Home; an existing one keeps its first page.
+- The startup armour (`static/armor.js`, run by `static/intro.js`) is the owner's choice of 2026-12-29: both openings, random at each start.
+- Tested on Linux: unit tests with desktop and phone libraries, Home, menu, charts and pages at phone width against the server as the app starts it, update of saved data from 2.20.0, import and undo in a computer browser. Not tested: any Android device or emulator, the Java start screen, Windows, Tailscale.
 
 ## 2.22.0 (pull request 30, curtain intro; approved by the owner on 2026-12-29)
 Desktop only: `app.py` loads the terminal with `?intro=1` and `static/intro.js` opens the welcome screen over it; `unveil` in `app.js` waits for it (`window.introHold`). The owner approved the desktop example, asking for a bit more blur and slightly slower. A phone version (gold armour plates) is still a video example waiting for the owner's choice: not in the code.
@@ -40,7 +46,7 @@ Built on top of 2.19.0 (pull request 29), merged before it. `desk/insight.py`, `
 Tested on Linux with live data, desktop and phone width, and an update from 2.19.0. Not tested: Windows, the phone through Tailscale.
 
 ## Open pull requests (2026-12-28)
-- 14: Android app. Never run on a real phone or emulator. 22 (draft) builds on it and makes the import of an export file safer.
+- 14: Android app. Never run on a real phone or emulator. The import safety of 22 (draft) and the Home of 25 are now part of it.
 - 21 (draft): Social Radar on 2.17.0. Needs five market sessions of data checks before a release.
 - 17 and 18 (drafts): earlier work, in conflict with `main`. 21 continues 17. 22 carries over only the import safety of 18, so check the rest of 18 before closing it.
 
@@ -79,10 +85,10 @@ Optional marks on `GP` for trades, earnings, SEC filings and news (`marks.py`, `
 Tested on Linux with live data, desktop and phone width, and an update from 2.13.0. Not tested: Windows, the phone through Tailscale, SEC filing marks against the live SEC (only a stand-in).
 
 ## Android app and import of the export file (pull request 14, not merged)
-The whole terminal runs inside `android/` (see `android/README.md`). `server.py` has `POST /api/export/restore` and `PORT` has **Import export file**; both reach Windows only after a merge with a higher `VERSION`. The safety copy made before an import does not cover `alerts` and `isins`.
+The whole terminal runs inside `android/` (see `android/README.md`). `server.py` has `POST /api/export/restore` and `PORT` has **Import export file**; both reach Windows only after a merge with a higher `VERSION`. The safety copy made before an import is a complete export.
 2.15.0 to 2.17.0 are merged into this branch. In the app the copy button of Import help goes through `DeskAndroid.copy`. The app has its own layout (`static/phone.js`, `static/phone.css`) and a News widget for the Home screen (`versionCode 8`, new launcher icon); neither has run on an Android device yet, and the widget can only be tried on a real phone.
 Tested on Linux: unit tests with the desktop libraries and with the phone's library versions plus the Android stand-ins, the pages at phone width against the server as the app starts it, import and export with invented data, data kept after a restart and a changed package. The package is built and signed; its native libraries resolve.
-Not tested: any Android device or emulator, Windows, the SEC document search, an update from 2.13.0 to the next desktop version (needed before merging).
+Not tested: any Android device or emulator, Windows, the SEC document search.
 Next: price alerts while the app is closed (`ROADMAP.md`).
 
 ## 2.13.0 (pull request 13, approved by the owner on 2026-12-26)
