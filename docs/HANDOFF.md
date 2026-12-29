@@ -8,7 +8,7 @@ Start at the [project README](../README.md) for installation and the [user guide
 
 Linux checks covered Python and JavaScript syntax, 59 unit tests, all 28 pages at desktop and phone widths, and streaming quotes. SEC pages stopped at the contact prompt. Local ZIP simulations from v2.5.0 and the previous 2.17.0 layout preserved positions, preferences and watchlists. Syntax errors were rejected and failed starts rolled back. A simulated Tailscale CLI produced the setup QR code. The Windows desktop window, shortcuts and a real Tailscale connection still need hands-on testing.
 
-## 2.19.0 (chart page, asked by the owner on 2026-12-28; not yet approved for merge)
+## 2.19.0 (chart page, asked by the owner on 2026-12-28; approved by the owner on 2026-12-29)
 No full blanking on button presses (`render` in `static/app.js`, class `busy`), desktop columns for the price figures, dropdowns for period and candle, larger period percentage, event buttons moved out of `GP` (still in Customize). 2.18.0 is pull request 28: whoever merges second keeps 2.19.0 or higher and may meet small conflicts in `VERSION`, `CHANGELOG.md` and this file.
 Tested on Linux with live data at desktop and phone width, and an update from 2.17.0. Not tested: Windows, the phone through Tailscale.
 
@@ -18,8 +18,8 @@ Tested on Linux: unit tests, desktop and phone width, update from 2.4.1 with pos
 
 The latest GitHub Release is `v2.5.0`, published on 2026-12-24. A copy installed from it should update itself to `main`. Claude sessions get error 403 on releases, so the owner (or ChatGPT) publishes them.
 
-## 2.20.0 (Market insight on the chart, asked by the owner on 2026-12-29; waits for approval)
-Built on top of 2.19.0 (pull request 29), so merge that first. `desk/insight.py`, `/api/insight`, `insightBody` in `static/app.js`, `prefs.insight`. Free data only; a written AI summary would need a key and the owner's choice. The Android build needs both the route and the static files.
+## 2.20.0 (Market insight on the chart, asked and approved by the owner on 2026-12-29)
+Built on top of 2.19.0 (pull request 29), merged before it. `desk/insight.py`, `/api/insight`, `insightBody` in `static/app.js`, `prefs.insight`. Free data only; a written AI summary would need a key and the owner's choice. The Android build needs both the route and the static files.
 Tested on Linux with live data, desktop and phone width, and an update from 2.19.0. Not tested: Windows, the phone through Tailscale.
 
 ## Open pull requests (2026-12-28)
