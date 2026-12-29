@@ -142,3 +142,9 @@ The change on the chart follows the picked period (pull request 5), approved by 
 1. The owner opens the app on Windows and checks that it says 2.17.0, that positions and preferences are still there, and that the icon, `PORT` and `VOL` work. Then the same from the phone.
 2. The owner tries the Android app (pull request 14, then 22) on a real phone.
 3. Then, one at a time: Windows update and rollback checks, sector radar, screener changes, portfolio history.
+
+## Android restore safety reconciliation (2026-12-29)
+
+Reconciles the complete transactional restore and rollback checks from PR #27 on top of the Android 2.22.0 branch (PR #14, 6f01173). The current news behavior, chart, custom ATH rule, welcome screen and Android versionCode 11 remain intact. No VERSION, signing or release change. PR #32 remains independent. Restore/import tests use synthetic data only.
+
+Verified on Linux: 76 unit tests on native DuckDB and 76 with the Android SQLite stand-in, syntax checks, actual Android shared archive bootstrap (local access guard, invalid import, complete import, undo and redo), Chromium import and undo/redo at 1280 and 390 pixels with synthetic/offline market endpoints. No page errors. Native Android file picker, physical Android/Windows, live data and same-key upgrade remain unverified. No APK or release was generated.
