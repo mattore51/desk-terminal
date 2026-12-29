@@ -21,6 +21,16 @@ Newest first. The version number lives in `VERSION` and must be `MAJOR.MINOR.PAT
 - In the Android app, a **News widget** for the Home screen that can be stretched up to the whole screen and scrolls. It follows the sources you switched on; Customize > News and widget chooses which headlines and how large the text is. The shares a headline names are underlined tags, amber on the blue theme and blue on the amber theme, and the newest headline is larger.
 - **Import export file** on the portfolio page replaces the data with a file saved by Export portfolio, after a confirmation. A complete safety copy of the previous data is made first, and the import is applied as a whole or not at all. A file that lacks one of the seven tables is refused.
 
+## 2.26.0 - 2026-12-29
+
+### Added
+- **Your break-even** on `GP` and `MON`: a yellow line at the price where a share you hold gets back what it cost you in euro, at today's exchange rate, with an arrow on each day you bought or sold. It is off while your amounts are hidden, and can be switched off in "Chart view" or Customize.
+- **Chart view** next to Indicators: chart height (Standard, Large, Extra tall), the news column beside the chart, and the break-even line.
+
+### Changed
+- The price chart is taller by default on a computer and a phone, and Market insight sits under it. On a computer the news column is hidden on `GP` until you switch it on in "Chart view".
+- Changing period, candle or share no longer redraws the whole chart page.
+
 ## 2.25.0 - 2026-12-29
 
 ### Added

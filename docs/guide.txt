@@ -85,6 +85,8 @@ To uninstall, delete that folder and this one.
 GOOD TO KNOW
 - Prices stream from Yahoo Finance. Some exchanges send them 15 minutes late or more. Do not use them to place orders.
 - The portfolio does not update from your brokers. Read a new file when you buy or sell.
+- In GP and MON a yellow line marks your break-even on the shares you hold: what you paid in euro, at today's exchange rate. Arrows mark the days you bought or sold.
+- Chart view in GP changes the chart height, shows the news column beside it, or switches the break-even line off.
 - In GP, Events adds marks for your trades, earnings, filings and news. Press a mark to see its source.
 - In GP choose the period and the size of each candle, from 1 minute to 1 month. Yahoo keeps 1-minute candles for a few days only.
 - Totals are in euro.

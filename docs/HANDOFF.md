@@ -2,6 +2,10 @@
 
 Last updated: 2026-12-29, by Claude.
 
+## 2.26.0 (break-even line and larger chart, asked by the owner on 2026-12-29; waits for approval)
+`/api/breakeven` in `server.py`; in `static/app.js` `breakevenLine`, `tradeMarks`, `clearChart` (the chart object is now kept between renders of `GP`: anything added to it must be removed there) and `prefs.myPosition`, `chartSize`, `chartNews`. The Android build needs the server route and the static files.
+Still open: the owner asked to improve the "day by day" calculation of the charts; which figure looks wrong is being asked.
+
 ## 2.25.0 (tickers on the news, asked by the owner on 2026-12-29; waits for approval)
 `desk/tickers.py` (matching), `tag`, `leaders` (table `people`, officers from Yahoo in the background) and `/api/newstags` in `server.py`; `prefs.newsTagged` and `prefs.newsWords`. Feed items carry a short `text` that `tag` reads and removes: tag before `merge_news`. The Android build needs the new module, the server and static changes, and its `headlines` and `my_news` must still go through `tag`.
 Symbols that Yahoo itself attaches to its per-share news are kept, even when the headline does not name the company.
