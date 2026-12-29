@@ -2266,8 +2266,17 @@ SAVED = {"positions": "platform, symbol, name, quantity, cost_eur, manual_price_
          "holding_since": "platform, symbol, since", "holdings": "id, platform, name, kind, currency, amount, cost_eur, updated"}
 
 
-def back_up():
+def back_up(full=False):
     data = {t: [[clean(v) for v in r] for r in sql(f"select {c} from {t}")] for t, c in SAVED.items()}
+    if full:
+        snapshot = export_portfolio()
+        # Refuse to replace a portfolio that cannot be read back by this version.
+        # A legacy row or invalid saved preference must not produce an unusable safety copy.
+        try:
+            read_export(snapshot)
+        except HTTPException as e:
+            raise HTTPException(400, "The current data cannot be saved as a complete restorable copy. Nothing was changed.") from e
+        data["__export__"] = snapshot
     sql("insert or replace into backups values(?,?)", [time.time(), json.dumps(data)])
     sql("delete from backups where saved not in (select saved from backups order by saved desc limit 10)")
 
@@ -2293,19 +2302,26 @@ def reset_portfolio(body: dict = Body()):
 @app.post("/api/portfolio/restore")
 def restore_portfolio():
     """Swap the present portfolio with the last saved copy."""
-    row = sql("select saved, data from backups order by saved desc limit 1")
-    if not row:
-        raise HTTPException(404, "There is no saved copy.")
-    put_setting("example", "")
-    saved, data = row[0][0], json.loads(row[0][1])
-    back_up()
-    for t, columns in SAVED.items():
-        if t not in data:  # a copy made before this table existed
-            continue
-        sql(f"delete from {t}")
-        for r in data[t]:  # a copy made by an earlier version has fewer columns
-            sql(f"insert into {t}({', '.join(columns.split(', ')[:len(r)])}) values({','.join('?' * len(r))})", r)
-    sql("delete from backups where saved=?", [saved])
+    with db_lock:
+        row = sql("select saved, data from backups order by saved desc limit 1")
+        if not row:
+            raise HTTPException(404, "There is no saved copy.")
+        saved, data = row[0][0], json.loads(row[0][1])
+        if "__export__" in data:
+            # Imports save a complete snapshot. Swapping it also saves the current complete state.
+            tables, preferences = read_export(data["__export__"])
+            replace_export(tables, preferences, exact_preferences=True, remove_backup=saved)
+            return {"ok": True}
+        # Older portfolio-only backups remain readable, preserving their original behavior.
+        put_setting("example", "")
+        back_up()
+        for t, columns in SAVED.items():
+            if t not in data:
+                continue
+            sql(f"delete from {t}")
+            for r in data[t]:
+                sql(f"insert into {t}({', '.join(columns.split(', ')[:len(r)])}) values({','.join('?' * len(r))})", r)
+        sql("delete from backups where saved=?", [saved])
     return {"ok": True}
 
 
@@ -2344,13 +2360,20 @@ def read_export(body):
     if not isinstance(body, dict) or body.get("format") != "desk-terminal-export":
         raise HTTPException(400, "This is not a Desk Terminal export file.")
     version, data, preferences = body.get("version"), body.get("data"), body.get("preferences", {})
-    if type(version) is not int or version > EXPORT_VERSION:
+    if type(version) is not int or version < 1:
+        raise bad
+    if version != EXPORT_VERSION:
         raise HTTPException(400, "This file comes from a newer Desk Terminal. Update this one first.")
     if not isinstance(data, dict) or not isinstance(preferences, dict):
         raise bad
+    try:
+        if len(json.dumps(preferences, allow_nan=False)) > 30000:
+            raise bad
+    except (ValueError, TypeError):
+        raise bad
     tables = {}
     for table, listed in EXPORTED.items():
-        columns, rows, seen = listed.split(", "), data.get(table, []), set()
+        columns, rows, seen = listed.split(", "), data.get(table), set()
         if not isinstance(rows, list):
             raise bad
         if "id" in columns and all(isinstance(r, dict) and type(r.get("id")) is int for r in rows):
@@ -2365,7 +2388,7 @@ def read_export(body):
                 if v is None:
                     continue
                 if c in NUMBERS:
-                    if type(v) not in (int, float) or not math.isfinite(v):
+                    if type(v) not in (int, float) or abs(v) > 1e15 or not math.isfinite(v):
                         raise bad
                 elif c == "seen":
                     if not isinstance(v, bool):
@@ -2377,6 +2400,15 @@ def read_export(body):
                         date.fromisoformat(v)
                     except ValueError:
                         raise bad
+            if table in ("positions", "trades") and not 0 < row["quantity"] < 1e12:
+                raise bad
+            if table == "trades" and row["side"] not in ("buy", "sell"):
+                raise bad
+            if table == "holdings" and (row["kind"] not in HOLDING_KINDS or row["currency"] not in CURRENCIES
+                                        or (row["kind"] not in SIGNED and row["amount"] < 0)):
+                raise bad
+            if table == "alerts" and (row["kind"] not in ("above", "below", "move") or row["level"] < 0):
+                raise bad
             if table in UNIQUE:
                 key = tuple(row[c] for c in UNIQUE[table])
                 if key in seen:
@@ -2386,24 +2418,50 @@ def read_export(body):
     return tables, preferences
 
 
+def replace_export(tables, preferences, exact_preferences=False, remove_backup=None):
+    """Replace one complete snapshot, transactionally on both DuckDB and SQLite."""
+    with db_lock:
+        try:
+            merged = json.dumps(preferences if exact_preferences else {**ui_settings(), **preferences}, allow_nan=False)
+        except (ValueError, TypeError) as e:
+            raise HTTPException(400, "Invalid settings. Nothing was changed.") from e
+        if len(merged) > 30000:
+            raise HTTPException(400, "Too many settings in this file. Nothing was changed.")
+        with atomic():
+            back_up(full=True)
+            put_setting("example", "")
+            for table, (columns, rows) in tables.items():
+                values = f"({', '.join(columns)}) values({','.join('?' * len(columns))})"
+                if table in UNIQUE:
+                    # Do not delete and insert the same primary key within a DuckDB transaction.
+                    keys = UNIQUE[table]
+                    old = set(sql(f"select {', '.join(keys)} from {table}"))
+                    keep = set()
+                    for row in rows:
+                        keep.add(tuple(row[columns.index(key)] for key in keys))
+                        sql(f"insert or replace into {table}{values}", row)
+                    for key in old - keep:
+                        sql(f"delete from {table} where " + " and ".join(f"{c}=?" for c in keys), list(key))
+                else:
+                    sql(f"delete from {table}")
+                    for row in rows:
+                        sql(f"insert into {table}{values}", row)
+            sql("delete from visits")
+            put_setting("own", "1")
+            put_setting("ui", merged)
+            if remove_backup is not None:
+                sql("delete from backups where saved=?", [remove_backup])
+            refreshed = alert_rows("where fired is not null and not seen")
+        # Publish freshly generated alert ids only after the transaction commits.
+        RINGING[:] = refreshed
+    return {"positions": len(tables["positions"][1]), "holdings": len(tables["holdings"][1])}
+
+
 @app.post("/api/export/restore")
 def import_export_file(body: dict = Body()):
-    """Put the content of an export file in place of the present data. A copy of the portfolio is kept."""
+    """Restore a complete export only after validation; retain a complete safety copy."""
     tables, preferences = read_export(body)
-    merged = json.dumps({**ui_settings(), **preferences})
-    if len(merged) > 30000:
-        raise HTTPException(400, "Too many settings in this file. Nothing was changed.")
-    with db_lock:
-        back_up()
-        put_setting("example", "")
-        for table, (columns, rows) in tables.items():
-            sql(f"delete from {table}")
-            for row in rows:
-                sql(f"insert into {table}({', '.join(columns)}) values({','.join('?' * len(columns))})", row)
-        sql("delete from visits")
-        put_setting("own", "1")
-        put_setting("ui", merged)
-    return {"positions": len(tables["positions"][1]), "holdings": len(tables["holdings"][1])}
+    return replace_export(tables, preferences)
 
 
 # ---------------------------------------------------------------- look inside the funds
@@ -2799,7 +2857,8 @@ def is_hit(a, price, pct):
 def watch_alerts():
     """Runs as long as the black window is open, even with the browser closed."""
     followed = set()
-    RINGING.extend(alert_rows("where fired is not null and not seen"))
+    with db_lock:
+        RINGING[:] = alert_rows("where fired is not null and not seen")
     while True:
         try:
             waiting = alert_rows("where fired is null")
@@ -2811,8 +2870,12 @@ def watch_alerts():
             for a in waiting:
                 t = hub.ticks.get(a["symbol"])
                 if t and is_hit(a, t["price"], t["pct"]):
-                    sql("update alerts set fired=?, fired_price=? where id=?", [time.time(), t["price"], a["id"]])
-                    RINGING.append({**a, "fired": time.time(), "fired_price": t["price"]})
+                    with db_lock:
+                        if not sql("select 1 from alerts where id=? and fired is null", [a["id"]]):
+                            continue
+                        fired = time.time()
+                        sql("update alerts set fired=?, fired_price=? where id=?", [fired, t["price"], a["id"]])
+                        RINGING.append({**a, "fired": fired, "fired_price": t["price"]})
                     print(f"[alert] {a['name']}: {t['price']}", flush=True)
         except Exception as e:
             print(f"[alert] {type(e).__name__}: {e}", flush=True)

@@ -26,6 +26,9 @@ Tested on Linux together with 2.21.0: unit tests, every page at desktop and phon
 No full blanking on button presses (`render` in `static/app.js`, class `busy`), desktop columns for the price figures, dropdowns for period and candle, larger period percentage, event buttons moved out of `GP` (still in Customize).
 Tested on Linux with live data at desktop and phone width, and an update from 2.17.0. Not tested: Windows, the phone through Tailscale.
 
+## Safer import of an export file (from ChatGPT's pull request 22, now part of pull request 14)
+A complete v1 export must hold all seven tables, or nothing is written. One database transaction covers each import and its undo and redo, the safety copy is a complete export, and alert notices are rebuilt from the saved rows. Older portfolio-only copies still restore as before. The debug build workflow of that proposal is not taken.
+
 ## Status
 `main` holds 2.22.0 (pull request 30) on top of 2.21.0 (pull request 28) on top of 2.20.0 and 2.19.0, described in this file, on top of 2.17.0 (tickers stand out, pull request 20) on top of 2.16.0 (grouped dividend notes and Import help, pull request 19) on top of 2.15.1 (new icon) on top of 2.15.0 (pull request 15), approved by the owner on 2026-12-26. 2.5.0 was approved by the owner on 2026-12-24: the import fix (2.4.1, pull request 2) and Since last visit, `SINC` (pull request 1). Installed copies update to it at their next start.
 Tested on Linux: unit tests, desktop and phone width, update from 2.4.1 with positions and preferences kept, rollback. Not tested: Windows, the phone through Tailscale, real overlapping broker exports, a real overnight gap between two visits.
