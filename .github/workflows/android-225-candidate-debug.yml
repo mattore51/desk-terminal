@@ -1,0 +1,57 @@
+name: Android 2.25.0 isolated candidate (debug)
+on:
+  push:
+    branches:
+      - chatgpt/android-225-build-only-20261229
+permissions:
+  contents: read
+jobs:
+  assemble-debug:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 7d601041dcc74d8d5b6f728089d6832a97364359
+      - name: Verify exact candidate
+        run: test "$(git rev-parse HEAD)" = "7d601041dcc74d8d5b6f728089d6832a97364359"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.14'
+      - name: Install Android SDK 35 components
+        run: |
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$sdk" >> "$GITHUB_ENV"
+          manager="$(find "$sdk/cmdline-tools" -type f -path '*/bin/sdkmanager' | sort -V | tail -1)"
+          test -x "$manager"
+          "$manager" --sdk_root="$sdk" "platforms;android-35" "build-tools;35.0.0"
+      - name: Assemble debug candidate
+        run: gradle --no-daemon -p android assembleDebug
+      - name: Check packaged shared Python files
+        run: |
+          python - <<'PY'
+          from zipfile import ZipFile
+          from pathlib import Path
+          archives = list(Path("android/app/build").rglob("desk.zip"))
+          assert archives, "missing shared archive"
+          for archive in archives:
+              with ZipFile(archive) as z:
+                  files = set(z.namelist())
+                  assert {"server.py", "desk/__init__.py", "desk/live.py", "desk/sectors.json", "VERSION", "static/index.html"} <= files
+                  assert not any(n.startswith("windows/") or "__pycache__" in n for n in files)
+          PY
+      - name: Preserve debug APK as a temporary test artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: desk-terminal-2.25.0-candidate-android-debug
+          path: android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 7
