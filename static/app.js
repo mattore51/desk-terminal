@@ -140,7 +140,7 @@ const FAST = ['Commodity funds', 'US index ETFs'];
 const OPTIONAL = ['Futures', 'US indices', 'Europe & Asia', 'Rates & FX'];
 const DEFAULTS = { quoteLayout: 1, phonePrices: true, home: 'PORT', tz: NEWYORK, clocks: [HERE_TZ], menu: [], menuOff: [], panels: [...FAST], panelsOff: [...OPTIONAL], rows: {}, rowsOff: [], tape: true, board: true, news: true, tabs: ['PORT', 'PIE', 'NEWS'], newsOff: [], newsSeen: [], newsPlan: 0,
   panelsOn: [], swap: false, boardW: 318, newsW: 350, greeting: 'Welcome', trader: 'Trader', boardPeriod: '1D', wallSymbols: [], wallCols: 'auto', mini: 'line', miniGroups: {}, qname: 'name', qspark: true, qprice: true, qpct: true,
-  newsTopic: 'All', newsSource: true, newsTags: true, newsSize: 'normal',
+  newsTopic: 'All', newsTagged: false, newsWords: {}, newsSource: true, newsTags: true, newsSize: 'normal',
   tapeMode: 'panels', tapeSets: [], tapeOff: [], tapeOwn: [], tapeSpeed: 'normal', tapePrice: true, tapePct: true, colours: 'blue', qsub: 'other', names: {}, awayAfter: '30', dividendTax: '0', peek: true, hideAmounts: false, ruleDrop: '60', volOff: [], keepVol: true, marks: [], insight: true, indicators: structuredClone(STANDARD_INDICATORS) };
 // The line below the all-time high that each person chooses; 60% until they change it.
 const ruleDrop = () => { const n = Number(String(prefs.ruleDrop).replace(',', '.')); return n >= 1 && n <= 99 ? n : 60; };
@@ -762,9 +762,9 @@ async function showNews(alive, quiet) {
   if (quiet && view.contains(document.activeElement) && document.activeElement.name === 'q') return;
   const q = state.query, d = await api(q ? `newsearch?days=30&q=${encodeURIComponent(q)}` : topic === 'My shares' ? 'news/mine' : 'topic/' + topic);
   if (!alive()) return;
-  const top = view.scrollTop;
+  const top = view.scrollTop, shown = withTicker(d.items);
   view.innerHTML = `<div class="top"><h1>${q ? `News about ${esc(q)}` : 'News'}</h1></div><form class="find" data-find="NEWS"><input name="q" value="${esc(q || '')}" aria-label="Search the news" placeholder="Search the news of the last 30 days"><button class="btn go">Search</button></form>
-    <div class="bar">${names.map(n => `<button class="btn" data-topic="${n}" aria-pressed="${!q && n === topic}">${n}</button>`).join('')}<button class="btn" data-sources="1" aria-expanded="${srcOpen}">Sources: ${sources.length - prefs.newsOff.length} of ${sources.length} on</button></div><div id="sources" ${srcOpen ? '' : 'hidden'}>${srcOpen ? sourceList() : ''}</div>${q || d.items.length ? stories(d.items) : `<p class="empty">${topic === 'My shares' ? 'No recent headline names your shares. Add positions on the PORT page or symbols to the watchlist.' : ''}</p>${topic === 'My shares' ? '' : noNews(topic)}`}`;
+    <div class="bar">${names.map(n => `<button class="btn" data-topic="${n}" aria-pressed="${!q && n === topic}">${n}</button>`).join('')}<button class="btn" data-sources="1" aria-expanded="${srcOpen}">Sources: ${sources.length - prefs.newsOff.length} of ${sources.length} on</button>${tickerSwitch('btn')}</div><div id="sources" ${srcOpen ? '' : 'hidden'}>${srcOpen ? sourceList() : ''}</div>${d.items.length && !shown.length ? NO_TICKER : q || d.items.length ? stories(shown) : `<p class="empty">${topic === 'My shares' ? 'No recent headline names your shares. Add positions on the PORT page or symbols to the watchlist.' : ''}</p>${topic === 'My shares' ? '' : noNews(topic)}`}`;
   if (quiet) view.scrollTop = top;
 }
 let srcOpen = false;
@@ -1255,8 +1255,12 @@ async function showInsiders(alive) {
     <div class="scroll"><table><thead><tr><th>Date</th><th>Person</th><th>Operation</th><th class="n">Shares</th><th class="n">Price $</th><th class="n">Value $</th><th>Document</th></tr></thead><tbody>${d.rows.map(r => `<tr><td>${day(r.date?.slice(0, 10))}</td><td>${esc(r.insider)}<br><span class="dim">${esc(r.position)}</span></td><td class="${r.code === 'P' ? 'up' : r.code === 'S' ? 'down' : ''}">${esc(r.what || r.code)}</td><td class="n">${fmt(r.shares, 0)}</td><td class="n">${r.price ? fmt(r.price) : '–'}</td><td class="n">${r.value ? big(r.value) : '–'}</td><td><a href="${link(r.url)}" target="_blank" rel="noopener noreferrer">Open</a></td></tr>`).join('')}</tbody></table></div>` : '<p class="empty">No insider trades found in the latest reports. Many foreign companies are exempt.</p>')
     + `<p class="note">Covers the latest 20 reports. Sales are often scheduled in advance; purchases on the market are rarer.${d.failed ? ` ${d.failed} reports could not be read.` : ''}</p>`;
 }
-const story = (n, side) => `<a class="story ${fresh.has(n.url) ? 'fresh' : ''}" href="${link(n.url)}" target="_blank" rel="noopener noreferrer"><span class="t">${side === true && !prefs.newsTags ? '' : n.symbols.slice(0, 4).map(s => `<i class="${held.has(s) ? 'mine' : ''}">${esc(s)}</i>`).join('')}${esc(n.title)}</span>${side === true && !prefs.newsSource ? '' : `<small><span class="src">${esc(n.source)}</span>, ${ago(n.time)}${n.from ? `, translated from ${esc(n.from)}` : ''}</small>`}</a>`;
+const story = (n, side) => `<a class="story ${fresh.has(n.url) ? 'fresh' : ''}" href="${link(n.url)}" target="_blank" rel="noopener noreferrer"><span class="t">${side === true && !prefs.newsTags ? '' : n.symbols.slice(0, 6).map(s => `<i class="${held.has(s) ? 'mine' : ''}">${esc(s)}</i>`).join('')}${esc(n.title)}</span>${side === true && !prefs.newsSource ? '' : `<small><span class="src">${esc(n.source)}</span>, ${ago(n.time)}${n.from ? `, translated from ${esc(n.from)}` : ''}</small>`}</a>`;
 let known = null, fresh = new Set();
+// Headlines that name none of your symbols can be hidden.
+const withTicker = items => prefs.newsTagged ? items.filter(n => n.symbols.length) : items;
+const tickerSwitch = css => `<button class="${css}" data-tagged="1" aria-pressed="${prefs.newsTagged}" title="Show only the headlines that name one of your symbols">${prefs.newsTagged ? 'Show all news' : 'Only with a ticker'}</button>`;
+const NO_TICKER = '<p class="empty">No headline here names one of your symbols. Show all news to read the others.</p>';
 async function showCompanyNews(alive) {
   const [head, d] = await Promise.all([heading(), api('news/' + encodeURIComponent(state.symbol))]);
   if (alive()) view.innerHTML = head + d.items.map(n => story(n)).join('');
@@ -1711,7 +1715,7 @@ async function loadNews() {
     const d = await api(pickd === 'All' ? 'news' : pickd === 'My shares' ? 'news/mine' : 'topic/' + pickd), top = $('#news').scrollTop, urls = d.items.map(n => n.url);
     if (request !== newsRequest) return;
     fresh = new Set(known ? urls.filter(u => !known.has(u)) : []); known = new Set([...(known || []), ...urls]);
-    $('#news').innerHTML = `<h2>News${pickd === 'All' ? '' : ': ' + esc(pickd)}<button class="linkish" data-set-tab="news">Change</button></h2>${d.items.map(n => story(n, true)).join('') || '<p class="empty">No headlines right now.</p>'}`; $('#news').scrollTop = top;
+    $('#news').innerHTML = `<h2>News${pickd === 'All' ? '' : ': ' + esc(pickd)}<span>${tickerSwitch('linkish')} <button class="linkish" data-set-tab="news">Change</button></span></h2>${withTicker(d.items).map(n => story(n, true)).join('') || (d.items.length ? NO_TICKER : '<p class="empty">No headlines right now.</p>')}`; $('#news').scrollTop = top;
     if (d.items.length) unveil('headlines', $('#news'), 'h2, .story');
   } catch (e) { if (request === newsRequest && !$('#news .story')) $('#news').innerHTML = `<h2>News</h2><p class="empty">${esc(e.message)}</p>`; }
 }
@@ -1798,6 +1802,9 @@ async function showCustomize(alive) {
   const mine = setTab === 'names' ? (await api('portfolio')).rows.filter(r => !r.kind) : [];
   if (!alive()) return;
   const named = [...new Map([...mine.map(r => [r.symbol, r.name]), ...[...board.watchlist, ...board.own].map(r => [r.symbol, r.label])])].sort((a, b) => ISIN_LIKE.test(b[0]) - ISIN_LIKE.test(a[0]) || a[0].localeCompare(b[0]));
+  const tagWords = setTab === 'news' ? await api('newstags').catch(() => []) : [];
+  if (!alive()) return;
+  const wordList = () => `<h2>Which headlines get a ticker</h2>${hint('A headline gets the ticker when it, or the first lines of the article, name the symbol, the company, a brand or a person who leads it. Add your own words for any symbol, separated by commas.')}${tagWords.length ? `<div class="scroll"><table class="names"><thead><tr><th>Symbol</th><th>Recognised now</th><th>Your words</th></tr></thead><tbody>${tagWords.map(t => `<tr><td class="dim">${esc(t.symbol)}</td><td class="dim">${esc(t.words.join(', ') || t.name)}</td><td><input class="field" data-newsword="${esc(t.symbol)}" maxlength="200" value="${esc(prefs.newsWords[t.symbol] || '')}" aria-label="Your words for ${esc(t.symbol)}"></td></tr>`).join('')}</tbody></table></div>` : '<p class="empty">Add a position or a symbol to your watchlist first.</p>'}`;
   const tabs = {
     general: ['General', () => `<h2>Desktop welcome</h2><form class="edit" id="welcomeForm"><label>Opening phrase<input data-pref="greeting" maxlength="48" placeholder="Welcome" value="${esc(prefs.greeting)}"></label><label>Display name<input data-pref="trader" maxlength="32" placeholder="Trader" value="${esc(prefs.trader)}"></label><button class="btn" type="submit">Save greeting</button></form>
       <p class="note" id="greetStatus" role="status">Shown next time you open the desktop app. Clear both fields to restore Welcome Trader.</p>
@@ -1823,7 +1830,8 @@ async function showCustomize(alive) {
     vol: ['Volatility', () => `<h2>Indices on the VOL page</h2><div class="ticks">${VOL_INDICES.map(([k, t]) => `<label class="tick"><input type="checkbox" data-gauge="${k}" ${prefs.volOff.includes(k) ? '' : 'checked'}> ${t}</label>`).join('')}</div>
       <h2>History</h2><div class="ticks">${tick('keepVol', 'Save the implied volatility of my shares once a day')}</div><p class="note">Nobody gives the past of single shares for free, so the terminal builds it while it is open. After 60 trading days it can say whether today is high or low. It stays on this computer.</p>`],
     names: ['Names', () => `<h2>Your names</h2>${hint('Write your own short code and name for anything you follow. Leave a box empty to use the usual one. A code with * is what the security follows, not its own ticker.')}${named.length ? `<div class="scroll"><table class="names"><thead><tr><th>Symbol</th><th>Short code</th><th>Name</th></tr></thead><tbody>${named.map(([s, n]) => `<tr><td class="dim">${esc(s)}</td><td><input class="field" data-nick="code" data-sym="${esc(s)}" maxlength="12" size="8" value="${esc(ownName(s).code || '')}" placeholder="${esc(board.codes?.[s] || s)}" aria-label="Short code of ${esc(s)}"></td><td><input class="field" data-nick="name" data-sym="${esc(s)}" maxlength="40" value="${esc(ownName(s).name || '')}" placeholder="${esc(n)}" aria-label="Name of ${esc(s)}"></td></tr>`).join('')}</tbody></table></div>` : '<p class="empty">Nothing to name yet. Add a position or a symbol to your watchlist.</p>'}`],
-    news: ['News column', () => `<h2>What it shows</h2><form class="edit"><label>Headlines<select data-pref="newsTopic">${opts([['All', 'All topics'], ['My shares', 'Only my shares'], ...topics.map(t => [t, t])], prefs.newsTopic)}</select></label><label>Text<select data-pref="newsSize">${opts([['small', 'Small'], ['normal', 'Normal'], ['large', 'Large']], prefs.newsSize)}</select></label></form><div class="ticks" style="padding-top:10px">${tick('newsSource', 'Publisher and time')}${tick('newsTags', 'Symbols of the shares named')}</div>${small.matches ? '<p class="note">This column appears on the computer. On the phone use the NEWS page.</p>' : `<h2>Width</h2>${width('news')}${wide() ? '' : '<p class="note">The window is too narrow for this column now. Make it wider to see it.</p>'}`}
+    news: ['News column', () => `<h2>What it shows</h2><form class="edit"><label>Headlines<select data-pref="newsTopic">${opts([['All', 'All topics'], ['My shares', 'Only my shares'], ...topics.map(t => [t, t])], prefs.newsTopic)}</select></label><label>Text<select data-pref="newsSize">${opts([['small', 'Small'], ['normal', 'Normal'], ['large', 'Large']], prefs.newsSize)}</select></label></form><div class="ticks" style="padding-top:10px">${tick('newsSource', 'Publisher and time')}${tick('newsTags', 'Symbols of the shares named')}${tick('newsTagged', 'Only headlines with a ticker')}</div>${small.matches ? '<p class="note">This column appears on the computer. On the phone use the NEWS page.</p>' : `<h2>Width</h2>${width('news')}${wide() ? '' : '<p class="note">The window is too narrow for this column now. Make it wider to see it.</p>'}`}
+      ${wordList()}
       <h2>Sources: ${sources.length - prefs.newsOff.length} of ${sources.length} on</h2>${sourceList()}`],
     ticker: ['Ticker', () => `<div class="ticks" style="padding-top:14px">${tick('tape', 'Show the ticker')}${tick('tapePrice', 'Price')}${tick('tapePct', 'Change of the day')}</div><form class="edit" style="padding-top:12px"><label>What runs in it<select data-pref="tapeMode">${opts([['panels', 'The same as the prices column'], ['own', 'What I choose here']], prefs.tapeMode)}</select></label><label>Speed<select data-pref="tapeSpeed">${opts([['slow', 'Slow'], ['normal', 'Normal'], ['fast', 'Fast']], prefs.tapeSpeed)}</select></label></form>
       ${prefs.tapeMode === 'own' ? `<h2>Groups</h2>${sorter('tape')}<h2>Single shares, indices, funds or coins</h2>${hint('They run before the groups.')}<form class="edit" id="tapeadd"><label>Company, index or symbol<input name="q" required size="26" autocomplete="off" placeholder="Apple, FTSE MIB, BTC-EUR"></label><button class="btn go">Add</button></form><p class="note" id="tapemsg" role="status"></p>${prefs.tapeOwn.length ? sorter('own') : ''}` : ''}`],
@@ -1975,7 +1983,8 @@ document.addEventListener('click', async e => {
   else if (d.go) { const { fn, rest } = split(d.go); go(fn, rest || state.symbol); }
   else if (d.mv) { const li = b.closest('li'), id = li.dataset.drag, key = li.dataset.key; moveItem(id, key, listOf(id).all().indexOf(key) + +d.mv); [...view.querySelectorAll(`[data-list="${CSS.escape(id)}"] li`)].find(x => x.dataset.key === key)?.querySelector(`[data-mv="${d.mv}"]:not(:disabled), .btn:not(:disabled)`)?.focus(); }
   else if (d.hide) { const li = b.closest('li'), id = li.dataset.drag; listOf(id).flip(li.dataset.key); layoutChanged(id); }
-  else if (d.defaults) { if (confirm('Put the menu, panels, clocks and news sources back as they were at the start? Your portfolio does not change.')) { prefs = { ...structuredClone(DEFAULTS), hideAmounts: prefs.hideAmounts, names: prefs.names, ruleDrop: prefs.ruleDrop }; mainOnly(); layoutChanged(); render(); loadNews(); } }
+  else if (d.defaults) { if (confirm('Put the menu, panels, clocks and news sources back as they were at the start? Your portfolio does not change.')) { prefs = { ...structuredClone(DEFAULTS), hideAmounts: prefs.hideAmounts, names: prefs.names, newsWords: prefs.newsWords, ruleDrop: prefs.ruleDrop }; mainOnly(); layoutChanged(); render(); loadNews(); } }
+  else if (d.tagged) { prefs.newsTagged = !prefs.newsTagged; savePrefs(); loadNews(); if (state.fn === 'NEWS') render(true); }
   else if (d.sources) { srcOpen = !srcOpen; if (srcOpen) sources = (await api('ui')).sources; render(true); }
   else if (d.opensources) { srcOpen = true; sources = (await api('ui')).sources; go('NEWS'); }
   else if (d.srcall) { if (d.srcall === 'main') mainOnly(); else prefs.newsOff = d.srcall === 'on' ? [] : sources.map(x => x.id); sourcesChanged(); }
@@ -2057,6 +2066,13 @@ document.addEventListener('change', async e => {
   const name = e.target.dataset?.pick; if (!name) return;
   (name === 'range' ? pickRange : pickSize)(e.target.value);
   await render(); $(`[data-pick="${name}"]`)?.focus({ preventScroll: true });  // the keyboard stays on the same menu
+});
+document.addEventListener('change', async e => {
+  const s = e.target.dataset?.newsword;
+  if (!s) return;
+  const value = e.target.value.trim();
+  if (value) prefs.newsWords = { ...prefs.newsWords, [s]: value }; else delete prefs.newsWords[s];
+  await savePrefs(); known = null; loadNews();
 });
 document.addEventListener('change', e => { const k = e.target.dataset?.sec; if (k) { sec[k] = k === 'days' ? +e.target.value : e.target.value; secPart(() => state.fn === 'SRCH', state.query); } });
 
