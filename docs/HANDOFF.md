@@ -170,3 +170,8 @@ The change on the chart follows the picked period (pull request 5), approved by 
 1. The owner opens the app on Windows and checks that it says 2.17.0, that positions and preferences are still there, and that the icon, `PORT` and `VOL` work. Then the same from the phone.
 2. The owner tries the Android app (pull request 14, then 22) on a real phone.
 3. Then, one at a time: Windows update and rollback checks, sector radar, screener changes, portfolio history.
+
+## Notifications in the Android app (pull request 14, asked by the owner on 2026-12-29)
+- `desk/notify.py` (what to show, remembered in `data/notified.json`), `fire` and `/api/followed` in `server.py`, `Watch.java` and `WatchJob.java`; `prefs.newsAlerts`, `newsAlertOff`, `newsAlertSince`.
+- The branch also carries pull request 37 (news tickers, 2.25.0) and pull request 39 (break-even and chart, 2.26.0), versionCode 13. Merge them into `main` first, or merge 14 knowing that it includes them.
+- Tested on Linux: unit tests, the background check on live prices and news, the new pages at phone width with a stand-in for the Android side, the widget data, saved data from the 2.23.0 app, the computer pages. Not tested: any Android device or emulator, so no real notification, permission prompt, job or widget; Windows; Tailscale.

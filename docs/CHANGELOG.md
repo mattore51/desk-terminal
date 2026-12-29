@@ -9,6 +9,9 @@ Newest first. The version number lives in `VERSION` and must be `MAJOR.MINOR.PAT
 - On narrow screens the hidden news column is no longer downloaded.
 
 ### Added
+- In the Android app, **price alerts** arrive as phone notifications, also when the app is closed (checked about every 15 minutes).
+- In the Android app, **news notifications** for the shares you choose. Off until you switch them on in Customize > News and widget, also reached from the `NEWS` page.
+- The news widget follows "Only with a ticker" and counts the tickers it has no room for.
 - The Android app opens with the same start screen as the computer, with your greeting and name (Customize > General).
 - The app's bottom bar is Portfolio, News, Chart, Market map and More, and you can choose its four buttons in Customize > General. The breakdown sits next to the positions under Portfolio; Prices is in More.
 - The Android app has a **Home** page: your portfolio, the US market hours, the day's movers, the main indices, headlines and your watchlist. Open it from More, or choose it as the first page in Customize > Home, where you also pick and order its sections. New installations open it; an existing installation keeps its first page. The computer has no Home page.
