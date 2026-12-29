@@ -1494,9 +1494,19 @@ def movers():
     return cached("movers", 120, run)
 
 
+def rule_drop():
+    """Percentage below the all-time high that the user chose for the rule; 60 until changed."""
+    try:
+        n = float(str(ui_settings().get("ruleDrop", 60)).replace(",", "."))
+    except ValueError:
+        return 60
+    return n if 1 <= n <= 99 else 60
+
+
 @app.get("/api/rule")
 def rule():
-    """Distance of every followed share from 60% below its all-time high."""
+    """Distance of every followed share from the rule line below its all-time high."""
+    keep = 1 - rule_drop() / 100
     names = dict(sql(f"select symbol, name from {shown()} where manual_price_eur is null")) | dict(sql("select symbol, name from watchlist"))
     held = {r[0] for r in sql(f"select symbol from {shown()}")}
 
@@ -1505,7 +1515,7 @@ def rule():
             d, q = daily(s), quote(s)
             ath = max(float(d["high"].max()), q["price"])
             return {"symbol": s, "name": names[s], "price": q["price"], "currency": q["currency"], "ath": ath, "ath_date": str(d["high"].idxmax()),
-                    "down": (q["price"] / ath - 1) * 100, "target": ath * 0.4, "gap": (ath * 0.4 / q["price"] - 1) * 100, "held": s in held}
+                    "down": (q["price"] / ath - 1) * 100, "target": ath * keep, "gap": (ath * keep / q["price"] - 1) * 100, "held": s in held}
         except Exception:
             return {"symbol": s, "name": names[s], "price": None, "held": s in held}
     rows = list(pool.map(one, names))
@@ -2730,7 +2740,8 @@ def add_alert(body: dict = Body()):
             ath = float(daily(s)["high"].max())
         except Exception:
             raise HTTPException(404, f"No price history for {s}, so its all-time high is unknown.")
-        kind, level, note = "below", ath * 0.4, "60% below the all-time high"
+        drop = rule_drop()
+        kind, level, note = "below", ath * (1 - drop / 100), f"{drop:g}% below the all-time high"
     if kind not in ("above", "below", "move") or not isinstance(level, (int, float)) or not math.isfinite(level) or level <= 0:
         raise HTTPException(400, "Choose a condition and write a number above zero.")
     a = {"kind": kind, "level": level}
