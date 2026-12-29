@@ -19,7 +19,7 @@ import threading
 import time
 import webbrowser
 from collections import Counter
-from concurrent.futures import ThreadPoolExecutor, wait
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -352,7 +352,7 @@ def refresh_data():
             refresh_time = now
             for key in _locks:
                 family = key[0] if isinstance(key, tuple) else key
-                if family in {"heat", "feed", "mine", "ns", "n", "q", "trend", "i", "options", "gauge", "ivmine"}:
+                if family in {"movers", "heat", "feed", "mine", "ns", "n", "q", "trend", "i", "options", "gauge", "ivmine"}:
                     refresh_keys.add(key)
     return {"ok": True}
 
@@ -370,7 +370,13 @@ def get_ui():
 
 @app.post("/api/ui")
 def put_ui(body: dict = Body()):
-    text = json.dumps({**ui_settings(), **body})  # a page still open on an older version must not erase newer choices
+    # Merge each patch atomically across desktop and phone requests.
+    with db_lock:
+        return save_ui(body)
+
+
+def save_ui(body):
+    text = json.dumps({**ui_settings(), **body})
     if len(text) > 30000:
         raise HTTPException(400, "Too many settings.")
     if "greeting" in body or "trader" in body:
@@ -378,10 +384,9 @@ def put_ui(body: dict = Body()):
         pair = [prefs.get("greeting", "Welcome"), prefs.get("trader", "Trader")]
         if not all(isinstance(s, str) for s in pair):
             raise HTTPException(400, "Invalid greeting.")
-        with db_lock:
-            temp = DATA / "welcome.tmp"
-            temp.write_text(json.dumps(pair), encoding="utf-8")
-            temp.replace(DATA / "welcome.json")
+        temp = DATA / "welcome.tmp"
+        temp.write_text(json.dumps(pair), encoding="utf-8")
+        temp.replace(DATA / "welcome.json")
     put_setting("ui", text)
     return {"ok": True}
 
@@ -1147,6 +1152,8 @@ def merge_news(items):
 
 
 feed_pool = ThreadPoolExecutor(12)
+share_pool = ThreadPoolExecutor(12)  # Yahoo's news on each share: many requests, which must not hold up the sources
+NEWS_SOON, NEWS_MOST = 6, 14  # seconds: answer with what has arrived, and wait longer only if nothing has
 FEED_STATE = {}  # source id: what happened the last time it was read
 
 
@@ -1210,14 +1217,32 @@ def read_source(sid, url):
         return hit[1] if hit else []
 
 
+def arrived(jobs, soon, most):
+    """The jobs that are done after a few seconds. The others carry on and are there at the next refresh."""
+    start = time.monotonic()
+    done, left = wait(jobs, timeout=soon)
+    while left and not any(j.result() for j in done):
+        more, left = wait(left, timeout=max(0, most - (time.monotonic() - start)), return_when=FIRST_COMPLETED)
+        if not more:
+            break
+        done |= more
+    return done
+
+
+def gathered(jobs, soon, most):
+    """Headlines of jobs {cache key: job}: the new ones, or the previous ones of a job still running. And how many are."""
+    done = arrived(list(jobs.values()), soon, most)
+    items = [n for key, j in jobs.items() for n in (j.result() if j in done else (_cache.get(key) or (0, []))[1])]
+    return items, len(jobs) - len(done)
+
+
 def headlines(topic=None):
     """Headlines of every source that is switched on. Slow ones are left for the next refresh."""
     off = switched_off()
     feeds = [(sid, url) for sid, (_, _, country, _, l) in research.SOURCES.items() if sid not in off
              for t, url in l if topic in (None, t) or topic == "World" and country != "United States"]
-    jobs = [feed_pool.submit(read_source, *f) for f in feeds]
-    done, _ = wait(jobs, timeout=14)
-    return tag([dict(n) for j in jobs if j in done for n in j.result()]), len(jobs) - len(done)
+    items, late = gathered({("feed", url): feed_pool.submit(read_source, sid, url) for sid, url in feeds}, NEWS_SOON, NEWS_MOST)
+    return tag([dict(n) for n in items]), late
 
 
 AMBIGUOUS = {"target", "block", "gap", "unity", "snap", "match", "visa", "shell", "ball", "best", "key", "next", "progressive", "global", "energy", "gold", "silver", "copper", "general", "american", "united", "first", "national", "x"}
@@ -1286,9 +1311,9 @@ def secsearch(q: str, form: str = "", days: int = 365):
 
 
 def my_news():
-    """Yahoo's headlines on each share of the portfolio and of the watchlist."""
+    """Yahoo's headlines on each share of the portfolio and of the watchlist, and how many are still on their way."""
     if "yahoo" in switched_off():
-        return []
+        return [], 0
     want = []
     for s, n in followed().items():
         if re.search(r"[=^]|\.SG$", s) or s in xray.FUNDS or xray.asset(s, n) and not s.endswith(("-EUR", "-USD")):
@@ -1303,12 +1328,9 @@ def my_news():
             return cached(("mine", s), 240, run)
         except Exception:
             return []
-    done, _ = wait([feed_pool.submit(one, s) for s in want], timeout=25)
+    items, late = gathered({("mine", s): share_pool.submit(one, s) for s in want}, NEWS_SOON, NEWS_MOST)
     back = {s: s2 for s2 in followed() for s in [re.sub(r"-EUR$", "-USD", s2)]}
-    out = []
-    for j in done:
-        out += [{**x, "symbols": [back.get(y, y) for y in x["symbols"]]} for x in j.result()]
-    return out
+    return [{**x, "symbols": [back.get(y, y) for y in x["symbols"]]} for x in items], late
 
 
 @app.get("/api/news")
@@ -1316,7 +1338,8 @@ def news():
     """Everything at once, for the side panel."""
     mine = pool.submit(my_news)
     items, late = headlines()
-    mine = mine.result()
+    mine, more = mine.result()
+    late += more
     if not items and not mine and not set(research.SOURCES).difference(switched_off()):
         return {"late": late, "items": []}
     if not items and not mine:
@@ -1334,8 +1357,10 @@ def news_mine():
     """Only headlines about the portfolio and the watchlist."""
     mine = pool.submit(my_news)
     ours = set(followed())
-    items = [n for n in headlines()[0] if n["symbols"]] + mine.result()
-    return {"items": [n for n in merge_news(items) if ours & set(n["symbols"])][:200]}
+    items, late = headlines()
+    mine, more = mine.result()
+    items = [n for n in items if n["symbols"]] + mine
+    return {"items": [n for n in merge_news(items) if ours & set(n["symbols"])][:200], "late": late + more}
 
 
 @app.get("/api/news/{s}")
@@ -1508,10 +1533,17 @@ def movers():
         return [{"symbol": q["symbol"], "name": q.get("shortName") or "", "price": q.get("regularMarketPrice"),
                  "pct": q.get("regularMarketChangePercent"), "volume": q.get("regularMarketVolume"), "cap": q.get("marketCap")} for q in rows]
 
-    def run():
-        keys = {"Gainers": "day_gainers", "Losers": "day_losers", "Most active": "most_actives", "Small-cap gainers": "small_cap_gainers"}
-        return [{"title": t, "rows": one(k)} for t, k in keys.items()]
-    return cached("movers", 120, run)
+    keys = {"Gainers": "day_gainers", "Losers": "day_losers", "Most active": "most_actives", "Small-cap gainers": "small_cap_gainers"}
+    groups = []
+    for title, key in keys.items():
+        try:
+            rows = cached(("movers", key), 120, lambda: one(key), stale=False)
+        except Exception:
+            rows = []  # one unavailable ranking should not take down the other three
+        groups.append({"title": title, "rows": rows})
+    if not any(group["rows"] for group in groups):
+        raise HTTPException(502, "Rankings unavailable. Try again in a minute.")
+    return groups
 
 
 def rule_drop():
@@ -2266,8 +2298,17 @@ SAVED = {"positions": "platform, symbol, name, quantity, cost_eur, manual_price_
          "holding_since": "platform, symbol, since", "holdings": "id, platform, name, kind, currency, amount, cost_eur, updated"}
 
 
-def back_up():
+def back_up(full=False):
     data = {t: [[clean(v) for v in r] for r in sql(f"select {c} from {t}")] for t, c in SAVED.items()}
+    if full:
+        snapshot = export_portfolio()
+        # Refuse to replace a portfolio that cannot be read back by this version.
+        # A legacy row or invalid saved preference must not produce an unusable safety copy.
+        try:
+            read_export(snapshot)
+        except HTTPException as e:
+            raise HTTPException(400, "The current data cannot be saved as a complete restorable copy. Nothing was changed.") from e
+        data["__export__"] = snapshot
     sql("insert or replace into backups values(?,?)", [time.time(), json.dumps(data)])
     sql("delete from backups where saved not in (select saved from backups order by saved desc limit 10)")
 
@@ -2293,19 +2334,26 @@ def reset_portfolio(body: dict = Body()):
 @app.post("/api/portfolio/restore")
 def restore_portfolio():
     """Swap the present portfolio with the last saved copy."""
-    row = sql("select saved, data from backups order by saved desc limit 1")
-    if not row:
-        raise HTTPException(404, "There is no saved copy.")
-    put_setting("example", "")
-    saved, data = row[0][0], json.loads(row[0][1])
-    back_up()
-    for t, columns in SAVED.items():
-        if t not in data:  # a copy made before this table existed
-            continue
-        sql(f"delete from {t}")
-        for r in data[t]:  # a copy made by an earlier version has fewer columns
-            sql(f"insert into {t}({', '.join(columns.split(', ')[:len(r)])}) values({','.join('?' * len(r))})", r)
-    sql("delete from backups where saved=?", [saved])
+    with db_lock:
+        row = sql("select saved, data from backups order by saved desc limit 1")
+        if not row:
+            raise HTTPException(404, "There is no saved copy.")
+        saved, data = row[0][0], json.loads(row[0][1])
+        if "__export__" in data:
+            # Imports save a complete snapshot. Swapping it also saves the current complete state.
+            tables, preferences = read_export(data["__export__"])
+            replace_export(tables, preferences, exact_preferences=True, remove_backup=saved)
+            return {"ok": True}
+        # Older portfolio-only backups remain readable, preserving their original behavior.
+        put_setting("example", "")
+        back_up()
+        for t, columns in SAVED.items():
+            if t not in data:
+                continue
+            sql(f"delete from {t}")
+            for r in data[t]:
+                sql(f"insert into {t}({', '.join(columns.split(', ')[:len(r)])}) values({','.join('?' * len(r))})", r)
+        sql("delete from backups where saved=?", [saved])
     return {"ok": True}
 
 
@@ -2325,6 +2373,127 @@ def export_portfolio():
         preferences = ui_settings()
     return {"format": "desk-terminal-export", "version": EXPORT_VERSION, "app_version": STARTED,
             "exported_at": datetime.now().astimezone().isoformat(timespec="seconds"), "data": data, "preferences": preferences}
+
+
+# What each field of an export file must hold, and the fields a row cannot do without.
+NUMBERS = {"id", "quantity", "cost_eur", "manual_price_eur", "turbo_side", "turbo_ratio", "turbo_start", "amount_eur", "amount",
+           "pos", "level", "fired", "fired_price"}
+DATES = {"manual_date", "date", "since", "updated"}
+NEEDED = {"positions": ("platform", "symbol", "quantity"), "trades": ("platform", "symbol", "date", "side", "quantity"),
+          "watchlist": ("symbol",), "holding_since": ("platform", "symbol", "since"),
+          "holdings": ("platform", "name", "kind", "currency", "amount"), "alerts": ("symbol", "kind", "level"),
+          "isins": ("isin", "symbol")}
+UNIQUE = {"positions": ("platform", "symbol"), "watchlist": ("symbol",), "holding_since": ("platform", "symbol"), "isins": ("isin",)}
+
+
+def read_export(body):
+    """The rows of an export file, all checked before anything is written."""
+    bad = HTTPException(400, "This is not a complete Desk Terminal export file. Nothing was changed.")
+    if not isinstance(body, dict) or body.get("format") != "desk-terminal-export":
+        raise HTTPException(400, "This is not a Desk Terminal export file.")
+    version, data, preferences = body.get("version"), body.get("data"), body.get("preferences", {})
+    if type(version) is not int or version < 1:
+        raise bad
+    if version != EXPORT_VERSION:
+        raise HTTPException(400, "This file comes from a newer Desk Terminal. Update this one first.")
+    if not isinstance(data, dict) or not isinstance(preferences, dict):
+        raise bad
+    try:
+        if len(json.dumps(preferences, allow_nan=False)) > 30000:
+            raise bad
+    except (ValueError, TypeError):
+        raise bad
+    tables = {}
+    for table, listed in EXPORTED.items():
+        columns, rows, seen = listed.split(", "), data.get(table), set()
+        if not isinstance(rows, list):
+            raise bad
+        if "id" in columns and all(isinstance(r, dict) and type(r.get("id")) is int for r in rows):
+            rows = sorted(rows, key=lambda r: r["id"])  # keeps the order of the entries
+        columns = [c for c in columns if c != "id"]  # new numbers are given here, so later entries never repeat one
+        tables[table] = (columns, [])
+        for row in rows:
+            if not isinstance(row, dict) or any(row.get(c) in (None, "") for c in NEEDED[table]):
+                raise bad
+            for c in columns:
+                v = row.get(c)
+                if v is None:
+                    continue
+                if c in NUMBERS:
+                    if type(v) not in (int, float) or abs(v) > 1e15 or not math.isfinite(v):
+                        raise bad
+                elif c == "seen":
+                    if not isinstance(v, bool):
+                        raise bad
+                elif not isinstance(v, str) or len(v) > 300:
+                    raise bad
+                elif c in DATES:
+                    try:
+                        date.fromisoformat(v)
+                    except ValueError:
+                        raise bad
+            if table in ("positions", "trades") and not 0 < row["quantity"] < 1e12:
+                raise bad
+            if table == "trades" and row["side"] not in ("buy", "sell"):
+                raise bad
+            if table == "holdings" and (row["kind"] not in HOLDING_KINDS or row["currency"] not in CURRENCIES
+                                        or (row["kind"] not in SIGNED and row["amount"] < 0)):
+                raise bad
+            if table == "alerts" and (row["kind"] not in ("above", "below", "move") or row["level"] < 0):
+                raise bad
+            if table in UNIQUE:
+                key = tuple(row[c] for c in UNIQUE[table])
+                if key in seen:
+                    raise bad
+                seen.add(key)
+            tables[table][1].append([row.get(c) for c in columns])
+    return tables, preferences
+
+
+def replace_export(tables, preferences, exact_preferences=False, remove_backup=None):
+    """Replace one complete snapshot, transactionally on both DuckDB and SQLite."""
+    with db_lock:
+        try:
+            merged = json.dumps(preferences if exact_preferences else {**ui_settings(), **preferences}, allow_nan=False)
+        except (ValueError, TypeError) as e:
+            raise HTTPException(400, "Invalid settings. Nothing was changed.") from e
+        if len(merged) > 30000:
+            raise HTTPException(400, "Too many settings in this file. Nothing was changed.")
+        with atomic():
+            back_up(full=True)
+            put_setting("example", "")
+            for table, (columns, rows) in tables.items():
+                values = f"({', '.join(columns)}) values({','.join('?' * len(columns))})"
+                if table in UNIQUE:
+                    # Do not delete and insert the same primary key within a DuckDB transaction.
+                    keys = UNIQUE[table]
+                    old = set(sql(f"select {', '.join(keys)} from {table}"))
+                    keep = set()
+                    for row in rows:
+                        keep.add(tuple(row[columns.index(key)] for key in keys))
+                        sql(f"insert or replace into {table}{values}", row)
+                    for key in old - keep:
+                        sql(f"delete from {table} where " + " and ".join(f"{c}=?" for c in keys), list(key))
+                else:
+                    sql(f"delete from {table}")
+                    for row in rows:
+                        sql(f"insert into {table}{values}", row)
+            sql("delete from visits")
+            put_setting("own", "1")
+            put_setting("ui", merged)
+            if remove_backup is not None:
+                sql("delete from backups where saved=?", [remove_backup])
+            refreshed = alert_rows("where fired is not null and not seen")
+        # Publish freshly generated alert ids only after the transaction commits.
+        RINGING[:] = refreshed
+    return {"positions": len(tables["positions"][1]), "holdings": len(tables["holdings"][1])}
+
+
+@app.post("/api/export/restore")
+def import_export_file(body: dict = Body()):
+    """Restore a complete export only after validation; retain a complete safety copy."""
+    tables, preferences = read_export(body)
+    return replace_export(tables, preferences)
 
 
 # ---------------------------------------------------------------- look inside the funds
@@ -2720,7 +2889,8 @@ def is_hit(a, price, pct):
 def watch_alerts():
     """Runs as long as the black window is open, even with the browser closed."""
     followed = set()
-    RINGING.extend(alert_rows("where fired is not null and not seen"))
+    with db_lock:
+        RINGING[:] = alert_rows("where fired is not null and not seen")
     while True:
         try:
             waiting = alert_rows("where fired is null")
@@ -2732,8 +2902,12 @@ def watch_alerts():
             for a in waiting:
                 t = hub.ticks.get(a["symbol"])
                 if t and is_hit(a, t["price"], t["pct"]):
-                    sql("update alerts set fired=?, fired_price=? where id=?", [time.time(), t["price"], a["id"]])
-                    RINGING.append({**a, "fired": time.time(), "fired_price": t["price"]})
+                    with db_lock:
+                        if not sql("select 1 from alerts where id=? and fired is null", [a["id"]]):
+                            continue
+                        fired = time.time()
+                        sql("update alerts set fired=?, fired_price=? where id=?", [fired, t["price"], a["id"]])
+                        RINGING.append({**a, "fired": fired, "fired_price": t["price"]})
                     print(f"[alert] {a['name']}: {t['price']}", flush=True)
         except Exception as e:
             print(f"[alert] {type(e).__name__}: {e}", flush=True)
