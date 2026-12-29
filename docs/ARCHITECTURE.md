@@ -41,12 +41,15 @@ Paths below start at the repository root. The Windows launchers stay at the top 
 | `desk/since.py` | What changed between two snapshots of the portfolio. No network, no database |
 | `desk/insight.py` | Sentences of the Market insight on `GP` and the headline filter. No network, no database |
 | `desk/marks.py` | Events drawn on the price chart. No network, no database |
+| `static/draw.js` | Ruler, lines and boxes on the `GP` chart and the smooth mouse wheel. Saved through `/api/drawings/{symbol}` |
 | `static/indicators.js` | Indicator formulas, their settings and limits. `app.js` draws them; `prefs.indicators` saves them; `/api/chart?warm=1` adds the earlier intraday candles they need |
 | `volatility.py` | Implied and real volatility from prices. No network, no database |
 | `tests/` | `python -m unittest discover tests` |
 | `desk/live.py` | `Hub`: one Yahoo stream shared by every open page, plus fallback polling |
 | `desk/research.py` | News sources, screener, market map, large holders |
 | `updater.py` | Download, check, install and roll back versions |
+| `android/` | The Android app: the same server and pages, with stand-ins for missing libraries, and the news widget (`android/README.md`) |
+| `static/phone.js`, `static/phone.css` | The layout of the Android app only; the other layouts ignore them |
 | `windows/setup_phone.py`, `CONNECT PHONE.bat` | Publish the app inside the user's Tailscale network |
 | `INSTALL APP.bat`, `START.bat`, `windows/make_shortcut.py` | Windows installation and launchers |
 | `static/app.js`, `style.css`, `index.html` | The whole interface |
