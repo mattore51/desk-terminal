@@ -2,6 +2,9 @@
 
 Last updated: 2026-12-29, by Claude.
 
+## 2.26.0 (grouped menu, Back button, tucked bars; asked by the owner on 2026-12-29; waits for approval)
+`paintMenu`/`paintNav` and `go`/`popstate` in `static/app.js`, `index.html`, the last block of `style.css`. New `prefs.groupMenu` (on) and `prefs.tucked` (off). No server change. Groups live in `GROUPS`. The stock preview and symbol lookup of pull request 25 are not included. 2.25.0 is pull request 37: whichever merges second takes `main` first. The Android build needs the three static files.
+
 ## 2.24.0 (chart indicators, phase 2; asked by the owner on 2026-12-29; waits for approval)
 Only `static/indicators.js` and the indicator section of `static/app.js` (and tests): no server change, no new file, saved `prefs.indicators` stay valid. The Android build needs the two static files.
 An entry in `INDICATORS` now says its colours (`colors`), how each line is drawn (`lines`), `guides`, `ahead` (drawn past the last candle) and `turns` (colour follows the second array). Calculations were compared with TA-Lib on random candles (SAR differs only in its first 15 candles, where the start is a convention).

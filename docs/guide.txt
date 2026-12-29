@@ -51,6 +51,9 @@ Your own positions are not touched. "Back to my portfolio" closes the example.
 "Start from zero" empties everything and keeps a copy that can come back.
 
 MAKE IT YOURS
+The pages are grouped under a few menu buttons. The arrow beside the eye goes back to the previous page.
+The next button tucks away the menu row and the ticker: point at the thin line under the top bar to see them.
+
 Customize, at the top left: first page, time zone, clocks, menu, the two side columns, the ticker and the news sources.
 In Customize, drag the gold divider beside a column. Release to apply its width. Double-click to reset.
 On startup, a soft shadow clears as prices and headlines arrive. Reduced motion skips the effect.
