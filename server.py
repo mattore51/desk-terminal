@@ -2237,6 +2237,25 @@ def list_trades():
     return {"rows": rows, "realised": sql("select sum(amount_eur-cost_eur) from trades where side='sell'")[0][0] or 0, "backup": last}
 
 
+@app.get("/api/breakeven")
+def breakeven(symbols: str):
+    """Where each share held gets back what it cost in euro, at today's exchange rate, and the dated trades."""
+    out = {}
+    for s in [x for x in dict.fromkeys(symbols.upper().split(",")) if SYMBOL.match(x)][:12]:
+        # A price typed by hand is not a market price, so it has no line to draw on one.
+        qty, cost = sql("select sum(quantity), sum(cost_eur) from positions where symbol=? and manual_price_eur is null", [s])[0]
+        if not qty or qty <= 0 or not cost or cost <= 0:
+            continue
+        try:
+            currency = quote(s)["currency"]
+            rate = eur_rate(currency, date.today())
+        except Exception:
+            continue
+        out[s] = {"price": cost / qty / rate, "currency": currency,
+                  "trades": [[str(day), side] for day, side in sql("select date, side from trades where symbol=? order by date, id", [s])]}
+    return out
+
+
 @app.post("/api/trade/undo/{number}")
 def undo_trade(number: int):
     """Delete an entry and take its effect out of the position."""

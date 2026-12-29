@@ -2,6 +2,16 @@
 
 Newest first. The version number lives in `VERSION` and must be `MAJOR.MINOR.PATCH`.
 
+## 2.25.0 - 2026-12-29
+
+### Added
+- **Your break-even** on `GP` and `MON`: a yellow line at the price where a share you hold gets back what it cost you in euro, at today's exchange rate, with an arrow on each day you bought or sold. It is off while your amounts are hidden, and can be switched off in "Chart view" or Customize.
+- **Chart view** next to Indicators: chart height (Standard, Large, Extra tall), the news column beside the chart, and the break-even line.
+
+### Changed
+- The price chart is taller by default on a computer and a phone, and Market insight sits under it. On a computer the news column is hidden on `GP` until you switch it on in "Chart view".
+- Changing period, candle or share no longer redraws the whole chart page.
+
 ## 2.24.0 - 2026-12-29
 
 ### Added
