@@ -2,6 +2,12 @@
 
 Newest first. The version number lives in `VERSION` and must be `MAJOR.MINOR.PATCH`.
 
+## 2.23.0 - 2026-12-29
+
+### Added
+- **Indicators** on `GP`: moving averages (SMA, EMA), Bollinger Bands, VWAP, volume, RSI and MACD, also on minute and hour candles. Add and remove them from the button next to the candle size, and choose period, colour and thickness. RSI and MACD have their own panel under the price. The choice is saved and shared by the computer and the phone. The chart starts as before: volume, and the 50 and 200 averages on daily, weekly and monthly candles.
+- A link to tradingview.com under the chart and in Customize, as the licence of the chart library asks.
+
 ## 2.22.0 - 2026-12-29
 
 ### Changed

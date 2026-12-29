@@ -2,6 +2,10 @@
 
 Last updated: 2026-12-29, by Claude.
 
+## 2.23.0 (chart indicators, phase 1; asked by the owner on 2026-12-28; waits for approval)
+`static/indicators.js` (formulas and limits), `indicatorLayer` in `static/app.js`, `prefs.indicators`, `/api/chart?warm=1` (earlier intraday candles; bars now carry the exchange day as a 7th field). The Android build needs the new static file and the server change.
+The owner chose to write the formulas on the existing chart library. Next: Stochastic, ATR, ADX, OBV, Supertrend, Ichimoku, SAR, CCI, MFI; then the rest of TradingView's list in groups, and drawing tools if wanted.
+
 ## 2.21.0 (pull request 28, your own line below the all-time high; approved by the owner on 2026-12-29)
 `prefs.ruleDrop` (string, default `'60'`), `ruleDrop()` in `static/app.js` and `rule_drop()` in `server.py`. The Android build needs both halves: the static files and the two server changes (`/api/rule` and rule alerts).
 Tested on Linux: unit tests, RULE, daily chart, Customize and alerts in a browser at desktop and phone width, update from 2.17.0. Not tested: Windows, the phone through Tailscale.
