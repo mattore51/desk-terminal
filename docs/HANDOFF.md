@@ -2,6 +2,11 @@
 
 Last updated: 2026-12-29, by Claude.
 
+## 2.25.0 (pull request 37, tickers on the news; approved by the owner on 2026-12-29)
+`desk/tickers.py` (matching), `tag`, `leaders` (table `people`, officers from Yahoo in the background) and `/api/newstags` in `server.py`; `prefs.newsTagged` and `prefs.newsWords`. Feed items carry a short `text` that `tag` reads and removes: tag before `merge_news`. The Android build needs the new module, the server and static changes, and its `headlines` and `my_news` must still go through `tag`.
+Symbols that Yahoo itself attaches to its per-share news are kept, even when the headline does not name the company.
+Tested on Linux with live data: unit tests, NEWS page, News column and Customize at desktop and phone width, update from 2.24.0. Not tested: Windows, the phone through Tailscale.
+
 ## 2.24.0 (chart indicators, phase 2; asked by the owner on 2026-12-29; waits for approval)
 Only `static/indicators.js` and the indicator section of `static/app.js` (and tests): no server change, no new file, saved `prefs.indicators` stay valid. The Android build needs the two static files.
 An entry in `INDICATORS` now says its colours (`colors`), how each line is drawn (`lines`), `guides`, `ahead` (drawn past the last candle) and `turns` (colour follows the second array). Calculations were compared with TA-Lib on random candles (SAR differs only in its first 15 candles, where the start is a convention).

@@ -2,6 +2,13 @@
 
 Newest first. The version number lives in `VERSION` and must be `MAJOR.MINOR.PATCH`.
 
+## 2.25.0 - 2026-12-29
+
+### Added
+- **Better tickers on the news.** A headline gets a symbol of your portfolio or watchlist when it, or the first lines of the article, name the symbol, the company, a well-known brand or a person who leads it. One headline can carry several. It now also works on news search and company news.
+- **Only with a ticker**, a switch in the News column and on the `NEWS` page that hides the other headlines. Off until you press it.
+- **Customize > News column** shows what is recognised for each symbol and takes your own extra words.
+
 ## 2.24.0 - 2026-12-29
 
 ### Added
