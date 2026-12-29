@@ -23,7 +23,7 @@ Open the desktop shortcut for the app window or run `START.bat` for the browser 
 | Research | `SRCH` search, `SCR` screener, `RULE` 60% decline from the high, `HOLD` large holders |
 | Tools | `ALRT` price alerts, `SQL` read-only queries, `HELP` page directory |
 
-In `GP`, enable **My trades**, **Earnings**, **Filings** or **News** to mark events on the chart. Select a mark to see its source.
+In **Customize > Events on the price chart**, enable **My trades**, **Earnings**, **Filings** or **News** to mark events on `GP`. Select a mark to see its source.
 
 **STREAM** describes the connection. A trade can still be old, especially outside market hours. **DLY** marks delayed futures. Commodity funds show the USD price of one share, which can move differently from spot prices or futures. If Yahoo limits requests, wait a minute before reloading the market map or screener.
 
