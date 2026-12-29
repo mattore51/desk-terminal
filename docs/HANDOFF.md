@@ -2,6 +2,10 @@
 
 Last updated: 2026-12-29, by Claude.
 
+## 2.23.0 (chart indicators, phase 1; asked by the owner on 2026-12-28; waits for approval)
+`static/indicators.js` (formulas and limits), `indicatorLayer` in `static/app.js`, `prefs.indicators`, `/api/chart?warm=1` (earlier intraday candles; bars now carry the exchange day as a 7th field). The Android build needs the new static file and the server change.
+The owner chose to write the formulas on the existing chart library. Next: Stochastic, ATR, ADX, OBV, Supertrend, Ichimoku, SAR, CCI, MFI; then the rest of TradingView's list in groups, and drawing tools if wanted.
+
 ## 2.21.0 (pull request 28, your own line below the all-time high; approved by the owner on 2026-12-29)
 `prefs.ruleDrop` (string, default `'60'`), `ruleDrop()` in `static/app.js` and `rule_drop()` in `server.py`. The Android build needs both halves: the static files and the two server changes (`/api/rule` and rule alerts).
 Tested on Linux: unit tests, RULE, daily chart, Customize and alerts in a browser at desktop and phone width, update from 2.17.0. Not tested: Windows, the phone through Tailscale.
@@ -23,6 +27,7 @@ Linux checks covered Python and JavaScript syntax, 59 unit tests, all 28 pages a
 - A new installation of the app opens Home; an existing one keeps its first page.
 - The startup armour (`static/armor.js`, run by `static/intro.js`) is the owner's choice of 2026-12-29: both openings, random at each start.
 - Tested on Linux: unit tests with desktop and phone libraries, Home, menu, charts and pages at phone width against the server as the app starts it, update of saved data from 2.20.0, import and undo in a computer browser. Not tested: any Android device or emulator, the Java start screen, Windows, Tailscale.
+- `main` 2.23.0 (chart indicators) is merged in on 2026-12-29, versionCode 12. On the phone the Indicators button has its own row under the two dropdowns. Tested on Linux: 86 unit tests with both sets of libraries, every page at 360 px against the server as the app starts it, RSI and MACD added and kept after a reload, and data saved by the 2.22.0 app kept.
 
 ## 2.22.0 (pull request 30, curtain intro; approved by the owner on 2026-12-29)
 Desktop only: `app.py` loads the terminal with `?intro=1` and `static/intro.js` opens the welcome screen over it; `unveil` in `app.js` waits for it (`window.introHold`). The owner approved the desktop example, asking for a bit more blur and slightly slower. A phone version (gold armour plates) is still a video example waiting for the owner's choice: not in the code.

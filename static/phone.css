@@ -72,6 +72,8 @@
 .app .bar.chartTools{overflow:visible;gap:10px}
 .app .bar.chartTools label{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px;font-size:13px}
 .app .bar.chartTools select{width:100%;min-width:0;margin:0}
+.app .bar.chartTools{flex-wrap:wrap}.app .bar.chartTools>.btn{flex:1 1 100%}
+.app #indicators .bar{flex-wrap:wrap;margin-inline:0;padding-inline:0}
 .app .edit .btn{flex:1 1 44%}
 .app .find input{border-radius:999px;padding-inline:18px}
 .app td,.app th{padding:10px 6px;border-bottom-color:var(--line)}

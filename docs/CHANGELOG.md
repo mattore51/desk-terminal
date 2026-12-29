@@ -21,6 +21,12 @@ Newest first. The version number lives in `VERSION` and must be `MAJOR.MINOR.PAT
 - In the Android app, a **News widget** for the Home screen that can be stretched up to the whole screen and scrolls. It follows the sources you switched on; Customize > News and widget chooses which headlines and how large the text is. The shares a headline names are underlined tags, amber on the blue theme and blue on the amber theme, and the newest headline is larger.
 - **Import export file** on the portfolio page replaces the data with a file saved by Export portfolio, after a confirmation. A complete safety copy of the previous data is made first, and the import is applied as a whole or not at all. A file that lacks one of the seven tables is refused.
 
+## 2.23.0 - 2026-12-29
+
+### Added
+- **Indicators** on `GP`: moving averages (SMA, EMA), Bollinger Bands, VWAP, volume, RSI and MACD, also on minute and hour candles. Add and remove them from the button next to the candle size, and choose period, colour and thickness. RSI and MACD have their own panel under the price. The choice is saved and shared by the computer and the phone. The chart starts as before: volume, and the 50 and 200 averages on daily, weekly and monthly candles.
+- A link to tradingview.com under the chart and in Customize, as the licence of the chart library asks.
+
 ## 2.22.0 - 2026-12-29
 
 ### Changed
