@@ -16,7 +16,7 @@ Open the desktop shortcut for the app window or run `START.bat` for the browser 
 | Area | Page codes |
 | --- | --- |
 | Markets | `MON` live wall, `HEAT` market map, `MOV` movers, `HOUR` NYSE hours, `ECO` calendar |
-| News | `NEWS` headlines by topic and source, `CN` company news |
+| News | `NEWS` headlines by topic and source, `CN` company news. **Only with a ticker** keeps the headlines about your symbols; add your own words in Customize > News column |
 | Charts | `GP` candles from one minute to one month, with a ruler, lines and boxes, indicators (moving averages, Bollinger, Donchian, Keltner, Supertrend, SAR, Ichimoku, VWAP, volume, RSI, MACD, Stochastic, ATR, ADX, OBV, CCI, MFI, Williams %R), `COMP` comparison across companies, and a Market insight on `GP` (recent price, results, events and headlines) |
 | Volatility | `VOL` indices and tracked holdings, `IV` implied volatility and expected ranges |
 | Companies | `DES` profile, `FA` financial statements, `CF` SEC filings, `INS` insider trades |

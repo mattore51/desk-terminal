@@ -57,7 +57,7 @@ import dividends
 import english
 import updater
 import volatility
-from desk import examples, importer, insight, marks, nyse, research, since, xray
+from desk import examples, importer, insight, marks, nyse, research, since, tickers, xray
 from desk.live import Hub
 
 for name in ("yfinance", "edgar", "httpx"):
@@ -99,6 +99,7 @@ sql("""create table if not exists alerts(id integer default nextval('alert_id'),
     level double, note varchar, fired double, fired_price double, seen boolean default false)""")
 sql("create table if not exists watchlist(symbol varchar primary key, name varchar, pos integer)")
 sql("create table if not exists settings(key varchar primary key, value varchar)")
+sql("create table if not exists people(symbol varchar primary key, names varchar, saved double)")
 sql("""create table if not exists prices(
     symbol varchar, date date, open double, high double, low double, close double, volume double,
     primary key(symbol, date))""")
@@ -1164,10 +1165,15 @@ def financials(s: str, kind: str = "income"):
 
 # ---------------------------------------------------------------- news
 
+def brief(text):
+    """The first lines of an article, only to recognise who it is about."""
+    return text[:400] if isinstance(text, str) else ""
+
+
 def company_news(symbols, limit):
     d = obb.news.company(",".join(symbols), provider="yfinance", limit=limit).to_df().reset_index()
     return [{"title": r["title"], "url": r["url"], "source": r.get("source") or "Yahoo Finance",
-             "time": pd.Timestamp(r["date"]).timestamp(), "symbols": [x for x in str(r.get("symbol") or "").split(",") if x]}
+             "time": pd.Timestamp(r["date"]).timestamp(), "text": brief(r.get("summary")), "symbols": [x for x in str(r.get("symbol") or "").split(",") if x]}
             for r in d.to_dict("records")]
 
 
@@ -1261,18 +1267,7 @@ def headlines(topic=None):
              for t, url in l if topic in (None, t) or topic == "World" and country != "United States"]
     jobs = [feed_pool.submit(read_source, *f) for f in feeds]
     done, _ = wait(jobs, timeout=14)
-    return tag([dict(n) for j in jobs if j in done for n in j.result()]), len(jobs) - len(done)
-
-
-AMBIGUOUS = {"target", "block", "gap", "unity", "snap", "match", "visa", "shell", "ball", "best", "key", "next", "progressive", "global", "energy", "gold", "silver", "copper", "general", "american", "united", "first", "national", "x"}
-
-
-def nickname(name):
-    """The words by which headlines call a company: 'NVIDIA Corporation' is 'NVIDIA'."""
-    words = re.sub(r"[,.()]", " ", name).split()
-    while len(words) > 1 and (words[-1].lower() in xray.TAIL or len(words[-1]) == 1):
-        words.pop()
-    return " ".join(words)
+    return tag([n for j in jobs if j in done for n in j.result()]), len(jobs) - len(done)
 
 
 def followed():
@@ -1280,20 +1275,58 @@ def followed():
     return dict(sql("select symbol, name from watchlist")) | dict(sql(f"select symbol, name from {shown()} where manual_price_eur is null"))
 
 
+PEOPLE, PEOPLE_LOCK = {}, threading.Lock()  # symbol: (read when, who leads it)
+
+
+def leaders(symbols):
+    """Who leads each company, as far as known. Missing ones are read from Yahoo in the background."""
+    def read(want):
+        for s in want:
+            try:
+                names = tickers.officers(yf.Ticker(s).info.get("companyOfficers"))
+                sql("insert or replace into people values(?,?,?)", [s, json.dumps(names), time.time()])
+                PEOPLE[s] = (time.time(), names)
+            except Exception as e:
+                print(f"[people] {s}: {type(e).__name__}", flush=True)
+                PEOPLE[s] = (time.time() - 29 * 86400, PEOPLE[s][1])  # try again tomorrow
+
+    with PEOPLE_LOCK:
+        if not PEOPLE:
+            PEOPLE.update({s: (t, json.loads(names)) for s, names, t in sql("select symbol, names, saved from people")})
+        want = [s for s in symbols if time.time() - PEOPLE.get(s, (0, []))[0] > 30 * 86400 and not re.search(r"[=^-]", s)]
+        for s in want:
+            PEOPLE[s] = (time.time(), PEOPLE.get(s, (0, []))[1])
+    if want:
+        threading.Thread(target=read, args=(want,), daemon=True).start()
+    return {s: PEOPLE.get(s, (0, []))[1] for s in symbols}
+
+
+def news_words():
+    """The words each person added for a symbol in Customize."""
+    words = ui_settings().get("newsWords")
+    return words if isinstance(words, dict) else {}
+
+
 def tag(items):
-    """Mark the headlines that name a company of the portfolio or of the watchlist."""
-    names = []
-    for s, n in followed().items():
-        if re.search(r"[=^]", s) or xray.asset(s, n) and not s.endswith(("-EUR", "-USD")) or re.search(r"\b(ucits|etf|etp|etc|fund|index)\b", n.lower()):
-            continue
-        nick = nickname(re.sub(r"\s+(EUR|USD)$", "", n))
-        if len(nick) >= 3 and nick.lower() not in AMBIGUOUS:
-            names.append((s, nick, re.compile(rf"(?<![\w-]){re.escape(nick)}(?!\w)", re.I if len(nick) > 4 else 0)))
+    """Add to each headline the symbols of the portfolio and of the watchlist that it names."""
+    names = followed()
+    found = tickers.rules(names, leaders(list(names)), news_words())
+    out = []
     for n in items:
-        hits = {s for s, nick, rx in names if (m := rx.search(n["title"])) and m.group()[0].isupper()}
+        n = dict(n)
+        hits = tickers.find(found, n["title"], n.pop("text", ""))
         if hits:
             n["symbols"] = sorted({*n["symbols"], *hits})
-    return items
+        out.append(n)
+    return out
+
+
+@app.get("/api/newstags")
+def news_tags():
+    """What is recognised for each followed symbol, to show it in Customize."""
+    names = followed()
+    people, own = leaders(list(names)), news_words()
+    return [{"symbol": s, "name": n, "words": tickers.words_for(s, n or s, people.get(s, ())), "own": own.get(s, "")} for s, n in sorted(names.items())]
 
 
 @app.get("/api/topic/{name}")
@@ -1310,7 +1343,7 @@ def newsearch(q: str, days: int = 30):
     if not q:
         raise HTTPException(400, "Write what you are looking for.")
     days = min(max(days, 1), 365)
-    return {"items": cached(("ns", q.lower(), days), 300, lambda: merge_news(in_english(research.search_news(q, days))))[:80]}
+    return {"items": cached(("ns", q.lower(), days), 300, lambda: merge_news(tag(in_english(research.search_news(q, days)))))[:80]}
 
 
 @app.get("/api/secsearch")
@@ -1352,7 +1385,7 @@ def my_news():
     out = []
     for j in done:
         out += [{**x, "symbols": [back.get(y, y) for y in x["symbols"]]} for x in j.result()]
-    return out
+    return tag(out)
 
 
 @app.get("/api/news")
@@ -1386,7 +1419,7 @@ def news_mine():
 def news_for(s: str):
     s = sym(s)
     try:
-        return {"failed": 0, "items": cached(("n", s), 180, lambda: merge_news(in_english(company_news([s], 40))))}
+        return {"failed": 0, "items": cached(("n", s), 180, lambda: merge_news(tag(in_english(company_news([s], 40)))))}
     except Exception:
         raise HTTPException(404, f"No recent headlines for {s}.")
 
@@ -1445,7 +1478,7 @@ def insight_news(s, words):
             items += research.search_news(f'"{words}"', 30)
         except Exception:
             pass
-    return merge_news(in_english([dict(n) for n in items]))
+    return merge_news(tag(in_english(items)))
 
 
 @app.get("/api/insight/{s}")
@@ -1468,7 +1501,7 @@ def market_insight(s: str):
                 index = (mark[1], insight_closes(mark[0]))
             except Exception:
                 pass
-        words = nickname(info.get("longName") or info.get("shortName") or "") if kind == "EQUITY" else ""
+        words = tickers.nickname(info.get("longName") or info.get("shortName") or "") if kind == "EQUITY" else ""
         news = insight_news(s, words) if closes or info else []
         calendar_ = facts.get("calendar") or {}
         upcoming = next((d for d in calendar_.get("Earnings Date") or [] if d >= today), None)
@@ -1534,7 +1567,7 @@ def events(s: str, kinds: str = ""):
             elif kind == "filings":
                 items += filing_marks(s, zone)
             else:
-                items += marks.news(cached(("n", s), 180, lambda: merge_news(in_english(company_news([s], 40))))[:40], zone)
+                items += marks.news(cached(("n", s), 180, lambda: merge_news(tag(in_english(company_news([s], 40)))))[:40], zone)
                 notes.append("News covers only the latest headlines, so older candles have none.")
         except HTTPException as e:
             notes.append("Filings need a contact email: open the CF page once and give it." if e.status_code == 428 else f"Filings: {e.detail}")
@@ -2584,7 +2617,7 @@ def option_source(s, name=None):
         if other:
             return other, "follows"
         if "." in s or ISIN_CODE.match(s):
-            for q in yf.Search(nickname(label), max_results=12, news_count=0).quotes:
+            for q in yf.Search(tickers.nickname(label), max_results=12, news_count=0).quotes:
                 same = xray.key(q.get("longname") or q.get("shortname") or "") == xray.key(label)
                 if same and q.get("quoteType") == "EQUITY" and q.get("exchange") in US_EXCHANGES and option_dates(q["symbol"]):
                     return q["symbol"], "us"
