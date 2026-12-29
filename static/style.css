@@ -353,3 +353,19 @@ h1{font-size:22px}td,th{padding:9px 7px}
 #indicators input[type=number]{width:5.5em}#indicators input[type=color]{width:44px;padding:2px}#indicators input[type=checkbox]{min-height:0;width:18px;height:18px}
 #indicators .bar{width:100%;justify-content:inherit;margin:0}#legend:empty{display:none}
 @media(max-width:820px){#indicators summary{padding:11px 12px}#indicators input,#indicators select{min-height:44px;font-size:16px}#indicators input[type=checkbox]{min-height:0}}
+
+/* Gold and black: the colours of the opening curtain, with a coarse grain over a gradient that rises from gold into the dark. */
+:root.gold{--bg:#0a0805;--panel:#15100799;--raise:#2b2110;--line:#4a3a1b;--text:#fdf7ea;--dim:#cbbb98;--accent:#ffce51;--hi:#ffe09a;--on:#4a3710;--edge:#a58032;--fresh:#2a1f08;--ticker:#fff;--head:#1a1408;--tk:#93d0ff;--tk-bg:#0f2942;--title:#ffd05a;--src:#e9c46e;--warn:#ffb066;--up:#4be38f;--down:#ff8278;--grain:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n' x='0' y='0' color-interpolation-filters='sRGB'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.5' numOctaves='2' seed='7' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 .84 0 0 0 0 .46 3.2 0 0 0 -1.55'/%3E%3C/filter%3E%3Crect width='220' height='220' filter='url%28%23n%29' opacity='.2'/%3E%3C/svg%3E"),url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n' x='0' y='0' color-interpolation-filters='sRGB'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.5' numOctaves='2' seed='7' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -3.2 0 0 0 1.55'/%3E%3C/filter%3E%3Crect width='220' height='220' filter='url%28%23n%29' opacity='.45'/%3E%3C/svg%3E");--rise:linear-gradient(to top,#543b0b 0%,#3b2a08 16%,#241a06 38%,#140f07 62%,#0a0805 100%)}
+:root.gold body{background:var(--grain),var(--rise),var(--bg);text-shadow:0 1px 2px #000b}
+:root.gold header{background:linear-gradient(#1d170b,#0c0a06);border-bottom-color:var(--edge)}
+:root.gold #cmd,:root.gold #refresh,:root.gold #eye,:root.gold #gear{background:transparent}
+:root.gold #active,:root.gold .btn.go,:root.gold .btn[aria-pressed=true]{background:linear-gradient(#ffe39a,#ffce51 45%,#c6901c);text-shadow:none}
+:root.gold #tape{background:#000c;border-bottom-color:var(--edge)}
+:root.gold nav,:root.gold #tabs{background:#120e07d9}
+:root.gold .boardHead,:root.gold #news h2{background:#141007f5}
+:root.gold #board h2{background:linear-gradient(90deg,#3a2b0ccc,#3a2b0c22)}
+:root.gold #view h2{background:transparent}
+:root.gold footer{background:#0a0805a6}
+:root.gold #suggest{background:#1d170b}
+:root.gold .chip,:root.gold #bells div,:root.gold .shut,:root.gold .early,:root.gold .q b.x{text-shadow:none}
+:root.gold td,:root.gold .facts div,:root.gold .q,:root.gold .sorter li,:root.gold details{border-bottom-color:#ffce511c}
