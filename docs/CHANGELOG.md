@@ -2,6 +2,12 @@
 
 Newest first. The version number lives in `VERSION` and must be `MAJOR.MINOR.PATCH`.
 
+## 2.24.0 - 2026-12-29
+
+### Added
+- **More indicators** on `GP`. On the price: Donchian and Keltner channels, Supertrend, parabolic SAR and Ichimoku Cloud (the spans are drawn ahead of the last candle). In their own panel: Stochastic, ATR, ADX with +DI and -DI, OBV, CCI, Money Flow Index and Williams %R. The add menu is split into "On the price" and "In their own panel".
+- Indicators that use volume (VWAP, OBV, MFI) have nothing to show before the market opens, because no volume is published then.
+
 ## 2.23.0 - 2026-12-29
 
 ### Added

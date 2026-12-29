@@ -390,15 +390,17 @@ function showInsight() {
 const TRADINGVIEW = 'Charts by TradingView Lightweight Charts™, © TradingView, Inc. <a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer" style="color:var(--accent)">tradingview.com</a>';
 let redrawIndicators = null;
 const indicatorsButton = () => `Indicators (${prefs.indicators.length}) ${indicatorsOpen ? '▴' : '▾'}`;
+const indicatorTitle = x => `${x.color ? `<span style="color:${x.color}">■</span> ` : ''}${indicatorLabel(x)}`;
 function indicatorPanel() {
   const rows = prefs.indicators.map((x, i) => {
     const k = INDICATORS[x.t];
     const number = ([key, label, , min, max, step]) => `<label>${label}<input type="number" data-ind="${i}" data-key="${key}" value="${x[key]}" min="${min}" max="${max}" step="${step}"></label>`;
-    const colour = (key, label) => `<label>${label}<input type="color" data-ind="${i}" data-key="${key}" value="${x[key]}"></label>`;
-    return `<details${i === indicatorEdited ? ' open' : ''} data-indbox="${i}"><summary>${k.color ? `<span style="color:${x.color}">■</span> ` : ''}${indicatorLabel(x)}</summary><div>${k.fields.map(number).join('')}${k.color ? colour('color', x.t === 'macd' ? 'MACD line' : 'Colour') : ''}${k.color2 ? colour('color2', 'Signal line') : ''}${k.color ? `<label>Thickness<select data-ind="${i}" data-key="width">${[1, 2, 3, 4].map(n => `<option${n === x.width ? ' selected' : ''}>${n}</option>`).join('')}</select></label>` : ''}${k.intradayOnly || x.t === 'volume' ? '' : `<label class="tick"><input type="checkbox" data-ind="${i}" data-key="short"${x.long ? '' : ' checked'}>On minute and hour candles</label>`}<button class="btn" data-indremove="${i}">Remove</button></div></details>`;
+    const colour = ([key, label]) => `<label>${label}<input type="color" data-ind="${i}" data-key="${key}" value="${x[key]}"></label>`;
+    return `<details${i === indicatorEdited ? ' open' : ''} data-indbox="${i}"><summary>${indicatorTitle(x)}</summary><div>${k.fields.map(number).join('')}${(k.colors || []).map(colour).join('')}${k.colors ? `<label>Thickness<select data-ind="${i}" data-key="width">${[1, 2, 3, 4].map(n => `<option${n === x.width ? ' selected' : ''}>${n}</option>`).join('')}</select></label>` : ''}${k.intradayOnly || x.t === 'volume' ? '' : `<label class="tick"><input type="checkbox" data-ind="${i}" data-key="short"${x.long ? '' : ' checked'}>On minute and hour candles</label>`}<button class="btn" data-indremove="${i}">Remove</button></div></details>`;
   }).join('');
   const free = Object.entries(INDICATORS).filter(([t, k]) => !k.single || !prefs.indicators.some(x => x.t === t));
-  return `${rows}<div class="bar"><label>Add<select data-indadd="1"><option value="">Choose an indicator</option>${free.map(([t, k]) => `<option value="${t}">${k.name}</option>`).join('')}</select></label><button class="btn" data-indreset="1">Back to the standard chart</button></div>`;
+  const group = (label, own) => `<optgroup label="${label}">${free.filter(([, k]) => !!k.pane === own).map(([t, k]) => `<option value="${t}">${k.name}</option>`).join('')}</optgroup>`;
+  return `${rows}<div class="bar"><label>Add<select data-indadd="1"><option value="">Choose an indicator</option>${group('On the price', false)}${group('In their own panel', true)}</select></label><button class="btn" data-indreset="1">Back to the standard chart</button></div>`;
 }
 function changeIndicators(list, repaint) {
   prefs.indicators = cleanIndicators(list); savePrefs(); redrawIndicators?.();
@@ -413,16 +415,25 @@ document.addEventListener('toggle', e => {
 // Draws the chosen indicators under and over the candles, and keeps them in step with the last one.
 function indicatorLayer(price, d) {
   const L = LightweightCharts, on = chart, intraday = d.intraday;
-  let bars = d.bars.slice(), before = [], asked = false, drawn = [], waiting = 0;
+  let bars = d.bars.slice(), before = [], asked = false, drawn = [], waiting = 0, ahead = 0;
   const points = () => {
     const all = before.filter(b => b[0] < bars[0][0]).concat(bars), skip = all.length - bars.length;
+    const later = ahead ? futureTimes(bars, ahead, d) : [];
     return drawn.map(({ x, series }) => {
       if (x.t === 'volume') return [bars.map(b => ({ time: b[0], value: b[5] || 0, color: b[4] >= b[1] ? '#3ecf7a55' : '#ff625755' }))];
-      return INDICATORS[x.t].calc(all, x).map((line, n) => {
-        const out = [];
-        for (let i = skip; i < all.length; i++) if (line[i] != null) out.push(x.t === 'macd' && n === 2 ? { time: all[i][0], value: line[i], color: line[i] >= 0 ? '#3ecf7a88' : '#ff625788' } : { time: all[i][0], value: line[i] });
+      const lines = INDICATORS[x.t].calc(all, x);
+      return series.map((_, n) => {
+        const line = lines[n], out = [];
+        for (let i = skip; i < line.length; i++) {
+          if (line[i] == null) continue;
+          const point = { time: i < all.length ? all[i][0] : later[i - all.length], value: line[i] };
+          if (x.t === 'macd' && n === 2) point.color = line[i] >= 0 ? '#3ecf7a88' : '#ff625788';
+          // Supertrend is one line that changes colour, without the jump from one side to the other.
+          if (INDICATORS[x.t].turns) point.color = lines[1][i] !== lines[1][i - 1] ? 'transparent' : lines[1][i] > 0 ? x.color : x.color2;
+          out.push(point);
+        }
         return out;
-      }).slice(0, series.length);
+      });
     });
   };
   const fill = () => points().forEach((lines, i) => lines.forEach((l, n) => drawn[i].series[n].setData(l)));
@@ -435,7 +446,8 @@ function indicatorLayer(price, d) {
     const volume = list.some(x => x.t === 'volume');
     price.priceScale().applyOptions({ scaleMargins: { top: .06, bottom: volume ? .22 : .06 } });
     let pane = 0;
-    const titles = [];
+    const titles = [], was = ahead;
+    ahead = Math.max(0, ...list.map(x => INDICATORS[x.t].ahead?.(x) || 0));
     drawn = list.map(x => {
       const k = INDICATORS[x.t];
       if (x.t === 'volume') {
@@ -444,12 +456,12 @@ function indicatorLayer(price, d) {
         return { x, series: [v] };
       }
       const at = k.pane ? ++pane : 0;
-      const line = (color, more) => on.addSeries(L.LineSeries, { color, lineWidth: x.width, lastValueVisible: !!k.pane, priceLineVisible: false, crosshairMarkerVisible: false, ...more }, at);
-      let series;
-      if (x.t === 'bb') series = [line(x.color), line(x.color, { lineStyle: 2 }), line(x.color)];
-      else if (x.t === 'macd') series = [line(x.color), line(x.color2), on.addSeries(L.HistogramSeries, { lastValueVisible: false, priceLineVisible: false }, at)];
-      else series = [line(x.color)];
-      if (x.t === 'rsi') for (const at2 of [x.upper, x.lower]) series[0].createPriceLine({ price: at2, color: '#6b7a93', lineWidth: 1, lineStyle: 2, axisLabelVisible: false });
+      const series = (k.lines || [['color']]).map(([color, style]) => {
+        const common = { lastValueVisible: !!k.pane, priceLineVisible: false, ...(x.t === 'obv' ? { priceFormat: { type: 'volume' } } : {}) };
+        if (style === 'bars') return on.addSeries(L.HistogramSeries, { ...common, lastValueVisible: false }, at);
+        return on.addSeries(L.LineSeries, { ...common, color: x[color], lineWidth: x.width, crosshairMarkerVisible: false, lineStyle: style === 'dashed' ? 2 : 0, ...(style === 'dots' ? { lineVisible: false, pointMarkersVisible: true, pointMarkersRadius: x.width + .5 } : {}) }, at);
+      });
+      for (const level of k.guides?.(x) || []) series[0].createPriceLine({ price: level, color: '#6b7a93', lineWidth: 1, lineStyle: 2, axisLabelVisible: false });
       if (k.pane) titles.push(indicatorLabel(x));
       return { x, series };
     });
@@ -459,7 +471,8 @@ function indicatorLayer(price, d) {
       if (i) L.createTextWatermark(p, { horzAlign: 'left', vertAlign: 'top', lines: [{ text: titles[i - 1], color: '#9aa9c0', fontSize: 12 }] });
     });
     $('#chart').style.minHeight = pane ? `${320 + pane * 130}px` : '';
-    if (view) on.timeScale().setVisibleLogicalRange(view);
+    // What is drawn ahead of the last candle needs room, when the view already reaches it.
+    if (view) on.timeScale().setVisibleLogicalRange(ahead > was && view.to >= bars.length - 1 ? { from: view.from, to: view.to + ahead - was } : view);
     const named = list.filter(x => x.t !== 'volume' && !INDICATORS[x.t].pane);
     $('#legend').innerHTML = named.map(x => `<span style="color:${x.color}">■ ${indicatorLabel(x)}</span>`).join(' &nbsp; ');
     // A long average needs candles from before the period shown.
@@ -471,6 +484,7 @@ function indicatorLayer(price, d) {
   redrawIndicators = draw;
   draw();
   return {
+    get ahead() { return ahead; },
     set(next) { bars = next.slice(); fill(); },
     tick(bar) {
       const last = bars.at(-1);
@@ -481,7 +495,9 @@ function indicatorLayer(price, d) {
       waiting ||= setTimeout(() => {
         waiting = 0;
         if (chart !== on) return;
-        points().forEach((lines, i) => lines.forEach((l, n) => { if (l.length) drawn[i].series[n].update(l.at(-1)); }));
+        points().forEach((lines, i) => lines.forEach((l, n) => {  // a line shifted in time changes in the middle too
+          if (INDICATORS[drawn[i].x.t].ahead) drawn[i].series[n].setData(l); else if (l.length) drawn[i].series[n].update(l.at(-1));
+        }));
       }, 500);
     },
   };
@@ -545,8 +561,8 @@ async function showChart(alive, quiet) {
     const back = RANGES[range], end = d.bars.at(-1)[0];
     const from = back < 0 ? end.slice(0, 4) + '-01-01' : new Date(Date.parse(end) - back * 864e5).toISOString().slice(0, 10);
     const i = d.bars.findIndex(b => b[0] >= from);
-    if (i > 0) chart.timeScale().setVisibleLogicalRange({ from: i, to: d.bars.length + 2 }); else chart.timeScale().fitContent();
-  } else if (range === 'LIVE' && d.step <= 120) chart.timeScale().setVisibleLogicalRange({ from: d.bars.length - 120, to: d.bars.length + 4 });
+    if (i > 0) chart.timeScale().setVisibleLogicalRange({ from: i, to: d.bars.length + 2 + layer.ahead }); else chart.timeScale().fitContent();
+  } else if (range === 'LIVE' && d.step <= 120) chart.timeScale().setVisibleLogicalRange({ from: d.bars.length - 120, to: d.bars.length + 4 + layer.ahead });
   else chart.timeScale().fitContent();
   if (prefs.marks.length) place = eventLayer({ ...d }, $('#events'));
   showInsight();
@@ -2024,7 +2040,7 @@ document.addEventListener('change', e => {
   const el = e.target, d = el.dataset || {};
   if (d.indadd && el.value) {  // a new line starts with a colour that is not in use yet
     const used = new Set(prefs.indicators.map(x => x.color)), kind = INDICATORS[el.value];
-    const color = kind.color && [kind.color, ...HUES].find(c => !used.has(c));
+    const color = kind.colors?.length === 1 && [kind.colors[0][2], ...HUES].find(c => !used.has(c));
     indicatorEdited = el.value === 'volume' ? -1 : prefs.indicators.length;
     changeIndicators([...prefs.indicators, { t: el.value, ...(color ? { color } : {}) }], true);
     return;
@@ -2034,7 +2050,7 @@ document.addEventListener('change', e => {
   if (d.key === 'short') x.long = !el.checked; else x[d.key] = el.value;
   changeIndicators(list);
   const title = el.closest('details').querySelector('summary'), now = prefs.indicators[+d.ind];
-  title.innerHTML = `${now.color ? `<span style="color:${now.color}">■</span> ` : ''}${indicatorLabel(now)}`;
+  title.innerHTML = indicatorTitle(now);
   if (el.type === 'number') el.value = prefs.indicators[+d.ind][d.key];  // shows the value as it was accepted
 });
 document.addEventListener('change', async e => {

@@ -2,7 +2,12 @@
 
 Last updated: 2026-12-29, by Claude.
 
-## 2.23.0 (chart indicators, phase 1; asked by the owner on 2026-12-28; waits for approval)
+## 2.24.0 (chart indicators, phase 2; asked by the owner on 2026-12-29; waits for approval)
+Only `static/indicators.js` and the indicator section of `static/app.js` (and tests): no server change, no new file, saved `prefs.indicators` stay valid. The Android build needs the two static files.
+An entry in `INDICATORS` now says its colours (`colors`), how each line is drawn (`lines`), `guides`, `ahead` (drawn past the last candle) and `turns` (colour follows the second array). Calculations were compared with TA-Lib on random candles (SAR differs only in its first 15 candles, where the start is a convention).
+Next: phase 3, the rest of TradingView's list in groups, and drawing tools if wanted.
+
+## 2.23.0 (chart indicators, phase 1; asked by the owner on 2026-12-28; merged by the owner on 2026-12-29)
 `static/indicators.js` (formulas and limits), `indicatorLayer` in `static/app.js`, `prefs.indicators`, `/api/chart?warm=1` (earlier intraday candles; bars now carry the exchange day as a 7th field). The Android build needs the new static file and the server change.
 The owner chose to write the formulas on the existing chart library. Next: Stochastic, ATR, ADX, OBV, Supertrend, Ichimoku, SAR, CCI, MFI; then the rest of TradingView's list in groups, and drawing tools if wanted.
 

@@ -26,6 +26,29 @@ class Indicators(unittest.TestCase):
         bars = [[0, 10, 10, 10, 10, 1, 1], [1, 20, 20, 20, 20, 3, 1], [2, 30, 30, 30, 30, 5, 2], [3, 40, 40, 40, 40, 5]]
         self.assertEqual(self.run_js(f"I.INDICATORS.vwap.calc({json.dumps(bars)})[0]"), [10, 17.5, 30, 35])
 
+    def test_every_indicator_gives_one_value_per_candle_without_holes_of_arithmetic(self):
+        # A flat price with no volume divides by zero in several formulas.
+        lengths = self.run_js("""Object.entries(I.INDICATORS).filter(([, k]) => k.calc).map(([t, k]) => {
+            const bars = Array.from({ length: 120 }, (_, i) => [i, 5, 5, 5, 5, 0, 1]), x = I.cleanIndicators([{ t }])[0];
+            const lines = k.calc(bars, x);
+            return [t, lines.every(l => l.length === 120 + (k.ahead?.(x) && l.length > 120 ? k.ahead(x) : 0)), lines.flat().every(v => v == null || Number.isFinite(v))]; })""")
+        self.assertEqual([x for x in lengths if not (x[1] and x[2])], [])
+
+    def test_channels_stochastic_and_the_lines_shifted_in_time(self):
+        bars = [[i, i, i + 1, i - 1, i, 1, 1] for i in range(1, 11)]
+        self.assertEqual(self.run_js(f"I.INDICATORS.donchian.calc({json.dumps(bars)}, {{ period: 3 }}).map(l => l.at(-1))"), [11, 9, 7])
+        self.assertEqual(self.run_js(f"I.INDICATORS.stoch.calc({json.dumps(bars)}, {{ period: 3, smooth: 1, signal: 1 }})[0].at(-1)"), 75)
+        cloud = self.run_js(f"I.INDICATORS.ichimoku.calc({json.dumps(bars)}, {{ conversion: 2, base: 3, span: 4, shift: 3 }})")
+        self.assertEqual([len(l) for l in cloud], [10, 10, 12, 12, 10])
+        self.assertEqual(cloud[4][-3:], [10, None, None])
+
+    def test_the_days_ahead_skip_the_weekend_only_for_shares(self):
+        week = json.dumps([["2026-12-31"], ["2027-01-01"]])
+        self.assertEqual(self.run_js(f"I.futureTimes({week}, 2, {{ size: '1d' }})"), ["2027-01-04", "2027-01-05"])
+        always = json.dumps([["2026-12-27"], ["2027-01-01"]])
+        self.assertEqual(self.run_js(f"I.futureTimes({always}, 2, {{ size: '1d' }})"), ["2027-01-02", "2027-01-03"])
+        self.assertEqual(self.run_js("I.futureTimes([[600]], 2, { intraday: true, step: 300 })"), [900, 1200])
+
     def test_a_saved_list_is_made_safe(self):
         saved = [{"t": "sma", "period": "9999", "color": "red", "width": 9}, {"t": "nope"}, None,
                  {"t": "volume"}, {"t": "volume"}, {"t": "toString"}]
