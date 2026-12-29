@@ -1,15 +1,19 @@
 package io.github.mattore51.deskterminal;
 
 import android.app.Activity;
+import android.app.NotificationManager;
 import android.appwidget.AppWidgetManager;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.ComponentName;
 import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.provider.Settings;
 import android.text.TextUtils;
 import android.util.Base64;
 import android.webkit.JavascriptInterface;
@@ -34,15 +38,20 @@ import java.nio.file.Files;
 
 import org.json.JSONArray;
 import org.json.JSONException;
+import org.json.JSONObject;
 
 /** Starts the terminal inside the app and shows its page, the same one as on the computer. */
 public class MainActivity extends Activity {
     private static final int PICK_FILE = 1;
     private static final int SAVE_FILE = 2;
+    private static final int ASK_NOTIFY = 3;
+    private static final String NOTIFY = "android.permission.POST_NOTIFICATIONS";
 
     private WebView web;
     private ValueCallback<Uri[]> picking;
     private String saving;
+    private String opening;  // the page a tapped notification asks for, until the page takes it
+    private boolean shown;   // the terminal's page is on screen
 
     @Override
     protected void onCreate(Bundle state) {
@@ -55,6 +64,12 @@ public class MainActivity extends Activity {
         settings.setMediaPlaybackRequiresUserGesture(false);  // so that a price alert can sound
         web.addJavascriptInterface(this, "DeskAndroid");
         web.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                shown = url.startsWith("http://127.0.0.1");
+                if (shown) Watch.soon(MainActivity.this);  // the server is up: look, and keep looking later
+            }
+
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri to = request.getUrl();
@@ -87,6 +102,7 @@ public class MainActivity extends Activity {
         frame.setFitsSystemWindows(true);
         frame.addView(web);
         setContentView(frame);
+        opening = getIntent().getStringExtra("open");
         welcome();
 
         new Thread(() -> {
@@ -151,6 +167,72 @@ public class MainActivity extends Activity {
                 .setPrimaryClip(ClipData.newPlainText("Desk Terminal", text)));
     }
 
+    /** A tap on a notification while the app is already open. */
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        String open = intent.getStringExtra("open");
+        if (open == null) return;
+        if (shown) web.evaluateJavascript("window.phoneOpen && window.phoneOpen(" + JSONObject.quote(open) + ")", null);
+        else opening = open;
+    }
+
+    /** Called by the page as it starts: where the tapped notification leads, once. */
+    @JavascriptInterface
+    public synchronized String takeOpen() {
+        String open = opening == null ? "" : opening;
+        opening = null;
+        return open;
+    }
+
+    /** Called by the page: may the app show notifications? */
+    @JavascriptInterface
+    public boolean canNotify() {
+        return getSystemService(NotificationManager.class).areNotificationsEnabled();
+    }
+
+    /** Called by the page: ask to show notifications, or open Android's settings if it was refused before. */
+    @JavascriptInterface
+    public void askNotify() {
+        runOnUiThread(() -> {
+            Watch.channels(getSystemService(NotificationManager.class));
+            SharedPreferences asked = getSharedPreferences("notify", MODE_PRIVATE);
+            if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(NOTIFY) != PackageManager.PERMISSION_GRANTED
+                    && (!asked.getBoolean("asked", false) || shouldShowRequestPermissionRationale(NOTIFY))) {
+                asked.edit().putBoolean("asked", true).apply();
+                requestPermissions(new String[]{NOTIFY}, ASK_NOTIFY);
+            } else if (!canNotify()) {
+                Intent settings = Build.VERSION.SDK_INT >= 26
+                        ? new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName())
+                        : new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()));
+                startActivity(settings);
+            }
+        });
+    }
+
+    /** Called by the page after a change to the alerts or to the news choices. */
+    @JavascriptInterface
+    public void watch() {
+        Watch.soon(this);
+    }
+
+    private void notifyChanged() {
+        if (shown) web.evaluateJavascript("window.notifyChanged && window.notifyChanged()", null);
+        if (shown) Watch.soon(this);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(request, permissions, results);
+        if (request == ASK_NOTIFY) notifyChanged();
+    }
+
+    @Override
+    protected void onRestart() {
+        super.onRestart();
+        notifyChanged();  // perhaps back from Android's settings
+    }
+
     /** Called by the page: offer to put the news widget on the Home screen. */
     @JavascriptInterface
     public void addWidget() {
@@ -166,6 +248,7 @@ public class MainActivity extends Activity {
     protected void onStop() {
         super.onStop();
         NewsWidget.refresh(this);  // show the choices just made in Customize
+        if (shown) Watch.soon(this);
     }
 
     @Override

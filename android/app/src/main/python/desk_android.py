@@ -144,3 +144,10 @@ def widget_news(folder):
     items = [{"title": n["title"], "url": n["url"], "source": n["source"], "time": n["time"], "from": n.get("from", ""),
               "symbols": [(names.get(s) or {}).get("code") or re.sub(r"-(USD|EUR)$", "", s) for s in n["symbols"][:3]]} for n in found["items"][:60]]
     return json.dumps({"items": items, "text": prefs.get("widgetText", "normal"), "theme": prefs.get("colours", "blue")})
+
+
+def notifications(folder, allowed):
+    """Price alerts and news to show as notifications now, as JSON (see desk/notify.py)."""
+    terminal = prepare(folder)
+    from desk import notify
+    return json.dumps(notify.check(terminal, bool(allowed)))

@@ -1261,6 +1261,12 @@ def followed():
     return dict(sql("select symbol, name from watchlist")) | dict(sql(f"select symbol, name from {shown()} where manual_price_eur is null"))
 
 
+@app.get("/api/followed")
+def followed_list():
+    """The shares whose news the phone app can notify."""
+    return [{"symbol": s, "name": n} for s, n in followed().items()]
+
+
 def tag(items):
     """Mark the headlines that name a company of the portfolio or of the watchlist."""
     names = []
@@ -2886,6 +2892,17 @@ def is_hit(a, price, pct):
     return price >= a["level"] if a["kind"] == "above" else price <= a["level"] if a["kind"] == "below" else abs(pct or 0) >= a["level"]
 
 
+def fire(a, price):
+    """Mark a waiting alert as rung, unless it has rung or been deleted meanwhile."""
+    with db_lock:
+        if not sql("select 1 from alerts where id=? and fired is null", [a["id"]]):
+            return
+        fired = time.time()
+        sql("update alerts set fired=?, fired_price=? where id=?", [fired, price, a["id"]])
+        RINGING.append({**a, "fired": fired, "fired_price": price})
+    print(f"[alert] {a['name']}: {price}", flush=True)
+
+
 def watch_alerts():
     """Runs as long as the black window is open, even with the browser closed."""
     followed = set()
@@ -2902,13 +2919,7 @@ def watch_alerts():
             for a in waiting:
                 t = hub.ticks.get(a["symbol"])
                 if t and is_hit(a, t["price"], t["pct"]):
-                    with db_lock:
-                        if not sql("select 1 from alerts where id=? and fired is null", [a["id"]]):
-                            continue
-                        fired = time.time()
-                        sql("update alerts set fired=?, fired_price=? where id=?", [fired, t["price"], a["id"]])
-                        RINGING.append({**a, "fired": fired, "fired_price": t["price"]})
-                    print(f"[alert] {a['name']}: {t['price']}", flush=True)
+                    fire(a, t["price"])
         except Exception as e:
             print(f"[alert] {type(e).__name__}: {e}", flush=True)
         time.sleep(1)

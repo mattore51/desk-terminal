@@ -157,7 +157,7 @@ const FAST = ['Commodity funds', 'US index ETFs'];
 const OPTIONAL = ['Futures', 'US indices', 'Europe & Asia', 'Rates & FX'];
 const DEFAULTS = { quoteLayout: 1, phonePrices: true, home: 'PORT', homeCards: [], homeOff: ['watch'], tz: NEWYORK, clocks: [HERE_TZ], menu: [], menuOff: [], panels: [...FAST], panelsOff: [...OPTIONAL], rows: {}, rowsOff: [], tape: true, board: true, news: true, appTabs: ['PORT', 'NEWS', 'GP', 'HEAT'], tabs: ['PORT', 'PIE', 'NEWS'], newsOff: [], newsSeen: [], newsPlan: 0,
   panelsOn: [], swap: false, boardW: 318, newsW: 350, greeting: 'Welcome', trader: 'Trader', boardPeriod: '1D', wallSymbols: [], wallCols: 'auto', mini: 'line', miniGroups: {}, qname: 'name', qspark: true, qprice: true, qpct: true,
-  newsTopic: 'All', newsSource: true, newsTags: true, newsSize: 'normal', widgetNews: 'All', widgetText: 'normal',
+  newsTopic: 'All', newsSource: true, newsTags: true, newsSize: 'normal', widgetNews: 'All', widgetText: 'normal', newsAlerts: false, newsAlertOff: [], newsAlertSince: 0,
   tapeMode: 'panels', tapeSets: [], tapeOff: [], tapeOwn: [], tapeSpeed: 'normal', tapePrice: true, tapePct: true, colours: 'blue', qsub: 'other', names: {}, awayAfter: '30', dividendTax: '0', peek: true, hideAmounts: false, ruleDrop: '60', volOff: [], keepVol: true, marks: [], insight: true, indicators: structuredClone(STANDARD_INDICATORS) };
 // The line below the all-time high that each person chooses; 60% until they change it.
 const ruleDrop = () => { const n = Number(String(prefs.ruleDrop).replace(',', '.')); return n >= 1 && n <= 99 ? n : 60; };
@@ -802,7 +802,7 @@ async function showNews(alive, quiet) {
   if (d.late && !quiet) setTimeout(() => { if (alive()) render(true); }, 8000);  // the slower sources, once they are in
   const top = view.scrollTop;
   view.innerHTML = `<div class="top"><h1>${q ? `News about ${esc(q)}` : 'News'}</h1></div><form class="find" data-find="NEWS"><input name="q" value="${esc(q || '')}" aria-label="Search the news" placeholder="Search the news of the last 30 days"><button class="btn go">Search</button></form>
-    <div class="bar">${names.map(n => `<button class="btn" data-topic="${n}" aria-pressed="${!q && n === topic}">${n}</button>`).join('')}<button class="btn" data-sources="1" aria-expanded="${srcOpen}">Sources: ${sources.length - prefs.newsOff.length} of ${sources.length} on</button></div><div id="sources" ${srcOpen ? '' : 'hidden'}>${srcOpen ? sourceList() : ''}</div>${q || d.items.length ? stories(d.items) : `<p class="empty">${topic === 'My shares' ? 'No recent headline names your shares. Add positions on the PORT page or symbols to the watchlist.' : ''}</p>${topic === 'My shares' ? '' : noNews(topic)}`}`;
+    <div class="bar">${names.map(n => `<button class="btn" data-topic="${n}" aria-pressed="${!q && n === topic}">${n}</button>`).join('')}<button class="btn" data-sources="1" aria-expanded="${srcOpen}">Sources: ${sources.length - prefs.newsOff.length} of ${sources.length} on</button>${inApp ? '<button class="btn" data-set-tab="news">Notifications</button>' : ''}</div><div id="sources" ${srcOpen ? '' : 'hidden'}>${srcOpen ? sourceList() : ''}</div>${q || d.items.length ? stories(d.items) : `<p class="empty">${topic === 'My shares' ? 'No recent headline names your shares. Add positions on the PORT page or symbols to the watchlist.' : ''}</p>${topic === 'My shares' ? '' : noNews(topic)}`}`;
   if (quiet) view.scrollTop = top;
 }
 let srcOpen = false;
@@ -1123,14 +1123,38 @@ async function showAlerts(alive) {
   if (!alive()) return;
   follow([], d.map(a => a.symbol));
   const cond = a => a.kind === 'move' ? `moves ${fmt(a.level, 1)}% or more in a day` : `${a.kind === 'above' ? 'rises to' : 'falls to'} ${px(a.level)}`;
-  const wait_ = d.filter(a => !a.fired), done = d.filter(a => a.fired), perm = inApp ? 'none' : 'Notification' in window ? Notification.permission : 'denied';
-  view.innerHTML = `<div class="top"><div><h1>Alerts</h1><p>${inApp ? 'A sound and a bar on screen' : 'A sound and a notification'} when a price arrives where you want</p></div>${perm === 'default' ? '<button class="btn go" data-perm="1">Turn on notifications</button>' : perm === 'granted' || inApp ? '<button class="btn" data-ring="1">Try the sound</button>' : ''}</div>${perm === 'denied' ? '<p class="note">The browser is blocking notifications for this page. The sound and the yellow bar still work.</p>' : ''}
+  const wait_ = d.filter(a => !a.fired), done = d.filter(a => a.fired), perm = inApp ? (window.DeskAndroid.canNotify?.() === false ? 'default' : 'none') : 'Notification' in window ? Notification.permission : 'denied';
+  view.innerHTML = `<div class="top"><div><h1>Alerts</h1><p>${inApp ? 'A phone notification' : 'A sound and a notification'} when a price arrives where you want</p></div>${perm === 'default' ? '<button class="btn go" data-perm="1">Turn on notifications</button>' : perm === 'granted' || inApp ? '<button class="btn" data-ring="1">Try the sound</button>' : ''}</div>${perm === 'denied' ? '<p class="note">The browser is blocking notifications for this page. The sound and the yellow bar still work.</p>' : ''}
     <form class="edit" id="alert"><label>Symbol<input name="symbol" required size="12" value="${esc(alertFor || state.symbol)}"></label><label>Tell me when it<select name="kind"><option value="below">falls to</option><option value="above">rises to</option><option value="move">moves in a day by %</option><option value="rule">is ${ruleDrop()}% below its all-time high</option></select></label><label>Number<input name="level" inputmode="decimal" size="10"></label><button class="btn go">Add alert</button><button class="btn" type="button" data-allrule="1">Add the −60% rule to my whole watchlist</button></form><p class="note" id="amsg" role="status"></p>
     <h2>Waiting</h2>${wait_.length ? `<table><thead><tr><th>Symbol</th><th>Name</th><th>When it</th><th class="n">Price now</th><th class="n">Distance</th><th></th></tr></thead><tbody>${wait_.map(a => `<tr><td>${symBtn(a.symbol)}</td><td>${esc(a.name)}</td><td>${cond(a)}${a.note ? ` <span class="dim">(${esc(a.note)})</span>` : ''}</td><td class="n">${pxs(a.symbol, a.price)} ${esc(a.currency)}</td><td class="n">${a.kind === 'move' || !a.price ? '–' : pct((a.level / a.price - 1) * 100)}</td><td><button class="linkish" data-adel="${a.id}">Delete</button></td></tr>`).join('')}</tbody></table>` : '<p class="empty">No alerts yet. Add one above.</p>'}
     ${done.length ? `<h2>Already rung</h2><table><tbody>${done.map(a => `<tr><td>${symBtn(a.symbol)}</td><td>${esc(a.name)}</td><td>${cond(a)}</td><td>at ${px(a.fired_price)}, ${at(a.fired, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</td><td><button class="linkish" data-adel="${a.id}">Delete</button></td></tr>`).join('')}</tbody></table>` : ''}
-    <p class="note">${inApp ? 'Alerts ring only while the app is open on the screen. They do not ring yet while the app is closed: an alert reached then rings when you open the app again. Each alert rings once.' : 'Alerts are checked every second while Desk Terminal is open on the computer. The phone rings only while the terminal is open on its screen. If this page is closed they ring as soon as you open it again. With the computer off or asleep they do not work. Each alert rings once.'}</p>`;
+    <p class="note">${inApp ? 'An alert reaches you as a phone notification, also when the app is closed. While it is closed the prices are checked about every 15 minutes: a notification can come late, and a price that is touched and left between two checks is missed. Some phones delay the checks to save battery. Each alert rings once.' : 'Alerts are checked every second while Desk Terminal is open on the computer. The phone rings only while the terminal is open on its screen. If this page is closed they ring as soon as you open it again. With the computer off or asleep they do not work. Each alert rings once.'}</p>`;
   const kind = $('#alert').kind, level = $('#alert').level, sync = () => { level.disabled = kind.value === 'rule'; level.required = !level.disabled; }; kind.onchange = sync; sync();
-  $('#alert').onsubmit = async e => { e.preventDefault(); const f = e.target; try { await api('alert', { symbol: f.symbol.value, kind: f.kind.value, level: num(f.level.value) }); alertFor = ''; await render(); $('#amsg').textContent = 'Alert added.'; } catch (x) { $('#amsg').textContent = x.message; } };
+  $('#alert').onsubmit = async e => { e.preventDefault(); const f = e.target; try { await api('alert', { symbol: f.symbol.value, kind: f.kind.value, level: num(f.level.value) }); phoneWatch(true); alertFor = ''; await render(); $('#amsg').textContent = 'Alert added.'; } catch (x) { $('#amsg').textContent = x.message; } };
+}
+// The Android app: have it look at the alerts and the news now, and ask to show notifications if it may not yet.
+function phoneWatch(ask) {
+  if (!inApp) return;
+  if (ask && window.DeskAndroid.canNotify?.() === false) window.DeskAndroid.askNotify();
+  window.DeskAndroid.watch?.();
+}
+// What a tapped notification asks for, such as "GP AAPL" or "NEWS".
+function phoneOpen(wanted) {
+  const [fn, symbol] = String(wanted || '').split(' ');
+  if (FN[fn]) go(fn, symbol || state.symbol);
+}
+// Android says that the permission may have changed.
+function notifyChanged() { if (['ALRT', 'SET'].includes(state.fn) && !document.activeElement?.matches('input, select')) render(true); }
+const newsNotify = list => {
+  const off = new Set(prefs.newsAlertOff), on = list.filter(x => !off.has(x.symbol)).length;
+  return `<h2>News notifications</h2><p class="note" style="margin:0 0 8px">A notification when a new headline names one of your shares. With the app closed it checks about every 15 minutes.</p><div class="ticks"><label class="tick"><input type="checkbox" data-pref="newsAlerts" ${prefs.newsAlerts ? 'checked' : ''}> Notify me about news</label></div>
+    ${!prefs.newsAlerts ? '' : `${window.DeskAndroid.canNotify?.() === false ? '<div class="bar"><button type="button" class="btn go" data-perm="1">Turn on notifications</button></div><p class="note">Android is not letting Desk Terminal show notifications yet.</p>' : ''}
+    ${list.length ? `<fieldset class="srcs"><legend>Shares <small>${on} of ${list.length} on</small><button type="button" class="linkish" data-picknews="all">All</button><button type="button" class="linkish" data-picknews="none">None</button></legend><div>${list.map(x => `<label><input type="checkbox" data-newspick="${esc(x.symbol)}" ${off.has(x.symbol) ? '' : 'checked'}><span>${esc(x.name)}</span><small>${esc(x.symbol)}</small></label>`).join('')}</div></fieldset>` : '<p class="note">Add shares to your portfolio or watchlist to get their news.</p>'}`}`;
+};
+async function setNewsNotify(change) {
+  Object.assign(prefs, change);
+  await savePrefs(); phoneWatch('newsAlerts' in change && prefs.newsAlerts);
+  const y = view.scrollTop; await render(true); view.scrollTop = y;
 }
 let audio = null;
 function ring() {
@@ -1147,7 +1171,8 @@ function onAlert(a) {
   const text = `${a.name} ${a.kind === 'move' ? 'is moving a lot' : a.kind === 'above' ? 'rose to' : 'fell to'} ${px(a.fired_price)}${a.note ? `, ${a.note}` : ''}`;
   $('#bells').insertAdjacentHTML('beforeend', `<div role="alert"><b>ALERT</b><span>${esc(text)}</span><button data-go="${esc(a.symbol)} GP">Open chart</button><button data-aseen="${a.id}">OK</button></div>`);
   ring();
-  if (worker && Notification.permission === 'granted') worker.showNotification('Desk Terminal', { body: text, tag: 'desk' + a.id, icon: 'icon-192.png', vibrate: [200, 100, 200] });
+  if (inApp) phoneWatch();  // the Android app posts the notification itself
+  else if (worker && Notification.permission === 'granted') worker.showNotification('Desk Terminal', { body: text, tag: 'desk' + a.id, icon: 'icon-192.png', vibrate: [200, 100, 200] });
   else if ('Notification' in window && Notification.permission === 'granted') { const n = new Notification('Desk Terminal', { body: text, tag: 'desk' + a.id, requireInteraction: true }); n.onclick = () => { window.focus(); go('GP', a.symbol); n.close(); }; }
 }
 
@@ -1871,6 +1896,8 @@ async function showCustomize(alive) {
   // Yours first, the ones known only by an ISIN at the top.
   const mine = setTab === 'names' ? (await api('portfolio')).rows.filter(r => !r.kind) : [];
   if (!alive()) return;
+  const followedNow = inApp && setTab === 'news' ? await api('followed') : [];
+  if (!alive()) return;
   const named = [...new Map([...mine.map(r => [r.symbol, r.name]), ...[...board.watchlist, ...board.own].map(r => [r.symbol, r.label])])].sort((a, b) => ISIN_LIKE.test(b[0]) - ISIN_LIKE.test(a[0]) || a[0].localeCompare(b[0]));
   const tabs = {
     general: ['General', () => `<h2>${inApp ? 'Start screen' : 'Desktop welcome'}</h2><form class="edit" id="welcomeForm"><label>Opening phrase<input data-pref="greeting" maxlength="48" placeholder="Welcome" value="${esc(prefs.greeting)}"></label><label>Display name<input data-pref="trader" maxlength="32" placeholder="Trader" value="${esc(prefs.trader)}"></label><button class="btn" type="submit">Save greeting</button></form>
@@ -1897,7 +1924,7 @@ async function showCustomize(alive) {
     vol: ['Volatility', () => `<h2>Indices on the VOL page</h2><div class="ticks">${VOL_INDICES.map(([k, t]) => `<label class="tick"><input type="checkbox" data-gauge="${k}" ${prefs.volOff.includes(k) ? '' : 'checked'}> ${t}</label>`).join('')}</div>
       <h2>History</h2><div class="ticks">${tick('keepVol', 'Save the implied volatility of my shares once a day')}</div><p class="note">Nobody gives the past of single shares for free, so the terminal builds it while it is open. After 60 trading days it can say whether today is high or low. It stays on this computer.</p>`],
     names: ['Names', () => `<h2>Your names</h2>${hint('Write your own short code and name for anything you follow. Leave a box empty to use the usual one. A code with * is what the security follows, not its own ticker.')}${named.length ? `<div class="scroll"><table class="names"><thead><tr><th>Symbol</th><th>Short code</th><th>Name</th></tr></thead><tbody>${named.map(([s, n]) => `<tr><td class="dim">${esc(s)}</td><td><input class="field" data-nick="code" data-sym="${esc(s)}" maxlength="12" size="8" value="${esc(ownName(s).code || '')}" placeholder="${esc(board.codes?.[s] || s)}" aria-label="Short code of ${esc(s)}"></td><td><input class="field" data-nick="name" data-sym="${esc(s)}" maxlength="40" value="${esc(ownName(s).name || '')}" placeholder="${esc(n)}" aria-label="Name of ${esc(s)}"></td></tr>`).join('')}</tbody></table></div>` : '<p class="empty">Nothing to name yet. Add a position or a symbol to your watchlist.</p>'}`],
-    news: inApp ? ['News and widget', () => `<h2>Home screen widget</h2>${hint('The headlines on the Home screen of your phone. Touch and hold the widget to stretch it, up to the whole screen. It updates about every 30 minutes, when you close the app, and with its refresh button.')}<div class="bar"><button type="button" class="btn go" data-addwidget="1">Add the widget</button></div><form class="edit"><label>Headlines<select data-pref="widgetNews">${opts([['All', 'All topics'], ['My shares', 'Only my shares'], ...topics.map(t => [t, t])], prefs.widgetNews)}</select></label><label>Text<select data-pref="widgetText">${opts([['small', 'Small'], ['normal', 'Normal'], ['large', 'Large']], prefs.widgetText)}</select></label></form>
+    news: inApp ? ['News and widget', () => `${newsNotify(followedNow)}<h2>Home screen widget</h2>${hint('The headlines on the Home screen of your phone. Touch and hold the widget to stretch it, up to the whole screen. It updates about every 30 minutes, when you close the app, and with its refresh button.')}<div class="bar"><button type="button" class="btn go" data-addwidget="1">Add the widget</button></div><form class="edit"><label>Headlines<select data-pref="widgetNews">${opts([['All', 'All topics'], ['My shares', 'Only my shares'], ...topics.map(t => [t, t])], prefs.widgetNews)}</select></label><label>Text<select data-pref="widgetText">${opts([['small', 'Small'], ['normal', 'Normal'], ['large', 'Large']], prefs.widgetText)}</select></label></form>
       <h2>Sources: ${sources.length - prefs.newsOff.length} of ${sources.length} on</h2>${sourceList()}`]
       : ['News column', () => `<h2>What it shows</h2><form class="edit"><label>Headlines<select data-pref="newsTopic">${opts([['All', 'All topics'], ['My shares', 'Only my shares'], ...topics.map(t => [t, t])], prefs.newsTopic)}</select></label><label>Text<select data-pref="newsSize">${opts([['small', 'Small'], ['normal', 'Normal'], ['large', 'Large']], prefs.newsSize)}</select></label></form><div class="ticks" style="padding-top:10px">${tick('newsSource', 'Publisher and time')}${tick('newsTags', 'Symbols of the shares named')}</div>${small.matches ? '<p class="note">This column appears on the computer. On the phone use the NEWS page.</p>' : `<h2>Width</h2>${width('news')}${wide() ? '' : '<p class="note">The window is too narrow for this column now. Make it wider to see it.</p>'}`}
       <h2>Sources: ${sources.length - prefs.newsOff.length} of ${sources.length} on</h2>${sourceList()}`],
@@ -2055,6 +2082,7 @@ document.addEventListener('click', async e => {
   else if (d.defaults) { if (confirm('Put the menu, panels, clocks and news sources back as they were at the start? Your portfolio does not change.')) { prefs = { ...structuredClone(DEFAULTS), hideAmounts: prefs.hideAmounts, names: prefs.names, ruleDrop: prefs.ruleDrop }; mainOnly(); layoutChanged(); render(); loadNews(); } }
   else if (d.sources) { srcOpen = !srcOpen; if (srcOpen) sources = (await api('ui')).sources; render(true); }
   else if (d.opensources) { srcOpen = true; sources = (await api('ui')).sources; go('NEWS'); }
+  else if (d.picknews) return setNewsNotify({ newsAlertOff: d.picknews === 'all' ? [] : [...view.querySelectorAll('[data-newspick]')].map(x => x.dataset.newspick) });
   else if (d.srcall) { if (d.srcall === 'main') mainOnly(); else prefs.newsOff = d.srcall === 'on' ? [] : sources.map(x => x.id); sourcesChanged(); }
   else if (d.srcgroup) { const l = sources.filter(x => x.group === d.srcgroup).map(x => x.id), all = l.every(x => !prefs.newsOff.includes(x)); prefs.newsOff = all ? [...prefs.newsOff, ...l] : prefs.newsOff.filter(x => !l.includes(x)); sourcesChanged(); }
   else if (d.srctopic) { const l = sources.filter(x => prefs.newsOff.includes(x.id) && (x.topics.includes(d.srctopic) || (d.srctopic === 'World' && x.country !== 'United States'))).slice(0, 3).map(x => x.id); prefs.newsOff = prefs.newsOff.filter(x => !l.includes(x)); sourcesChanged(); }
@@ -2087,14 +2115,15 @@ document.addEventListener('click', async e => {
   else if (d.xpick) { xrPick = d.xpick.split('|'); xrShow = 100; paintHoldings(); $('#xall').scrollIntoView({ block: 'start' }); }
   else if (d.xclear) { xrPick = null; paintHoldings(); }
   else if (d.xmore) { xrShow += 200; paintHoldings(); }
-  else if (d.perm) { await Notification.requestPermission(); ring(); render(); }
+  else if (d.perm) { if (inApp) return window.DeskAndroid.askNotify(); await Notification.requestPermission(); ring(); render(); }
   else if (d.ring) ring();
   else if (d.bell) { alertFor = d.bell; go('ALRT'); }
-  else if (d.adel) { await api('alert/delete/' + d.adel, {}); render(); }
+  else if (d.adel) { await api('alert/delete/' + d.adel, {}); phoneWatch(); render(); }
   else if (d.aseen) { b.closest('div').remove(); await api('alert/seen/' + d.aseen, {}).catch(() => 0); }
   else if (d.allrule) {
     b.disabled = true; $('#amsg').textContent = 'Reading the all-time highs'; let ok = 0; const no = [];
     for (const w of board?.watchlist || []) try { await api('alert', { symbol: w.symbol, kind: 'rule' }); ok++; } catch { no.push(w.label); }
+    phoneWatch(true);
     await render(); $('#amsg').textContent = `${ok} alerts added.${no.length ? ` Skipped, because already below that level or already in the list: ${no.join(', ')}.` : ''}`;
   }
   else if (d.group) { group = d.group; store.set('group', group); render(); }
@@ -2159,6 +2188,8 @@ document.addEventListener('change', async e => {
     if (!(n >= 1 && n <= 99)) { el.value = ruleDrop(); $('#status').textContent = 'Write a number from 1 to 99.'; return; }
     prefs.ruleDrop = String(n); $('#status').textContent = ''; paintMenu(); await savePrefs(); return render();
   }
+  if (d.newspick) { const off = new Set(prefs.newsAlertOff); if (el.checked) off.delete(d.newspick); else off.add(d.newspick); return setNewsNotify({ newsAlertOff: [...off] }); }
+  if (d.pref === 'newsAlerts') return setNewsNotify({ newsAlerts: el.checked, ...(el.checked ? { newsAlertSince: Math.floor(Date.now() / 1000) } : {}) });
   if (d.pref) {
     if (d.pref === 'boardPeriod') getTrends();
     if (d.pref === 'mini') {
@@ -2207,6 +2238,8 @@ paintMenu(); clocks(); setInterval(clocks, 10000); setInterval(pulse, 1000);
   try { takePrefs(await api('ui')); } catch { /* the pages below say what is wrong */ }
   if (prefs.home !== 'last' && FN[prefs.home]) state = { ...state, fn: prefs.home, query: '' };
   if (small.matches && prefs.phonePrices) pane = 'board';
+  const [wanted, wantedSymbol] = inApp ? String(window.DeskAndroid.takeOpen?.() || '').split(' ') : [];
+  if (FN[wanted]) { state = { ...state, fn: wanted, symbol: wantedSymbol || state.symbol, query: '' }; pane = ''; }
   paintMenu(); markVisit(true); render(); loadBoard(); loadNews(); loadNyse(); setTimeout(checkVersion, 8000);
 })();
 setInterval(loadNyse, 36e5); setInterval(checkVersion, 36e5); setInterval(markVisit, 60000);
