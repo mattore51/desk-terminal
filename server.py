@@ -386,6 +386,50 @@ def put_ui(body: dict = Body()):
     return {"ok": True}
 
 
+# Lines and boxes drawn on the price chart, one list for each symbol, apart from the preferences and their size limit.
+DRAWINGS = "drawings:"
+
+
+def drawings_key(symbol):
+    s = symbol.strip().upper()
+    if not s or len(s) > 24 or any(c.isspace() for c in s):
+        raise HTTPException(400, "Unknown symbol.")
+    return DRAWINGS + s
+
+
+def drawing(x):
+    """One shape as the page sends it, or an error."""
+    def point(p):
+        t, price = p
+        if not all(math.isfinite(float(v)) for v in (t, price)):
+            raise ValueError
+        return [float(t), float(price)]
+
+    if x["type"] not in ("line", "rect") or not re.fullmatch(r"#[0-9a-fA-F]{6}", x["color"]):
+        raise ValueError
+    return {"id": str(x["id"])[:20], "type": x["type"], "a": point(x["a"]), "b": point(x["b"]),
+            "color": x["color"], "opacity": min(1.0, max(.05, float(x["opacity"])))}
+
+
+@app.get("/api/drawings/{symbol}")
+def get_drawings(symbol: str):
+    return {"shapes": json.loads(setting(drawings_key(symbol)) or "[]")}
+
+
+@app.post("/api/drawings/{symbol}")
+def put_drawings(symbol: str, body: dict = Body()):
+    key = drawings_key(symbol)
+    try:
+        shapes = body["shapes"]
+        if not isinstance(shapes, list) or len(shapes) > 100:
+            raise ValueError
+        shapes = [drawing(x) for x in shapes]
+    except (KeyError, TypeError, ValueError):
+        raise HTTPException(400, "Invalid drawings, or more than 100 on one chart.")
+    put_setting(key, json.dumps(shapes))
+    return {"ok": True}
+
+
 @app.get("/api/version")
 def version():
     def run():
@@ -2342,8 +2386,9 @@ def export_portfolio():
     with db_lock:  # all the tables as they are at the same moment
         data = {t: [dict(zip(c.split(", "), map(clean, r))) for r in sql(f"select {c} from {t}")] for t, c in EXPORTED.items()}
         preferences = ui_settings()
+        drawings = {key[len(DRAWINGS):]: json.loads(value) for key, value in sql("select key, value from settings where key like ?", [DRAWINGS + "%"])}
     return {"format": "desk-terminal-export", "version": EXPORT_VERSION, "app_version": STARTED,
-            "exported_at": datetime.now().astimezone().isoformat(timespec="seconds"), "data": data, "preferences": preferences}
+            "exported_at": datetime.now().astimezone().isoformat(timespec="seconds"), "data": data, "preferences": preferences, "drawings": drawings}
 
 
 # ---------------------------------------------------------------- look inside the funds

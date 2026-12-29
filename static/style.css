@@ -359,3 +359,13 @@ body[data-chartsize]{--chart-h:52dvh}body[data-chartsize=large]{--chart-h:60dvh}
 #indicators input[type=number]{width:5.5em}#indicators input[type=color]{width:44px;padding:2px}#indicators input[type=checkbox]{min-height:0;width:18px;height:18px}
 #indicators .bar{width:100%;justify-content:inherit;margin:0}#legend:empty{display:none}
 @media(max-width:820px){#indicators summary{padding:11px 12px}#indicators input,#indicators select{min-height:44px;font-size:16px}#indicators input[type=checkbox]{min-height:0}}
+/* Ruler and drawings on the price chart */
+#chart{position:relative}
+#chart.drawing{cursor:crosshair;touch-action:none}
+.drawBar{position:absolute;top:6px;left:6px;z-index:5;display:flex;flex-wrap:wrap;gap:4px;align-items:center;max-width:calc(100% - 90px)}
+.drawBar button,.drawBar label{background:var(--panel);border:1px solid var(--line);min-height:28px;padding:2px 9px;font-size:13px}
+.drawBar button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:#000}
+.drawBar label{display:flex;gap:6px;align-items:center;color:var(--dim)}
+.drawBar input[type=color]{width:30px;height:22px;padding:0;border:0;background:none}
+.drawBar input[type=range]{width:80px}
+@media(max-width:820px){.drawBar button,.drawBar label{min-height:38px;font-size:14px}}

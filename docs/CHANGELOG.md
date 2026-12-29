@@ -2,6 +2,14 @@
 
 Newest first. The version number lives in `VERSION` and must be `MAJOR.MINOR.PATCH`.
 
+## 2.27.0 - 2026-12-29
+
+### Added
+- **Draw** on the `GP` chart: a ruler that measures price change, percentage, candles and time, and trend lines and boxes with your choice of colour and opacity. They are saved for each symbol on the computer, so the phone shows them too, and are included in the portfolio export.
+
+### Changed
+- The `GP` chart glides on when you let go while dragging, and the mouse wheel zooms smoothly.
+
 ## 2.26.0 - 2026-12-29
 
 ### Added

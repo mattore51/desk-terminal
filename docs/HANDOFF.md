@@ -2,6 +2,11 @@
 
 Last updated: 2026-12-29, by Claude.
 
+## 2.27.0 (ruler and drawings, asked by the owner on 2026-12-29; waits for approval)
+`static/draw.js` (new: ruler, lines, boxes, smooth wheel), `/api/drawings/{symbol}` in `server.py` (one `settings` row for each symbol, apart from `ui` and its size limit; also in the export as `drawings`). `clearChart` and `dropChart` call `stopDrawing`. Built on top of 2.26.0. The Android build needs the new static file and the server routes.
+Tested on Linux with live data at desktop and phone width (touch emulated). Not tested: Windows, a real phone, the phone through Tailscale.
+Next: more drawing tools if wanted.
+
 ## 2.26.0 (break-even line and larger chart, asked by the owner on 2026-12-29; waits for approval)
 `/api/breakeven` in `server.py`; in `static/app.js` `breakevenLine`, `tradeMarks`, `clearChart` (the chart object is now kept between renders of `GP`: anything added to it must be removed there) and `prefs.myPosition`, `chartSize`, `chartNews`. The Android build needs the server route and the static files.
 Still open: the owner asked to improve the "day by day" calculation of the charts; which figure looks wrong is being asked.

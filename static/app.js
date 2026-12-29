@@ -261,7 +261,8 @@ async function render(quiet) {
     $('#retry').onclick = () => render();
   }
 }
-function dropChart() { active = null; redrawIndicators = null; if (chart) { chart.remove(); chart = null; } }
+let stopDrawing = () => {};  // takes the ruler and the drawings off the price chart
+function dropChart() { active = null; redrawIndicators = null; stopDrawing(); stopDrawing = () => {}; if (chart) { chart.remove(); chart = null; } }
 
 const chg = q => `${signed(q.change, Math.abs(q.price) < 10 ? 3 : 2)} (${pct(q.pct)})`;
 // The price change over the period picked on the chart, measured from the close before it.
@@ -555,6 +556,7 @@ const chartViewFields = () => `<label>Height<select data-view="chartSize">${CHAR
 // Takes everything off the chart but keeps the chart itself on screen, so that a change does not flash.
 function clearChart() {
   active = null; redrawIndicators = null;
+  stopDrawing(); stopDrawing = () => {};
   forgetChartClicks.forEach(off => off()); forgetChartClicks = [];
   for (const pane of chart.panes()) for (const s of pane.getSeries()) chart.removeSeries(s);
   while (chart.panes().length > 1) chart.removePane(chart.panes().length - 1);
@@ -599,6 +601,7 @@ async function showChart(alive, quiet) {
     chart = L.createChart($('#chart'), {
       ...LOOK, autoSize: true,
       timeScale: { borderColor: '#2b2b31', timeVisible: d.intraday, secondsVisible: false, rightOffset: 4 },
+      kineticScroll: { mouse: true, touch: true },  // let go while dragging and the chart glides on
     });
   }
   const last = d.bars.at(-1)[4], prec = last < 1 ? 4 : last < 10 ? 3 : 2;
@@ -630,6 +633,9 @@ async function showChart(alive, quiet) {
   } else if (range === 'LIVE' && d.step <= 120) chart.timeScale().setVisibleLogicalRange({ from: d.bars.length - 120, to: d.bars.length + 4 + layer.ahead });
   else chart.timeScale().fitContent();
   if (prefs.marks.length) place = eventLayer({ ...d }, $('#events'));
+  const drawn = 'drawings/' + encodeURIComponent(state.symbol);
+  stopDrawing = drawLayer({ chart, series: c, box: $('#chart'), intraday: d.intraday, offset: d.offset || 0, step: d.step,
+    load: () => api(drawn).then(x => x.shapes), save: shapes => api(drawn, { shapes }).catch(e => { $('#status').textContent = 'Drawing not saved: ' + e.message; }) });
   showInsight();
 }
 

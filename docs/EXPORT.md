@@ -9,7 +9,8 @@
   "app_version": "2.13.0",
   "exported_at": "2026-12-26T10:00:00+01:00",
   "data": { "positions": [], "trades": [], "watchlist": [], "holding_since": [], "holdings": [], "alerts": [], "isins": [] },
-  "preferences": {}
+  "preferences": {},
+  "drawings": {}
 }
 ```
 
@@ -51,6 +52,10 @@ A reader must check `format`, refuse a `version` higher than it knows and ignore
 ## Preferences
 
 The stored preferences object of the page, including own names (`names`) and the dividend tax (`dividendTax`). Keys never changed by the user may be absent: see `DEFAULTS` in `static/app.js`.
+
+## Drawings
+
+Lines and boxes drawn on the price chart, listed by symbol. Each has `type` (`line` or `rect`), two points `a` and `b` as `[seconds since 1970, price in the currency of the quote]`, `color` and `opacity`. Absent in files from before 2.27.0.
 
 ## Left out
 
