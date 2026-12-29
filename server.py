@@ -51,12 +51,13 @@ from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from openbb import obb
+from yfinance.data import YfData
 
 import dividends
 import english
 import updater
 import volatility
-from desk import examples, importer, marks, nyse, research, since, xray
+from desk import examples, importer, insight, marks, nyse, research, since, xray
 from desk.live import Hub
 
 for name in ("yfinance", "edgar", "httpx"):
@@ -1326,6 +1327,106 @@ def news_for(s: str):
         raise HTTPException(404, f"No recent headlines for {s}.")
 
 
+def insight_closes(s):
+    def run():
+        df = daily(s)
+        return [(date.fromisoformat(str(i)[:10]), float(c)) for i, c in df["close"].dropna().items()]
+    return cached(("ins-c", s), 900, run)
+
+
+def company_facts(s):
+    """Each part is read on its own: a source that does not answer only leaves its sentence out."""
+    t, out = yf.Ticker(s), {}
+
+    def part(name, fn):
+        try:
+            out[name] = fn()
+        except Exception:
+            pass
+    part("info", lambda: t.info or {})
+    info = out.get("info") or {}
+    if not info.get("quoteType"):  # Yahoo sometimes refuses the details: the search still knows the kind and name
+        def listed():
+            q = next(q for q in yf.Search(s, max_results=3, news_count=0).quotes if q["symbol"] == s)
+            return {**info, "quoteType": q.get("quoteType"), "longName": q.get("longname") or q.get("shortname")}
+        part("info", listed)
+    kind = out.get("info", {}).get("quoteType")
+    if kind == "EQUITY":
+        def past():
+            table = t.get_earnings_dates(limit=8)
+            for moment, row in table.sort_index(ascending=False).iterrows():
+                reported, expected = clean(row.get("Reported EPS")), clean(row.get("EPS Estimate"))
+                if reported is not None and moment.timestamp() <= time.time():
+                    return moment.date(), reported, expected
+        part("past", past)
+        part("calendar", lambda: t.calendar or {})
+    if kind in ("EQUITY", "ETF"):
+        def event():
+            r = YfData().get("https://query2.finance.yahoo.com/ws/insights/v2/finance/insights", params={"symbol": s})
+            found = r.json()["finance"]["result"].get("sigDevs") or []
+            return max(found, key=lambda x: x["date"]) if found else None
+        part("event", event)
+    return out
+
+
+def insight_news(s, words):
+    """Yahoo's latest headlines, plus a month of Google News when the company has a name to search for."""
+    items = []
+    try:
+        items += company_news([s], 20)
+    except Exception:
+        pass
+    if words:
+        try:
+            items += research.search_news(f'"{words}"', 30)
+        except Exception:
+            pass
+    return merge_news(in_english([dict(n) for n in items]))
+
+
+@app.get("/api/insight/{s}")
+def market_insight(s: str):
+    s = sym(s)
+
+    def run():
+        today = date.today()
+        facts = company_facts(s)
+        info = facts.get("info") or {}
+        kind = info.get("quoteType")
+        try:
+            closes = insight_closes(s)
+        except Exception:
+            closes = []
+        index = None
+        mark = insight.benchmark(s) if kind == "EQUITY" else None
+        if mark:
+            try:
+                index = (mark[1], insight_closes(mark[0]))
+            except Exception:
+                pass
+        words = nickname(info.get("longName") or info.get("shortName") or "") if kind == "EQUITY" else ""
+        news = insight_news(s, words) if closes or info else []
+        calendar_ = facts.get("calendar") or {}
+        upcoming = next((d for d in calendar_.get("Earnings Date") or [] if d >= today), None)
+        results = insight.results_line(facts.get("past"), upcoming, calendar_.get("Is Earnings Date Estimate"), today)
+        price = insight.price_line(closes, today, index)
+        analysts = insight.analysts_line(info.get("targetMeanPrice"), info.get("regularMarketPrice") or info.get("currentPrice"),
+                                         info.get("numberOfAnalystOpinions")) if kind == "EQUITY" else None
+        move = insight.biggest_day(closes, today)
+        if move:
+            move = {"day": str(move["day"]), "pct": move["pct"], "items": insight.relevant(insight.around(news, move["day"]), words, 2)}
+        event = facts.get("event")
+        recent = insight.iso_day(event["date"]) if event else None
+        event = {"date": str(recent), "title": event["headline"]} if recent and recent >= today - timedelta(days=90) else None
+        return {"summary": [x for x in (price, results) if x],
+                "facts": [x for x in (analysts, insight.dividend_line(calendar_.get("Ex-Dividend Date"), today)) if x],
+                "event": event, "move": move, "items": insight.relevant(news, words, 5)}
+    out = cached(("insight", s), 900, run)
+    if not out["summary"] or not out["facts"]:  # Yahoo sent only a part: ask again in a while
+        _cache[("insight", s)] = (time.time() - 780, out)
+    return out
+
+
 def exchange_zone(s):
     def run():
         t = yf.Ticker(s)
@@ -1393,9 +1494,19 @@ def movers():
     return cached("movers", 120, run)
 
 
+def rule_drop():
+    """Percentage below the all-time high that the user chose for the rule; 60 until changed."""
+    try:
+        n = float(str(ui_settings().get("ruleDrop", 60)).replace(",", "."))
+    except ValueError:
+        return 60
+    return n if 1 <= n <= 99 else 60
+
+
 @app.get("/api/rule")
 def rule():
-    """Distance of every followed share from 60% below its all-time high."""
+    """Distance of every followed share from the rule line below its all-time high."""
+    keep = 1 - rule_drop() / 100
     names = dict(sql(f"select symbol, name from {shown()} where manual_price_eur is null")) | dict(sql("select symbol, name from watchlist"))
     held = {r[0] for r in sql(f"select symbol from {shown()}")}
 
@@ -1404,7 +1515,7 @@ def rule():
             d, q = daily(s), quote(s)
             ath = max(float(d["high"].max()), q["price"])
             return {"symbol": s, "name": names[s], "price": q["price"], "currency": q["currency"], "ath": ath, "ath_date": str(d["high"].idxmax()),
-                    "down": (q["price"] / ath - 1) * 100, "target": ath * 0.4, "gap": (ath * 0.4 / q["price"] - 1) * 100, "held": s in held}
+                    "down": (q["price"] / ath - 1) * 100, "target": ath * keep, "gap": (ath * keep / q["price"] - 1) * 100, "held": s in held}
         except Exception:
             return {"symbol": s, "name": names[s], "price": None, "held": s in held}
     rows = list(pool.map(one, names))
@@ -2629,7 +2740,8 @@ def add_alert(body: dict = Body()):
             ath = float(daily(s)["high"].max())
         except Exception:
             raise HTTPException(404, f"No price history for {s}, so its all-time high is unknown.")
-        kind, level, note = "below", ath * 0.4, "60% below the all-time high"
+        drop = rule_drop()
+        kind, level, note = "below", ath * (1 - drop / 100), f"{drop:g}% below the all-time high"
     if kind not in ("above", "below", "move") or not isinstance(level, (int, float)) or not math.isfinite(level) or level <= 0:
         raise HTTPException(400, "Choose a condition and write a number above zero.")
     a = {"kind": kind, "level": level}

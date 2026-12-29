@@ -38,6 +38,7 @@ Paths below start at the repository root. The Windows launchers stay at the top 
 | `desk/examples.py` | The model portfolios and their funds |
 | `dividends.py` | Who received which dividend. No network, no database |
 | `desk/since.py` | What changed between two snapshots of the portfolio. No network, no database |
+| `desk/insight.py` | Sentences of the Market insight on `GP` and the headline filter. No network, no database |
 | `desk/marks.py` | Events drawn on the price chart. No network, no database |
 | `volatility.py` | Implied and real volatility from prices. No network, no database |
 | `tests/` | `python -m unittest discover tests` |
@@ -63,6 +64,7 @@ Paths below start at the repository root. The Windows launchers stay at the top 
 
 ## Events on the chart
 
+- `GET /api/insight/{symbol}` gathers the Market insight (`prefs.insight`). Each source is optional: one that fails only leaves its sentence out. The latest company event comes from an unofficial Yahoo endpoint and may stop answering.
 - `GET /api/events/{symbol}?kinds=` reads only the kinds that are switched on (`prefs.marks`). An event has a `day` in the exchange time zone and `at` only when the source gives a time.
 - Markers sit on a hidden line series, so an event outside trading hours adds its own slot to the time axis instead of moving onto a candle.
 - Yahoo gives earnings times by the hour, and only the latest headlines. SEC times come from each filing's header, so the first load is slow. Broker files state no time zone, so trades stay date only.
