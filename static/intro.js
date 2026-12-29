@@ -1,9 +1,12 @@
 'use strict';
-// The welcome screen opens like a curtain onto the terminal. Only the desktop window asks for it (app.py).
+// The welcome screen opens onto the terminal: a curtain in the desktop window, which asks for it (app.py),
+// armour plates (armor.js) in the Android app, once each time it starts.
 (() => {
   const query = new URLSearchParams(location.search);
-  if (!query.has('intro')) return;
-  history.replaceState(null, '', location.pathname + location.hash); // a reload does not replay it
+  const phone = !query.has('intro') && 'DeskAndroid' in window && !sessionStorage.getItem('intro');
+  if (!query.has('intro') && !phone) return;
+  if (phone) sessionStorage.setItem('intro', 'done');
+  else history.replaceState(null, '', location.pathname + location.hash); // a reload does not replay it
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
 
   const host = document.createElement('div');
@@ -14,7 +17,7 @@
     clearTimeout(limit);
     host.remove();
     removeEventListener('keydown', skip, true);
-    removeEventListener('resize', finish);
+    removeEventListener('resize', resized);
     window.introRelease();
     window.introHold = null;
   };
@@ -26,14 +29,21 @@
     held.clear();
   };
   const skip = e => { e.preventDefault(); e.stopPropagation(); finish(); };
+  // A phone's height moves by itself (system bars, keyboard); only a new width spoils the picture.
+  const wide = innerWidth, resized = () => { if (!phone || innerWidth !== wide) finish(); };
 
-  try {
-    // Read at once: the first frame must already be the welcome screen.
+  // Read at once: the first frame must already be the welcome screen.
+  const read = path => {
     const request = new XMLHttpRequest();
-    request.open('GET', 'welcome.html', false);
+    request.open('GET', path, false);
+    request.setRequestHeader('X-Desk', '1');
     request.send();
     if (request.status !== 200) throw new Error('no welcome screen');
-    const page = new DOMParser().parseFromString(request.responseText, 'text/html');
+    return request.responseText;
+  };
+
+  try {
+    const page = new DOMParser().parseFromString(read('welcome.html'), 'text/html');
     const root = host.attachShadow({ mode: 'open' });
     host.style.cssText = 'all:initial;position:fixed;inset:0;z-index:2147483647';
     const style = document.createElement('style');
@@ -48,7 +58,10 @@
     const panel = document.createElement('div');
     panel.className = 'panel';
     for (const node of page.body.children) if (node.tagName !== 'SCRIPT') panel.append(document.importNode(node, true));
-    const greeting = query.get('greeting'), name = query.get('name');
+    // The desktop window passes the greeting in the address; the phone asks for the saved choice.
+    const saved = phone ? JSON.parse(read('/api/ui')).prefs : null;
+    const greeting = phone ? saved.greeting || 'Welcome' : query.get('greeting');
+    const name = phone ? saved.trader || 'Trader' : query.get('name');
     if (greeting && name) {
       const strong = document.createElement('strong');
       strong.textContent = name;
@@ -103,7 +116,8 @@
       wall.remove();
     };
 
-    const CUT = 0.9, OPEN = 3.5, STEP = 0.07, END = CUT + OPEN + 7 * STEP;
+    const plates = phone ? window.armor(root, panel) : null;
+    const CUT = plates ? plates.cutAt : 0.9, OPEN = 3.5, STEP = 0.07, END = plates ? plates.end : CUT + OPEN + 7 * STEP;
     const clamp = x => Math.min(1, Math.max(0, x));
     const soft = x => x * x * (3 - 2 * x);
     const draw = t => {
@@ -132,16 +146,19 @@
       if (start === undefined) {
         const age = now - shown;
         const ready = document.readyState === 'complete' && !document.querySelector('#board .wait');
-        if ((age > 1200 && ready) || age > 6000) { start = now; cutUp(); }
+        if ((age > 1200 && ready) || age > 6000) {
+          start = now;
+          if (plates) { plates.cut(); stage.remove(); wall.remove(); dim.remove(); } else cutUp();
+        }
       } else {
-        draw(t);
+        if (plates) plates.draw(t); else draw(t);
         if (window.introHold && t > CUT + .7) window.introRelease();
         if (t >= END) return finish();
       }
       raf = requestAnimationFrame(tick);
     };
     addEventListener('keydown', skip, true);
-    addEventListener('resize', finish);
+    addEventListener('resize', resized);
     host.addEventListener('pointerdown', finish);
     limit = setTimeout(finish, 15000); // the terminal is never left covered
     raf = requestAnimationFrame(tick);
