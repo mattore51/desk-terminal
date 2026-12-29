@@ -21,6 +21,12 @@ Newest first. The version number lives in `VERSION` and must be `MAJOR.MINOR.PAT
 - In the Android app, a **News widget** for the Home screen that can be stretched up to the whole screen and scrolls. It follows the sources you switched on; Customize > News and widget chooses which headlines and how large the text is. The shares a headline names are underlined tags, amber on the blue theme and blue on the amber theme, and the newest headline is larger.
 - **Import export file** on the portfolio page replaces the data with a file saved by Export portfolio, after a confirmation. A complete safety copy of the previous data is made first, and the import is applied as a whole or not at all. A file that lacks one of the seven tables is refused.
 
+## 2.24.0 - 2026-12-29
+
+### Added
+- **More indicators** on `GP`. On the price: Donchian and Keltner channels, Supertrend, parabolic SAR and Ichimoku Cloud (the spans are drawn ahead of the last candle). In their own panel: Stochastic, ATR, ADX with +DI and -DI, OBV, CCI, Money Flow Index and Williams %R. The add menu is split into "On the price" and "In their own panel".
+- Indicators that use volume (VWAP, OBV, MFI) have nothing to show before the market opens, because no volume is published then.
+
 ## 2.23.0 - 2026-12-29
 
 ### Added
