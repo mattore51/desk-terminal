@@ -21,6 +21,13 @@ Newest first. The version number lives in `VERSION` and must be `MAJOR.MINOR.PAT
 - In the Android app, a **News widget** for the Home screen that can be stretched up to the whole screen and scrolls. It follows the sources you switched on; Customize > News and widget chooses which headlines and how large the text is. The shares a headline names are underlined tags, amber on the blue theme and blue on the amber theme, and the newest headline is larger.
 - **Import export file** on the portfolio page replaces the data with a file saved by Export portfolio, after a confirmation. A complete safety copy of the previous data is made first, and the import is applied as a whole or not at all. A file that lacks one of the seven tables is refused.
 
+## 2.25.0 - 2026-12-29
+
+### Added
+- **Better tickers on the news.** A headline gets a symbol of your portfolio or watchlist when it, or the first lines of the article, name the symbol, the company, a well-known brand or a person who leads it. One headline can carry several. It now also works on news search and company news.
+- **Only with a ticker**, a switch in the News column and on the `NEWS` page that hides the other headlines. Off until you press it.
+- **Customize > News column** shows what is recognised for each symbol and takes your own extra words.
+
 ## 2.24.0 - 2026-12-29
 
 ### Added
