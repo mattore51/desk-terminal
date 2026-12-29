@@ -1457,7 +1457,7 @@ def market_insight(s: str):
                 index = (mark[1], insight_closes(mark[0]))
             except Exception:
                 pass
-        words = nickname(info.get("longName") or info.get("shortName") or "") if kind == "EQUITY" else ""
+        words = tickers.nickname(info.get("longName") or info.get("shortName") or "") if kind == "EQUITY" else ""
         news = insight_news(s, words) if closes or info else []
         calendar_ = facts.get("calendar") or {}
         upcoming = next((d for d in calendar_.get("Earnings Date") or [] if d >= today), None)
