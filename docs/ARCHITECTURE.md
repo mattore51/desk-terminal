@@ -48,7 +48,7 @@ Paths below start at the repository root. The Windows launchers stay at the top 
 | `desk/research.py` | News sources, screener, market map, large holders |
 | `updater.py` | Download, check, install and roll back versions |
 | `windows/setup_phone.py`, `CONNECT PHONE.bat` | Publish the app inside the user's Tailscale network |
-| `INSTALL APP.bat`, `START.bat`, `windows/make_shortcut.py` | Windows installation and launchers |
+| `INSTALL APP.bat`, `START.bat`, `windows/make_shortcut.py`, `windows/taskbar.py` | Windows installation and launchers |
 | `static/app.js`, `style.css`, `index.html` | The whole interface |
 | `static/welcome.html` | Startup screen, shown before the server is ready |
 | `static/intro.js` | Opens the startup screen like a curtain over the terminal (desktop window only). Its bars must stay the same as in `welcome.html` |

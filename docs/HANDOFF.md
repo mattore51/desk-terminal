@@ -2,6 +2,9 @@
 
 Last updated: 2026-12-29, by Claude.
 
+## 2.25.1 (pinned taskbar icon; asked by the owner on 2026-12-29; waits for approval)
+`windows/taskbar.py` (ctypes) gives the process, its window and its shortcuts the identity `DeskTerminal.App`. `app.py` calls it; `make_shortcut.refresh` visits old shortcuts once. A pin of the bare Python icon made earlier has to be removed by hand.
+
 ## 2.25.0 (pull request 37, tickers on the news; approved by the owner on 2026-12-29)
 `desk/tickers.py` (matching), `tag`, `leaders` (table `people`, officers from Yahoo in the background) and `/api/newstags` in `server.py`; `prefs.newsTagged` and `prefs.newsWords`. Feed items carry a short `text` that `tag` reads and removes: tag before `merge_news`. The Android build needs the new module, the server and static changes, and its `headlines` and `my_news` must still go through `tag`.
 Symbols that Yahoo itself attaches to its per-share news are kept, even when the headline does not name the company.
