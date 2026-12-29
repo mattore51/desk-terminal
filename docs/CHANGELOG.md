@@ -2,6 +2,11 @@
 
 Newest first. The version number lives in `VERSION` and must be `MAJOR.MINOR.PATCH`.
 
+## 2.20.0 - 2026-12-29
+
+### Added
+- **Market insight** on the chart page: a short comment under the price (change over a month and a year against the market, latest results against expectations, next results date). **More** adds the latest company event, the analyst target, the next ex-dividend date, the biggest day of the month and recent headlines. Built from free Yahoo Finance and Google News data, without AI or a key. Switch it off in Customize > General > Parts of the screen.
+
 ## 2.19.0 - 2026-12-28
 
 ### Changed

@@ -18,6 +18,10 @@ Tested on Linux: unit tests, desktop and phone width, update from 2.4.1 with pos
 
 The latest GitHub Release is `v2.5.0`, published on 2026-12-24. A copy installed from it should update itself to `main`. Claude sessions get error 403 on releases, so the owner (or ChatGPT) publishes them.
 
+## 2.20.0 (Market insight on the chart, asked by the owner on 2026-12-29; waits for approval)
+Built on top of 2.19.0 (pull request 29), so merge that first. `desk/insight.py`, `/api/insight`, `insightBody` in `static/app.js`, `prefs.insight`. Free data only; a written AI summary would need a key and the owner's choice. The Android build needs both the route and the static files.
+Tested on Linux with live data, desktop and phone width, and an update from 2.19.0. Not tested: Windows, the phone through Tailscale.
+
 ## Open pull requests (2026-12-28)
 - 14: Android app. Never run on a real phone or emulator. 22 (draft) builds on it and makes the import of an export file safer.
 - 21 (draft): Social Radar on 2.17.0. Needs five market sessions of data checks before a release.
