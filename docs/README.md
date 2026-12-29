@@ -17,7 +17,7 @@ Open the desktop shortcut for the app window or run `START.bat` for the browser 
 | --- | --- |
 | Markets | `MON` live wall, `HEAT` market map, `MOV` movers, `HOUR` NYSE hours, `ECO` calendar |
 | News | `NEWS` headlines by topic and source, `CN` company news |
-| Charts | `GP` candles from one minute to one month, `COMP` comparison across companies |
+| Charts | `GP` candles from one minute to one month, `COMP` comparison across companies, and a Market insight on `GP` (recent price, results, events and headlines) |
 | Volatility | `VOL` indices and tracked holdings, `IV` implied volatility and expected ranges |
 | Companies | `DES` profile, `FA` financial statements, `CF` SEC filings, `INS` insider trades |
 | Research | `SRCH` search, `SCR` screener, `RULE` 60% decline from the high, `HOLD` large holders |
