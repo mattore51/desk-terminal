@@ -2,15 +2,28 @@
 
 Last updated: 2026-12-29, by Claude.
 
-## 2.25.1 (pinned taskbar icon; asked by the owner on 2026-12-29; waits for approval)
+## 2.28.1 (pinned taskbar icon; asked by the owner on 2026-12-29; approved by the owner on 2026-12-29)
 `windows/taskbar.py` (ctypes) gives the process, its window and its shortcuts the identity `DeskTerminal.App`. `app.py` calls it; `make_shortcut.refresh` visits old shortcuts once. A pin of the bare Python icon made earlier has to be removed by hand.
+
+## 2.28.0 (grouped menu, Back button, tucked bars; asked by the owner on 2026-12-29; approved by the owner on 2026-12-29)
+`paintMenu`/`paintNav` and `go`/`popstate` in `static/app.js`, `index.html`, the last block of `style.css`. New `prefs.groupMenu` (on) and `prefs.tucked` (off). No server change. Groups live in `GROUPS`. The stock preview and symbol lookup of pull request 25 are not included. The Android app keeps its own header, back button and More page: there `paintNav`, `paintTuck` and the history entries do nothing.
+
+## 2.27.0 (ruler and drawings, asked by the owner on 2026-12-29; approved by the owner on 2026-12-29)
+`static/draw.js` (new: ruler, lines, boxes, smooth wheel), `/api/drawings/{symbol}` in `server.py` (one `settings` row for each symbol, apart from `ui` and its size limit; also in the export as `drawings`). `clearChart` and `dropChart` call `stopDrawing`. Built on top of 2.26.0. The Android build needs the new static file and the server routes.
+Tested on Linux with live data at desktop and phone width (touch emulated). Not tested: Windows, a real phone, the phone through Tailscale.
+Not done: Import export file (pull request 43) does not restore `drawings` yet.
+Next: more drawing tools if wanted.
+
+## 2.26.0 (break-even line and larger chart, asked by the owner on 2026-12-29; approved by the owner on 2026-12-29)
+`/api/breakeven` in `server.py`; in `static/app.js` `breakevenLine`, `tradeMarks`, `clearChart` (the chart object is now kept between renders of `GP`: anything added to it must be removed there) and `prefs.myPosition`, `chartSize`, `chartNews`. The Android build needs the server route and the static files.
+Still open: the owner asked to improve the "day by day" calculation of the charts; which figure looks wrong is being asked.
 
 ## 2.25.0 (pull request 37, tickers on the news; approved by the owner on 2026-12-29)
 `desk/tickers.py` (matching), `tag`, `leaders` (table `people`, officers from Yahoo in the background) and `/api/newstags` in `server.py`; `prefs.newsTagged` and `prefs.newsWords`. Feed items carry a short `text` that `tag` reads and removes: tag before `merge_news`. The Android build needs the new module, the server and static changes, and its `headlines` and `my_news` must still go through `tag`.
 Symbols that Yahoo itself attaches to its per-share news are kept, even when the headline does not name the company.
 Tested on Linux with live data: unit tests, NEWS page, News column and Customize at desktop and phone width, update from 2.24.0. Not tested: Windows, the phone through Tailscale.
 
-## 2.24.0 (chart indicators, phase 2; asked by the owner on 2026-12-29; waits for approval)
+## 2.24.0 (chart indicators, phase 2; asked by the owner on 2026-12-29; merged by the owner on 2026-12-29)
 Only `static/indicators.js` and the indicator section of `static/app.js` (and tests): no server change, no new file, saved `prefs.indicators` stay valid. The Android build needs the two static files.
 An entry in `INDICATORS` now says its colours (`colors`), how each line is drawn (`lines`), `guides`, `ahead` (drawn past the last candle) and `turns` (colour follows the second array). Calculations were compared with TA-Lib on random candles (SAR differs only in its first 15 candles, where the start is a convention).
 Next: phase 3, the rest of TradingView's list in groups, and drawing tools if wanted.
@@ -29,6 +42,19 @@ Start at the [project README](../README.md) for installation and the [user guide
 
 Linux checks covered Python and JavaScript syntax, 59 unit tests, all 28 pages at desktop and phone widths, and streaming quotes. SEC pages stopped at the contact prompt. Local ZIP simulations from v2.5.0 and the previous 2.17.0 layout preserved positions, preferences and watchlists. Syntax errors were rejected and failed starts rolled back. A simulated Tailscale CLI produced the setup QR code. The Windows desktop window, shortcuts and a real Tailscale connection still need hands-on testing.
 
+## Android app: start screen, bottom bar and loading speed (pull request 14)
+
+- The owner asked on 2026-12-29 to bring in the Android and Home work of pull requests 18, 22, 25 and 27: see the next section.
+- Not tested on a device: the start screen from Java, the new bar, and the real speed on a phone (news timing was measured with a simulated network).
+
+## Home and armour intro in the Android app (pull request 14, asked by the owner on 2026-12-29)
+- `static/home.js` is the Home page of pull request 25, rewritten to run only inside the app (`window.DeskAndroid`), so the computer layout does not change. It uses `desk/nyse.py` for the US session hours and `server.py` keeps each movers list on its own when one fails. If pull request 25 is merged into `main` later, replace `home.js` with its Home instead of keeping both.
+- Not taken from pull request 25, because the owner's bottom bar and More pages of 2026-12-28 win or because it changes the computer: the grouped menu, the stock directory with a temporary preview, the symbol button in the header and the landscape layout.
+- A new installation of the app opens Home; an existing one keeps its first page.
+- The startup armour (`static/armor.js`, run by `static/intro.js`) is the owner's choice of 2026-12-29: both openings, random at each start.
+- Tested on Linux: unit tests with desktop and phone libraries, Home, menu, charts and pages at phone width against the server as the app starts it, update of saved data from 2.20.0, import and undo in a computer browser. Not tested: any Android device or emulator, the Java start screen, Windows, Tailscale.
+- `main` 2.23.0 (chart indicators) is merged in on 2026-12-29, versionCode 12. On the phone the Indicators button has its own row under the two dropdowns. Tested on Linux: 86 unit tests with both sets of libraries, every page at 360 px against the server as the app starts it, RSI and MACD added and kept after a reload, and data saved by the 2.22.0 app kept.
+
 ## 2.22.0 (pull request 30, curtain intro; approved by the owner on 2026-12-29)
 Desktop only: `app.py` loads the terminal with `?intro=1` and `static/intro.js` opens the welcome screen over it; `unveil` in `app.js` waits for it (`window.introHold`). The owner approved the desktop example, asking for a bit more blur and slightly slower. A phone version (gold armour plates) is still a video example waiting for the owner's choice: not in the code.
 Tested on Linux together with 2.21.0: unit tests, every page at desktop and phone width with live data, the curtain and skipping it, updates 2.20.0 to 2.21.0 to 2.22.0 with positions, watchlist, alerts and preferences kept, a broken build and the rollback. SEC pages stopped at the contact prompt. Not tested: Windows, the phone through Tailscale.
@@ -36,6 +62,9 @@ Tested on Linux together with 2.21.0: unit tests, every page at desktop and phon
 ## 2.19.0 (chart page, asked by the owner on 2026-12-28; approved by the owner on 2026-12-29)
 No full blanking on button presses (`render` in `static/app.js`, class `busy`), desktop columns for the price figures, dropdowns for period and candle, larger period percentage, event buttons moved out of `GP` (still in Customize).
 Tested on Linux with live data at desktop and phone width, and an update from 2.17.0. Not tested: Windows, the phone through Tailscale.
+
+## Safer import of an export file (from ChatGPT's pull request 22, now part of pull request 14)
+A complete v1 export must hold all seven tables, or nothing is written. One database transaction covers each import and its undo and redo, the safety copy is a complete export, and alert notices are rebuilt from the saved rows. Older portfolio-only copies still restore as before. The debug build workflow of that proposal is not taken.
 
 ## Status
 `main` holds 2.22.0 (pull request 30) on top of 2.21.0 (pull request 28) on top of 2.20.0 and 2.19.0, described in this file, on top of 2.17.0 (tickers stand out, pull request 20) on top of 2.16.0 (grouped dividend notes and Import help, pull request 19) on top of 2.15.1 (new icon) on top of 2.15.0 (pull request 15), approved by the owner on 2026-12-26. 2.5.0 was approved by the owner on 2026-12-24: the import fix (2.4.1, pull request 2) and Since last visit, `SINC` (pull request 1). Installed copies update to it at their next start.
@@ -48,7 +77,7 @@ Built on top of 2.19.0 (pull request 29), merged before it. `desk/insight.py`, `
 Tested on Linux with live data, desktop and phone width, and an update from 2.19.0. Not tested: Windows, the phone through Tailscale.
 
 ## Open pull requests (2026-12-28)
-- 14: Android app. Never run on a real phone or emulator. 22 (draft) builds on it and makes the import of an export file safer.
+- 14: Android app. Never run on a real phone or emulator. The import safety of 22 (draft) and the Home of 25 are now part of it.
 - 21 (draft): Social Radar on 2.17.0. Needs five market sessions of data checks before a release.
 - 17 and 18 (drafts): earlier work, in conflict with `main`. 21 continues 17. 22 carries over only the import safety of 18, so check the rest of 18 before closing it.
 
@@ -85,6 +114,13 @@ Not available for free: options of European listings, a volatility index of the 
 ## 2.14.0 (pull request 4, approved by the owner on 2026-12-26)
 Optional marks on `GP` for trades, earnings, SEC filings and news (`marks.py`, `/api/events`, `prefs.marks`). Built as 2.6.0, merged after 2.13.0. Trade amounts in the panel follow Hide my amounts.
 Tested on Linux with live data, desktop and phone width, and an update from 2.13.0. Not tested: Windows, the phone through Tailscale, SEC filing marks against the live SEC (only a stand-in).
+
+## Android app and import of the export file (pull request 14, not merged)
+The whole terminal runs inside `android/` (see `android/README.md`). `server.py` has `POST /api/export/restore` and `PORT` has **Import export file**; both reach Windows only after a merge with a higher `VERSION`. The safety copy made before an import is a complete export.
+2.15.0 to 2.17.0 are merged into this branch. In the app the copy button of Import help goes through `DeskAndroid.copy`. The app has its own layout (`static/phone.js`, `static/phone.css`) and a News widget for the Home screen (`versionCode 8`, new launcher icon); neither has run on an Android device yet, and the widget can only be tried on a real phone.
+Tested on Linux: unit tests with the desktop libraries and with the phone's library versions plus the Android stand-ins, the pages at phone width against the server as the app starts it, import and export with invented data, data kept after a restart and a changed package. The package is built and signed; its native libraries resolve.
+Not tested: any Android device or emulator, Windows, the SEC document search.
+Next: price alerts while the app is closed (`ROADMAP.md`).
 
 ## 2.13.0 (pull request 13, approved by the owner on 2026-12-26)
 **Export portfolio** on `PORT` (`/api/export`, format in `EXPORT.md`). `app.py` now allows downloads in the window, which pywebview blocks by default. The Android app is meant to restore this file.
