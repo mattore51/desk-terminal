@@ -2,6 +2,9 @@
 
 Last updated: 2026-12-29, by Claude.
 
+## 2.28.1 (pinned taskbar icon; asked by the owner on 2026-12-29; approved by the owner on 2026-12-29)
+`windows/taskbar.py` (ctypes) gives the process, its window and its shortcuts the identity `DeskTerminal.App`. `app.py` calls it; `make_shortcut.refresh` visits old shortcuts once. A pin of the bare Python icon made earlier has to be removed by hand.
+
 ## 2.28.0 (grouped menu, Back button, tucked bars; asked by the owner on 2026-12-29; approved by the owner on 2026-12-29)
 `paintMenu`/`paintNav` and `go`/`popstate` in `static/app.js`, `index.html`, the last block of `style.css`. New `prefs.groupMenu` (on) and `prefs.tucked` (off). No server change. Groups live in `GROUPS`. The stock preview and symbol lookup of pull request 25 are not included. The Android app keeps its own header, back button and More page: there `paintNav`, `paintTuck` and the history entries do nothing.
 
@@ -14,7 +17,6 @@ Next: more drawing tools if wanted.
 ## 2.26.0 (break-even line and larger chart, asked by the owner on 2026-12-29; approved by the owner on 2026-12-29)
 `/api/breakeven` in `server.py`; in `static/app.js` `breakevenLine`, `tradeMarks`, `clearChart` (the chart object is now kept between renders of `GP`: anything added to it must be removed there) and `prefs.myPosition`, `chartSize`, `chartNews`. The Android build needs the server route and the static files.
 Still open: the owner asked to improve the "day by day" calculation of the charts; which figure looks wrong is being asked.
-
 
 ## 2.25.0 (pull request 37, tickers on the news; approved by the owner on 2026-12-29)
 `desk/tickers.py` (matching), `tag`, `leaders` (table `people`, officers from Yahoo in the background) and `/api/newstags` in `server.py`; `prefs.newsTagged` and `prefs.newsWords`. Feed items carry a short `text` that `tag` reads and removes: tag before `merge_news`. The Android build needs the new module, the server and static changes, and its `headlines` and `my_news` must still go through `tag`.

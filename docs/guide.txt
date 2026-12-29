@@ -3,7 +3,7 @@ A personal market terminal that runs on your own Windows computer, with a phone 
 
 INSTALL
 Double-click INSTALL APP.bat once. It downloads about 300 MB and can take several minutes.
-Then open Desk Terminal from its icon on the Desktop. Right-click the icon in the taskbar to pin it.
+Then open Desk Terminal from its icon on the Desktop. With the window open, right-click its icon in the taskbar to pin it.
 START.bat does the same in the browser, without the app window.
 Closing the window stops everything, alerts included: minimise it to keep them working.
 

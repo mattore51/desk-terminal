@@ -2,6 +2,11 @@
 
 Newest first. The version number lives in `VERSION` and must be `MAJOR.MINOR.PATCH`.
 
+## 2.28.1 - 2026-12-29
+
+### Fixed
+- Pinning Desk Terminal to the Windows taskbar showed Python's picture and name. The window and the shortcuts now say they are Desk Terminal. If you already pinned the Python icon, unpin it and pin the open window again.
+
 ## 2.28.0 - 2026-12-29
 
 ### Changed
