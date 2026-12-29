@@ -352,7 +352,7 @@ def refresh_data():
             refresh_time = now
             for key in _locks:
                 family = key[0] if isinstance(key, tuple) else key
-                if family in {"heat", "feed", "mine", "ns", "n", "q", "trend", "i", "options", "gauge", "ivmine"}:
+                if family in {"movers", "heat", "feed", "mine", "ns", "n", "q", "trend", "i", "options", "gauge", "ivmine"}:
                     refresh_keys.add(key)
     return {"ok": True}
 
@@ -370,7 +370,13 @@ def get_ui():
 
 @app.post("/api/ui")
 def put_ui(body: dict = Body()):
-    text = json.dumps({**ui_settings(), **body})  # a page still open on an older version must not erase newer choices
+    # Merge each patch atomically across desktop and phone requests.
+    with db_lock:
+        return save_ui(body)
+
+
+def save_ui(body):
+    text = json.dumps({**ui_settings(), **body})
     if len(text) > 30000:
         raise HTTPException(400, "Too many settings.")
     if "greeting" in body or "trader" in body:
@@ -378,10 +384,9 @@ def put_ui(body: dict = Body()):
         pair = [prefs.get("greeting", "Welcome"), prefs.get("trader", "Trader")]
         if not all(isinstance(s, str) for s in pair):
             raise HTTPException(400, "Invalid greeting.")
-        with db_lock:
-            temp = DATA / "welcome.tmp"
-            temp.write_text(json.dumps(pair), encoding="utf-8")
-            temp.replace(DATA / "welcome.json")
+        temp = DATA / "welcome.tmp"
+        temp.write_text(json.dumps(pair), encoding="utf-8")
+        temp.replace(DATA / "welcome.json")
     put_setting("ui", text)
     return {"ok": True}
 
@@ -1508,10 +1513,17 @@ def movers():
         return [{"symbol": q["symbol"], "name": q.get("shortName") or "", "price": q.get("regularMarketPrice"),
                  "pct": q.get("regularMarketChangePercent"), "volume": q.get("regularMarketVolume"), "cap": q.get("marketCap")} for q in rows]
 
-    def run():
-        keys = {"Gainers": "day_gainers", "Losers": "day_losers", "Most active": "most_actives", "Small-cap gainers": "small_cap_gainers"}
-        return [{"title": t, "rows": one(k)} for t, k in keys.items()]
-    return cached("movers", 120, run)
+    keys = {"Gainers": "day_gainers", "Losers": "day_losers", "Most active": "most_actives", "Small-cap gainers": "small_cap_gainers"}
+    groups = []
+    for title, key in keys.items():
+        try:
+            rows = cached(("movers", key), 120, lambda: one(key), stale=False)
+        except Exception:
+            rows = []  # one unavailable ranking should not take down the other three
+        groups.append({"title": title, "rows": rows})
+    if not any(group["rows"] for group in groups):
+        raise HTTPException(502, "Rankings unavailable. Try again in a minute.")
+    return groups
 
 
 def rule_drop():

@@ -7,6 +7,7 @@
 
   // ---------- icons, drawn on a 24 x 24 grid
   const ICON = {
+    HOME: 'M3 11l9-7 9 7M5 10v10h5v-6h4v6h5V10',
     PORT: 'M4 8h16v11H4zM9 8V5h6v3M4 13h16', SINC: 'M12 7v5l3 2M4 12a8 8 0 1 0 2.5-5.800M4 4v4h4', DIV: 'M12 3v18M16 7.500C16 6 14.200 5 12 5S8 6 8 8s2 2.800 4 3.400 4 1.600 4 3.600-1.800 3-4 3-4-1-4-2.500',
     PIE: 'M12 3a9 9 0 1 0 9 9h-9zM15 2.500A9 9 0 0 1 21.500 9H15z', ALRT: 'M6 17v-6a6 6 0 0 1 12 0v6l2 1H4zM10 21h4', MON: 'M3 4h8v7H3zM13 4h8v7h-8zM3 13h8v7H3zM13 13h8v7h-8z',
     HEAT: 'M3 4h11v16H3zM14 4h7v9h-7zM14 13h7v7h-7z', MOV: 'M4 17 10 11l4 3 6-7M15 7h5v5', NEWS: 'M4 5h13v14H6a2 2 0 0 1-2-2zM17 9h3v8a2 2 0 0 1-3 1.700M7 9h7M7 12.500h7M7 16h4',
@@ -53,6 +54,7 @@
   function back() {
     if (document.body.classList.contains('searching')) { search(false); return true; }
     if ($('#peek')) { closePeek(); return true; }
+    if ($('#company')?.open) { $('#company').close(); return true; }
     if (pane) { pane = ''; paintTabs(); return true; }
     const last = trail.pop();
     if (!last) return false;
@@ -63,7 +65,7 @@
   $('#back').onclick = back;
 
   // ---------- the buttons at the bottom, and the page with everything else
-  const GROUPS = [['My money', ['PORT', 'SINC', 'DIV', 'PIE', 'ALRT', 'IMPH']], ['Markets', ['MON', 'HEAT', 'MOV', 'NEWS', 'VOL', 'HOUR', 'ECO', 'RULE']], ['Company pages', ['GP', 'DES', 'FA', 'CN', 'IV', 'CF', 'INS']], ['Research', ['SRCH', 'SCR', 'COMP', 'HOLD', 'SQL', 'HELP']]];
+  const GROUPS = [['My money', ['HOME', 'PORT', 'SINC', 'DIV', 'PIE', 'ALRT', 'IMPH']], ['Markets', ['MON', 'HEAT', 'MOV', 'NEWS', 'VOL', 'HOUR', 'ECO', 'RULE']], ['Company pages', ['GP', 'DES', 'FA', 'CN', 'IV', 'CF', 'INS']], ['Research', ['SRCH', 'SCR', 'COMP', 'HOLD', 'SQL', 'HELP']]];
   const paintMenu0 = paintMenu;
   paintMenu = () => {
     paintMenu0();

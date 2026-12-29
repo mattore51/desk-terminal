@@ -196,3 +196,68 @@
 .app .picklist span{color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
 .app .saved{margin:0 0 8px}
 .app #board .saved{margin:0;padding:8px var(--side) 0}
+
+/* Home, the overview page (from the Home review, pull request 25). */
+#home{display:grid;gap:9px;grid-template-columns:minmax(0,1fr);container-type:inline-size}
+#home>.cardTitle h1{font-size:21px}
+#home section,#sessionLine{background:var(--panel);border:1px solid var(--line);padding:10px;min-width:0}
+#sessionLine{margin-bottom:8px}
+.cardTitle,.phase,#home-balance button,.fundValue,.fundSymbol{display:flex;align-items:center;justify-content:space-between;gap:4px 10px;flex-wrap:wrap}
+#view .cardTitle h2{background:none;padding:0}
+#home .cardTitle .linkish{min-height:36px;padding:0 4px}
+section .cardTitle{margin-bottom:3px}
+#home #home-balance{padding:0}
+#home-balance button{width:100%;min-height:44px;padding:8px 10px;font-size:14px}
+#home-balance button>span:first-child{color:var(--accent)}
+#home-balance button:active,.funds button:active,.mover:active{background:var(--on)}
+#home-balance b{font-size:16px}
+#home-balance small{display:block;padding:0 10px 6px}
+.phase{font-size:14px;gap:1px 5px}
+.phase strong{color:var(--hi);font-size:16px}
+.phase span+span{font-size:13px}
+.timeLine{height:8px;display:flex;position:relative;margin:10px 0 23px;background:var(--line)}
+.timeLine span{position:relative;border-left:2px solid var(--panel);background:var(--edge)}
+.timeLine span:last-of-type{background:var(--line)}
+.timeLine span.current{background:var(--title)}
+.timeLine small{position:absolute;top:11px;left:0;transform:translateX(-50%);font-size:12px;color:var(--dim)}
+.timeLine span:first-child small{transform:none}
+.timeLine span:last-of-type small{transform:translateX(-72%)}
+.timeLine i{position:absolute;height:16px;width:3px;top:-4px;transform:translateX(-50%);background:var(--text);box-shadow:0 0 0 1px var(--bg)}
+.timeLine.closed{justify-content:space-between}
+.timeLine.closed span{border:none}
+.timeLine.closed span:last-of-type small{transform:translateX(-100%)}
+.timeLine.closed small{white-space:nowrap}
+.funds{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.funds button{text-align:left;padding:6px 8px;background:var(--bg)}
+.fundName,.mover small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fundSymbol,.mover small{font-size:13px;color:var(--dim)}
+.fundValue{font-size:14px;margin-top:3px;font-weight:600;gap:2px}
+.fundSymbol{gap:4px;margin:0}
+.funds .spark{width:36px;height:13px;flex-shrink:1;min-width:0}
+#home .tk{color:var(--tk);font-weight:600;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px}
+.moveTabs{display:flex;gap:4px}
+.moveTabs button{flex:1;padding:5px 2px;min-height:44px;font-size:14px}
+.moveGroups{margin-bottom:8px}
+.moveGroups>div:not(.picked){display:none}
+.moveRow{display:flex;align-items:stretch;border-bottom:1px solid var(--line)}
+.mover{display:grid;flex:1;min-width:0;align-items:center;grid-template-columns:minmax(0,1fr) auto minmax(68px,auto);gap:8px;padding:6px 0;text-align:left;min-height:46px}
+.moveName{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.moveName b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.movePrice{font-size:14px;text-align:right}
+.movePrice small{display:block}
+.moveChange{text-align:right;font-weight:600;padding:5px 6px;border-radius:3px}
+.moveChange.up{background:color-mix(in srgb,var(--up) 13%,transparent)}
+.moveChange.down{background:color-mix(in srgb,var(--down) 13%,transparent)}
+.stockMenu{color:var(--hi);font-size:12px;min-width:44px;margin-right:-7px;padding:0}
+#home .story{padding-inline:0}
+@media(min-width:600px){.moveTabs button{max-width:160px}}
+@container(max-width:420px){.funds{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* The pages of one company, from the three dots beside a mover. */
+#company{margin:auto;width:min(420px,94vw);max-height:88dvh;padding:14px;border:1px solid var(--edge);background:var(--bg);color:var(--text)}
+#company::backdrop{background:#020713aa}
+#company h1 small{display:block;color:var(--dim);font-size:14px;font-weight:400}
+#company .cardTitle{flex-wrap:nowrap;margin-bottom:10px}
+#company .cardTitle h1{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#company button{min-height:44px}
+.pageLinks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
