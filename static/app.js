@@ -140,7 +140,7 @@ const OPTIONAL = ['Futures', 'US indices', 'Europe & Asia', 'Rates & FX'];
 const DEFAULTS = { quoteLayout: 1, phonePrices: true, home: 'PORT', tz: NEWYORK, clocks: [HERE_TZ], menu: [], menuOff: [], panels: [...FAST], panelsOff: [...OPTIONAL], rows: {}, rowsOff: [], tape: true, board: true, news: true, tabs: ['PORT', 'PIE', 'NEWS'], newsOff: [], newsSeen: [], newsPlan: 0,
   panelsOn: [], swap: false, boardW: 318, newsW: 350, greeting: 'Welcome', trader: 'Trader', boardPeriod: '1D', wallSymbols: [], wallCols: 'auto', mini: 'line', miniGroups: {}, qname: 'name', qspark: true, qprice: true, qpct: true,
   newsTopic: 'All', newsSource: true, newsTags: true, newsSize: 'normal',
-  tapeMode: 'panels', tapeSets: [], tapeOff: [], tapeOwn: [], tapeSpeed: 'normal', tapePrice: true, tapePct: true, colours: 'blue', qsub: 'other', names: {}, awayAfter: '30', dividendTax: '0', peek: true, hideAmounts: false, volOff: [], keepVol: true, marks: [] };
+  tapeMode: 'panels', tapeSets: [], tapeOff: [], tapeOwn: [], tapeSpeed: 'normal', tapePrice: true, tapePct: true, colours: 'blue', qsub: 'other', names: {}, awayAfter: '30', dividendTax: '0', peek: true, hideAmounts: false, volOff: [], keepVol: true, marks: [], insight: true };
 const MINE = 'My portfolio';  // a panel that stays off until it is switched on
 let prefs = { ...DEFAULTS, ...store.get('prefs', {}) }, sources = [], sourceGroups = {}, topics = ['Markets'];
 const takePrefs = d => { const p = d.prefs || {}; for (const k in DEFAULTS) prefs[k] = p[k] != null && typeof p[k] === typeof DEFAULTS[k] && Array.isArray(p[k]) === Array.isArray(DEFAULTS[k]) ? p[k] : structuredClone(DEFAULTS[k]); try { new Date().toLocaleString('en-GB', { timeZone: prefs.tz }); } catch { prefs.tz = NEWYORK; } sources = d.sources; sourceGroups = d.groups;
@@ -359,6 +359,27 @@ function eventLayer(d, box) {
   return bars => { d.bars = bars; if (found.items.length) draw(); };
 }
 
+// ---------- market insight
+const insights = new Map();  // symbol: what was last shown, so that changing period does not blank it
+let insightOpen = false;
+function insightBody(d) {
+  const item = n => `<li>${n.url ? `<a href="${link(n.url)}" target="_blank" rel="noopener noreferrer">${esc(n.title)}</a>` : esc(n.title)}<small><span class="src">${esc(n.source)}</span>, ${ago(n.time)}</small></li>`;
+  const move = d.move ? `<p><b>Biggest day of the month:</b> <span class="${tone(d.move.pct)}">${pct(d.move.pct)}</span> on ${day(d.move.day)}.${d.move.items.length ? ' Headlines around that day:' : ' No headline found around that day.'}</p>${d.move.items.length ? `<ul>${d.move.items.map(item).join('')}</ul>` : ''}` : '';
+  const more = (d.event ? `<p><b>Company event, ${day(d.event.date)}:</b> ${esc(d.event.title)}</p>` : '') + d.facts.map(f => `<p>${esc(f)}</p>`).join('') + move
+    + (d.items.length ? `<p><b>Recent headlines</b></p><ul>${d.items.map(item).join('')}</ul>` : '');
+  const lead = d.summary.join(' ') || (d.event ? d.event.title : d.items[0]?.title);
+  if (!lead) return '';
+  return `<p><b class="tag">Market insight</b> ${esc(lead)}${more ? ` <button class="linkish" data-insight="1" aria-expanded="${insightOpen}">${insightOpen ? 'Less' : 'More'}</button>` : ''}</p>`
+    + (more ? `<div class="more" ${insightOpen ? '' : 'hidden'}>${more}<p class="note">Put together from free data (Yahoo Finance and Google News), not written by AI. A headline near a price move does not prove it caused it.</p></div>` : '');
+}
+function showInsight() {
+  const box = $('#insight'), s = state.symbol;
+  if (!box) return;
+  const paint = d => { if ($('#insight') === box && state.symbol === s) { box.innerHTML = insightBody(d); box.hidden = !box.innerHTML; } };
+  if (insights.has(s)) paint(insights.get(s));
+  api('insight/' + encodeURIComponent(s)).then(d => { if (JSON.stringify(d) !== JSON.stringify(insights.get(s))) { insights.set(s, d); paint(d); } }, () => {});
+}
+
 // ---------- chart
 let range = store.get('range2', 'LIVE');
 let size = store.get('candle', 'auto');  // the length of one candle, chosen by hand or by the terminal
@@ -391,7 +412,8 @@ async function showChart(alive, quiet) {
   const pick = (name, label, options, chosen) => `<label>${label}<select data-pick="${name}">${options.map(([k, n]) => `<option value="${k}"${k === chosen ? ' selected' : ''}>${n}</option>`).join('')}</select></label>`;
   const bar = `<div class="bar chartTools">${pick('range', 'Period', Object.entries(PERIODS), range)}${pick('size', 'Candle', Object.entries(SIZES).map(([k, n]) => [k, k === 'auto' || FITS[range].includes(k) ? n : `${n} (changes period)`]), size)}</div>`;
   if (d instanceof Error) { view.innerHTML = head + bar + `<p class="empty">${esc(d.message)}</p>`; return; }
-  view.innerHTML = head + bar + '<div id="chart"></div>' + (prefs.marks.length ? '<div id="events"></div>' : '') + (d.intraday ? `<p class="note">One candle is ${SIZES[size === 'auto' ? NORMAL[range] : size]}. ${range === 'LIVE' ? 'Includes trading before and after hours. The last candle moves with every price. ' : ''}Times are ${zoneName()}.</p>`
+  const about = prefs.insight ? '<aside id="insight" aria-label="Market insight" hidden></aside>' : '';
+  view.innerHTML = head + about + bar + '<div id="chart"></div>' + (prefs.marks.length ? '<div id="events"></div>' : '') + (d.intraday ? `<p class="note">One candle is ${SIZES[size === 'auto' ? NORMAL[range] : size]}. ${range === 'LIVE' ? 'Includes trading before and after hours. The last candle moves with every price. ' : ''}Times are ${zoneName()}.</p>`
     : `<p class="note"><span style="color:var(--blue)">Blue: 50-${unit} average.</span> <span style="color:#c792ea">Violet: 200-${unit} average.</span> All-time high ${px(d.ath)} on ${day(d.ath_date)}. The −60% level is ${px(d.ath * .4)}.</p>`);
   const L = LightweightCharts;
   chart = L.createChart($('#chart'), {
@@ -429,6 +451,7 @@ async function showChart(alive, quiet) {
   } else if (range === 'LIVE' && d.step <= 120) chart.timeScale().setVisibleLogicalRange({ from: d.bars.length - 120, to: d.bars.length + 4 });
   else chart.timeScale().fitContent();
   if (prefs.marks.length) place = eventLayer({ ...d }, $('#events'));
+  showInsight();
 }
 
 // ---------- live prices
@@ -1666,7 +1689,7 @@ async function showCustomize(alive) {
       <p class="note">0 shows them before tax. In Italy the tax is 26%, plus a foreign tax on some shares.</p>
       <h2>Start and time</h2><form class="edit"><label>First page when it opens<select data-pref="home"><option value="last" ${prefs.home === 'last' ? 'selected' : ''}>The last page I used</option>${fnOpts(prefs.home)}</select></label><label>A new visit starts after<select data-pref="awayAfter">${opts(AWAY.map(([k, t]) => [k, t + ' away']), prefs.awayAfter)}</select></label><label>Time used everywhere<select data-pref="tz">${zoneOpts(prefs.tz)}</select></label>${[0, 1, 2].map(i => `<label>Extra clock ${i + 1}<select data-clock="${i}"><option value="">None</option>${zoneOpts(prefs.clocks[i])}</select></label>`).join('')}</form>
       <h2>Events on the price chart</h2><div class="bar">${markButtons()}</div><p class="note">Marks on GP for your trades, earnings results, SEC filings and news. All off at first. Filings cover US companies and need a contact email.</p>
-      <h2>Parts of the screen</h2><div class="ticks">${tick('board', 'Prices column')}${tick('news', 'News column')}${tick('tape', 'Moving ticker')}${tick('swap', 'Swap the two columns')}${tick('phonePrices', 'Open Prices first on phones')}${tick('peek', 'Details button next to names')}${tick('hideAmounts', 'Hide my amounts (the eye at the top)')}</div>
+      <h2>Parts of the screen</h2><div class="ticks">${tick('board', 'Prices column')}${tick('news', 'News column')}${tick('tape', 'Moving ticker')}${tick('swap', 'Swap the two columns')}${tick('phonePrices', 'Open Prices first on phones')}${tick('peek', 'Details button next to names')}${tick('insight', 'Market insight on the chart')}${tick('hideAmounts', 'Hide my amounts (the eye at the top)')}</div>
       <h2>Colours</h2><form class="edit"><label>Theme<select data-pref="colours">${opts([['blue', 'Blue'], ['amber', 'Amber (the old look)']], prefs.colours)}</select></label></form>
       <h2>Buttons at the bottom of the phone</h2><form class="edit">${[0, 1, 2].map(i => `<label>Button ${i + 1}<select data-tabpick="${i}">${fnOpts(prefs.tabs[i])}</select></label>`).join('')}</form>
       <h2>Version</h2><p>Desk Terminal ${esc(v.version || '')}${v.new ? `. Version ${esc(v.new)} is ready.` : v.online ? ', up to date.' : '. GitHub is private or not reachable: new versions arrive directly in the program folder.'}</p>${v.note ? `<p class="note">${esc(v.note)}</p>` : ''}${v.new ? `<p style="padding-top:8px">${v.can_restart ? '<button class="btn go" data-update="1">Update and reopen</button>' : 'Close and reopen Desk Terminal to install it.'}</p>` : ''}<p class="note">An update never changes your portfolio or what you choose here.</p>
@@ -1807,6 +1830,7 @@ document.addEventListener('keydown', e => { if (e.key === '/' && !/INPUT|TEXTARE
 document.addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
   if (d.peek) return togglePeek(b);
+  if (d.insight) { insightOpen = !insightOpen; $('#insight .more').hidden = !insightOpen; b.textContent = insightOpen ? 'Less' : 'More'; b.setAttribute('aria-expanded', insightOpen); return; }
   if (d.resetWidth && state.fn === 'SET') { setWidth(d.resetWidth, DEFAULTS[d.resetWidth+'W']); return; }
   if (d.span || d.group) b.parentElement.querySelectorAll('[aria-pressed]').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
   if (d.mark) { flip(prefs.marks, d.mark); savePrefs(); const y = view.scrollTop; await render(true); view.scrollTop = y; return; }

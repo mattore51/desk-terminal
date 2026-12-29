@@ -336,3 +336,10 @@ h1{font-size:22px}td,th{padding:9px 7px}
 #chart~.note{margin-inline:auto;text-align:center}
 #view>#events{width:100%;margin-inline:auto}
 }
+#insight{margin:0 0 12px;padding:8px 12px;border-left:3px solid var(--accent);background:color-mix(in srgb,var(--accent) 7%,transparent);max-width:110ch}
+#insight a{color:inherit}
+#insight .tag{color:var(--accent);margin-right:4px}
+#insight .more p{margin-top:8px}
+#insight ul{margin:4px 0 0;padding-left:18px}
+#insight li{margin-bottom:5px}
+#insight li small{display:block;color:var(--dim)}
