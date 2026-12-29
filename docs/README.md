@@ -17,13 +17,13 @@ Open the desktop shortcut for the app window or run `START.bat` for the browser 
 | --- | --- |
 | Markets | `MON` live wall, `HEAT` market map, `MOV` movers, `HOUR` NYSE hours, `ECO` calendar |
 | News | `NEWS` headlines by topic and source, `CN` company news |
-| Charts | `GP` candles from one minute to one month, `COMP` comparison across companies |
+| Charts | `GP` candles from one minute to one month, `COMP` comparison across companies, and a Market insight on `GP` (recent price, results, events and headlines) |
 | Volatility | `VOL` indices and tracked holdings, `IV` implied volatility and expected ranges |
 | Companies | `DES` profile, `FA` financial statements, `CF` SEC filings, `INS` insider trades |
 | Research | `SRCH` search, `SCR` screener, `RULE` decline from the high (60% at first, you choose it), `HOLD` large holders |
 | Tools | `ALRT` price alerts, `SQL` read-only queries, `HELP` page directory |
 
-In `GP`, enable **My trades**, **Earnings**, **Filings** or **News** to mark events on the chart. Select a mark to see its source.
+In **Customize > Events on the price chart**, enable **My trades**, **Earnings**, **Filings** or **News** to mark events on `GP`. Select a mark to see its source.
 
 **STREAM** describes the connection. A trade can still be old, especially outside market hours. **DLY** marks delayed futures. Commodity funds show the USD price of one share, which can move differently from spot prices or futures. If Yahoo limits requests, wait a minute before reloading the market map or screener.
 

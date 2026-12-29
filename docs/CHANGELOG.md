@@ -2,13 +2,27 @@
 
 Newest first. The version number lives in `VERSION` and must be `MAJOR.MINOR.PATCH`.
 
-## 2.18.0 - 2026-12-28
+## 2.21.0 - 2026-12-29
 
 ### Added
 - The −60% rule is now your own line: choose any percentage from 1 to 99 on `RULE`, under a daily chart or in Customize. It changes the line on the price charts, the `RULE` table and new rule alerts, and is shared by the computer and the phone. It stays at 60% until you change it; alerts already set keep their level.
 
 ### Fixed
 - On `RULE`, the bar of a share already below the line was invisible.
+
+## 2.20.0 - 2026-12-29
+
+### Added
+- **Market insight** on the chart page: a short comment under the price (change over a month and a year against the market, latest results against expectations, next results date). **More** adds the latest company event, the analyst target, the next ex-dividend date, the biggest day of the month and recent headlines. Built from free Yahoo Finance and Google News data, without AI or a key. Switch it off in Customize > General > Parts of the screen.
+
+## 2.19.0 - 2026-12-28
+
+### Changed
+- Pressing something on an open page (period, candle size, group, another symbol) keeps the page on screen and updates it when the new figures arrive, instead of blanking it.
+- Desktop: price, change over the period, with dividends and day change sit in labelled columns under the company name.
+- Chart period and candle size are two dropdown menus instead of rows of buttons.
+- The change over the chosen period is larger: the percentage with an arrow, then the amount.
+- The event buttons left the chart page. The marks are still available in Customize > Events on the price chart, and stay on for anyone who had enabled them.
 
 ## 2.17.0 - 2026-12-27
 
