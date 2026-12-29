@@ -51,6 +51,7 @@ Paths below start at the repository root. The Windows launchers stay at the top 
 | `INSTALL APP.bat`, `START.bat`, `windows/make_shortcut.py` | Windows installation and launchers |
 | `static/app.js`, `style.css`, `index.html` | The whole interface |
 | `static/welcome.html` | Startup screen, shown before the server is ready |
+| `static/intro.js` | Opens the startup screen like a curtain over the terminal (desktop window only). Its bars must stay the same as in `welcome.html` |
 | `requirements.txt`, `app-requirements.txt` | Locked Windows libraries with hashes |
 | `windows/vendor/` | Small wheels installed offline |
 
