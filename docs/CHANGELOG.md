@@ -2,10 +2,24 @@
 
 Newest first. The version number lives in `VERSION` and must be `MAJOR.MINOR.PATCH`.
 
-## 2.27.1 - 2026-12-29
+## 2.28.2 - 2026-12-29
 
 ### Fixed
 - **Import export file** also brings back the lines and boxes drawn on the price charts, and undoing an import restores the previous ones. A file made before 2.27.0 leaves the drawings as they are.
+
+## 2.28.1 - 2026-12-29
+
+### Fixed
+- Pinning Desk Terminal to the Windows taskbar showed Python's picture and name. The window and the shortcuts now say they are Desk Terminal. If you already pinned the Python icon, unpin it and pin the open window again.
+
+## 2.28.0 - 2026-12-29
+
+### Changed
+- **The menu is grouped** into Portfolio, Markets, Company, News & research and More. On a wide window it sits beside the search box, so the two rows it used are free for the page. Customize > Menu brings back one button for each page.
+
+### Added
+- **Back button** next to Customize (the browser's and phone's own back work too). It returns to the previous page at the place you left it.
+- A button at the top **tucks away the menu row and the ticker**; point at the thin line under the top bar to see them.
 
 ## 2.27.0 - 2026-12-29
 
