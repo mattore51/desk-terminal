@@ -2443,8 +2443,8 @@ def restore_portfolio():
         saved, data = row[0][0], json.loads(row[0][1])
         if "__export__" in data:
             # Imports save a complete snapshot. Swapping it also saves the current complete state.
-            tables, preferences = read_export(data["__export__"])
-            replace_export(tables, preferences, exact_preferences=True, remove_backup=saved)
+            tables, preferences, drawings = read_export(data["__export__"])
+            replace_export(tables, preferences, drawings, exact_preferences=True, remove_backup=saved)
             return {"ok": True}
         # Older portfolio-only backups remain readable, preserving their original behavior.
         put_setting("example", "")
@@ -2550,10 +2550,29 @@ def read_export(body):
                     raise bad
                 seen.add(key)
             tables[table][1].append([row.get(c) for c in columns])
-    return tables, preferences
+    return tables, preferences, read_drawings(body, bad)
 
 
-def replace_export(tables, preferences, exact_preferences=False, remove_backup=None):
+def read_drawings(body, bad):
+    """The drawings of an export file for each settings row, or None for a file made before there were any."""
+    if "drawings" not in body:
+        return None
+    listed = body["drawings"]
+    if not isinstance(listed, dict) or len(listed) > 2000:
+        raise bad
+    drawings = {}
+    try:
+        for symbol, shapes in listed.items():
+            key = drawings_key(symbol)
+            if key in drawings or not isinstance(shapes, list) or len(shapes) > 100:
+                raise bad
+            drawings[key] = json.dumps([drawing(x) for x in shapes], allow_nan=False)
+    except (KeyError, TypeError, ValueError, OverflowError):
+        raise bad
+    return drawings
+
+
+def replace_export(tables, preferences, drawings=None, exact_preferences=False, remove_backup=None):
     """Replace one complete snapshot, transactionally on both DuckDB and SQLite."""
     with db_lock:
         try:
@@ -2584,6 +2603,12 @@ def replace_export(tables, preferences, exact_preferences=False, remove_backup=N
             sql("delete from visits")
             put_setting("own", "1")
             put_setting("ui", merged)
+            if drawings is not None:  # an older file has none: the present ones stay
+                old = {key for key, in sql("select key from settings where key like ?", [DRAWINGS + "%"])}
+                for key, value in drawings.items():
+                    put_setting(key, value)
+                for key in old - set(drawings):
+                    sql("delete from settings where key=?", [key])
             if remove_backup is not None:
                 sql("delete from backups where saved=?", [remove_backup])
             refreshed = alert_rows("where fired is not null and not seen")
@@ -2595,8 +2620,7 @@ def replace_export(tables, preferences, exact_preferences=False, remove_backup=N
 @app.post("/api/export/restore")
 def import_export_file(body: dict = Body()):
     """Restore a complete export only after validation; retain a complete safety copy."""
-    tables, preferences = read_export(body)
-    return replace_export(tables, preferences)
+    return replace_export(*read_export(body))
 
 
 # ---------------------------------------------------------------- look inside the funds

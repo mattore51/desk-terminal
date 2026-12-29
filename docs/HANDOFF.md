@@ -2,10 +2,13 @@
 
 Last updated: 2026-12-29, by Claude.
 
+## 2.27.1 (drawings restored by Import export file; waits for approval)
+`read_drawings` and `replace_export` in `server.py`. The Android build needs the server change. If pull request 40 or 41 ships a higher number first, raise this one above it before merging.
+Tested on Linux: unit tests. Not tested: Windows, a phone, the button in a browser.
+
 ## 2.27.0 (ruler and drawings, asked by the owner on 2026-12-29; approved by the owner on 2026-12-29)
 `static/draw.js` (new: ruler, lines, boxes, smooth wheel), `/api/drawings/{symbol}` in `server.py` (one `settings` row for each symbol, apart from `ui` and its size limit; also in the export as `drawings`). `clearChart` and `dropChart` call `stopDrawing`. Built on top of 2.26.0. The Android build needs the new static file and the server routes.
 Tested on Linux with live data at desktop and phone width (touch emulated). Not tested: Windows, a real phone, the phone through Tailscale.
-Not done: Import export file (pull request 43) does not restore `drawings` yet.
 Next: more drawing tools if wanted.
 
 ## 2.26.0 (break-even line and larger chart, asked by the owner on 2026-12-29; approved by the owner on 2026-12-29)
