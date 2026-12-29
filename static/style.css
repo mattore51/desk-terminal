@@ -162,7 +162,7 @@ nav button{padding:5px 11px}
 body.resizing{user-select:none}body.resizing #grid>:not(.split){pointer-events:none}
 .nospark .q>.spark,.nospark .q>span:nth-child(2):empty,.noprice .q>[data-px],.nopct .q>[data-pct]{display:none}
 .q b{font-weight:600;color:var(--ticker)}
-#news h2{display:flex;justify-content:space-between}#news h2 .linkish{font-weight:400;font-size:13px}
+#news h2{display:flex;justify-content:space-between}#news h2 .linkish{font-weight:400;font-size:13px}#news h2 span{display:flex;gap:10px}
 #news.size-small .story{font-size:12.5px;padding:5px 12px}#news.size-small .story small{font-size:12px}#news.size-large .story{font-size:17px;padding:10px 12px}#news.size-large .story small{font-size:14px}
 .slide{display:flex;flex-direction:column;gap:6px;color:var(--dim);max-width:460px}.slide input{accent-color:var(--accent);width:100%}
 #setbody h2:first-child{padding-top:6px}

@@ -1,4 +1,5 @@
 """Research sources: topic news, news search, SEC full text, screener, heat map, big holders."""
+import html
 import re
 import time
 from calendar import timegm
@@ -144,7 +145,9 @@ def read_feed(source, url):
             publisher = (e.get("source") or {}).get("title") or source
             title = title.removesuffix(f" - {publisher}")
             name = publisher if source.startswith("Google News") else source
-        out.append({"title": title, "url": e.get("link", ""), "source": name, "time": timegm(when), "symbols": []})
+        # Google News puts other headlines in its summary, so only the title counts there.
+        text = "" if "news.google.com" in url else html.unescape(re.sub(r"<[^>]*>", " ", e.get("summary") or ""))[:400]
+        out.append({"title": title, "url": e.get("link", ""), "source": name, "time": timegm(when), "symbols": [], "text": text})
     return out
 
 
