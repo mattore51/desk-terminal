@@ -12,12 +12,16 @@ Start at the [project README](../README.md) for installation and the [user guide
 
 Linux checks covered Python and JavaScript syntax, 59 unit tests, all 28 pages at desktop and phone widths, and streaming quotes. SEC pages stopped at the contact prompt. Local ZIP simulations from v2.5.0 and the previous 2.17.0 layout preserved positions, preferences and watchlists. Syntax errors were rejected and failed starts rolled back. A simulated Tailscale CLI produced the setup QR code. The Windows desktop window, shortcuts and a real Tailscale connection still need hands-on testing.
 
+## 2.22.0 (pull request 30, curtain intro; approved by the owner on 2026-12-29)
+Desktop only: `app.py` loads the terminal with `?intro=1` and `static/intro.js` opens the welcome screen over it; `unveil` in `app.js` waits for it (`window.introHold`). The owner approved the desktop example, asking for a bit more blur and slightly slower. A phone version (gold armour plates) is still a video example waiting for the owner's choice: not in the code.
+Tested on Linux together with 2.21.0: unit tests, every page at desktop and phone width with live data, the curtain and skipping it, updates 2.20.0 to 2.21.0 to 2.22.0 with positions, watchlist, alerts and preferences kept, a broken build and the rollback. SEC pages stopped at the contact prompt. Not tested: Windows, the phone through Tailscale.
+
 ## 2.19.0 (chart page, asked by the owner on 2026-12-28; approved by the owner on 2026-12-29)
 No full blanking on button presses (`render` in `static/app.js`, class `busy`), desktop columns for the price figures, dropdowns for period and candle, larger period percentage, event buttons moved out of `GP` (still in Customize).
 Tested on Linux with live data at desktop and phone width, and an update from 2.17.0. Not tested: Windows, the phone through Tailscale.
 
 ## Status
-`main` holds 2.21.0 (pull request 28) on top of 2.20.0 and 2.19.0, described in this file, on top of 2.17.0 (tickers stand out, pull request 20) on top of 2.16.0 (grouped dividend notes and Import help, pull request 19) on top of 2.15.1 (new icon) on top of 2.15.0 (pull request 15), approved by the owner on 2026-12-26. 2.5.0 was approved by the owner on 2026-12-24: the import fix (2.4.1, pull request 2) and Since last visit, `SINC` (pull request 1). Installed copies update to it at their next start.
+`main` holds 2.22.0 (pull request 30) on top of 2.21.0 (pull request 28) on top of 2.20.0 and 2.19.0, described in this file, on top of 2.17.0 (tickers stand out, pull request 20) on top of 2.16.0 (grouped dividend notes and Import help, pull request 19) on top of 2.15.1 (new icon) on top of 2.15.0 (pull request 15), approved by the owner on 2026-12-26. 2.5.0 was approved by the owner on 2026-12-24: the import fix (2.4.1, pull request 2) and Since last visit, `SINC` (pull request 1). Installed copies update to it at their next start.
 Tested on Linux: unit tests, desktop and phone width, update from 2.4.1 with positions and preferences kept, rollback. Not tested: Windows, the phone through Tailscale, real overlapping broker exports, a real overnight gap between two visits.
 
 The latest GitHub Release is `v2.5.0`, published on 2026-12-24. A copy installed from it should update itself to `main`. Claude sessions get error 403 on releases, so the owner (or ChatGPT) publishes them.
