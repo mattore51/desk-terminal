@@ -19,6 +19,20 @@ Newest first. The version number lives in `VERSION` and must be `MAJOR.MINOR.PAT
 - In the Android app, a **News widget** for the Home screen that can be stretched up to the whole screen and scrolls. It follows the sources you switched on; Customize > News and widget chooses which headlines and how large the text is. The shares a headline names are underlined tags, amber on the blue theme and blue on the amber theme, and the newest headline is larger.
 - **Import export file** on the portfolio page replaces the data with a file saved by Export portfolio, after a confirmation. A safety copy of the previous data is made first (alerts and matched ISINs are not part of it).
 
+## 2.20.0 - 2026-12-29
+
+### Added
+- **Market insight** on the chart page: a short comment under the price (change over a month and a year against the market, latest results against expectations, next results date). **More** adds the latest company event, the analyst target, the next ex-dividend date, the biggest day of the month and recent headlines. Built from free Yahoo Finance and Google News data, without AI or a key. Switch it off in Customize > General > Parts of the screen.
+
+## 2.19.0 - 2026-12-28
+
+### Changed
+- Pressing something on an open page (period, candle size, group, another symbol) keeps the page on screen and updates it when the new figures arrive, instead of blanking it.
+- Desktop: price, change over the period, with dividends and day change sit in labelled columns under the company name.
+- Chart period and candle size are two dropdown menus instead of rows of buttons.
+- The change over the chosen period is larger: the percentage with an arrow, then the amount.
+- The event buttons left the chart page. The marks are still available in Customize > Events on the price chart, and stay on for anyone who had enabled them.
+
 ## 2.18.0 - 2026-12-28
 
 ### Added

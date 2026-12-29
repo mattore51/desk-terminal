@@ -155,7 +155,7 @@ const OPTIONAL = ['Futures', 'US indices', 'Europe & Asia', 'Rates & FX'];
 const DEFAULTS = { quoteLayout: 1, phonePrices: true, home: 'PORT', tz: NEWYORK, clocks: [HERE_TZ], menu: [], menuOff: [], panels: [...FAST], panelsOff: [...OPTIONAL], rows: {}, rowsOff: [], tape: true, board: true, news: true, appTabs: ['PORT', 'NEWS', 'GP', 'HEAT'], tabs: ['PORT', 'PIE', 'NEWS'], newsOff: [], newsSeen: [], newsPlan: 0,
   panelsOn: [], swap: false, boardW: 318, newsW: 350, greeting: 'Welcome', trader: 'Trader', boardPeriod: '1D', wallSymbols: [], wallCols: 'auto', mini: 'line', miniGroups: {}, qname: 'name', qspark: true, qprice: true, qpct: true,
   newsTopic: 'All', newsSource: true, newsTags: true, newsSize: 'normal', widgetNews: 'All', widgetText: 'normal',
-  tapeMode: 'panels', tapeSets: [], tapeOff: [], tapeOwn: [], tapeSpeed: 'normal', tapePrice: true, tapePct: true, colours: 'blue', qsub: 'other', names: {}, awayAfter: '30', dividendTax: '0', peek: true, hideAmounts: false, ruleDrop: '60', volOff: [], keepVol: true, marks: [] };
+  tapeMode: 'panels', tapeSets: [], tapeOff: [], tapeOwn: [], tapeSpeed: 'normal', tapePrice: true, tapePct: true, colours: 'blue', qsub: 'other', names: {}, awayAfter: '30', dividendTax: '0', peek: true, hideAmounts: false, ruleDrop: '60', volOff: [], keepVol: true, marks: [], insight: true };
 // The line below the all-time high that each person chooses; 60% until they change it.
 const ruleDrop = () => { const n = Number(String(prefs.ruleDrop).replace(',', '.')); return n >= 1 && n <= 99 ? n : 60; };
 const ruleName = () => `−${ruleDrop()}%`;
@@ -257,14 +257,19 @@ async function render(quiet) {
   document.title = (f.sym ? code(state.symbol) + ' ' : '') + f.name + ' | Desk Terminal';
   document.querySelectorAll('nav button, #gear').forEach(b => b.dataset.fn === state.fn ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
   paintTabs(); if (board) paintBoard();
-  if (!quiet) { heatCells.clear(); dropChart(); dropWall(); folio = null; follow(f.sym ? [state.symbol] : []); view.innerHTML = wait(f.wait || 'Loading ' + f.name.toLowerCase()); view.scrollTop = 0; }
+  // Pressing something on the page that is already open keeps it on screen until the new figures arrive.
+  const where = [state.fn, state.symbol, state.query].join('|'), moved = view.dataset.where !== where;
+  const kept = !quiet && view.dataset.page === state.fn;
+  if (!quiet) { view.dataset.page = state.fn; view.dataset.where = where; view.classList.toggle('busy', kept); }
+  if (kept && moved) { active = null; refill = null; follow(f.sym ? [state.symbol] : []); view.scrollTop = 0; }
+  if (!quiet && !kept) { heatCells.clear(); dropChart(); dropWall(); folio = null; follow(f.sym ? [state.symbol] : []); view.innerHTML = wait(f.wait || 'Loading ' + f.name.toLowerCase()); view.scrollTop = 0; }
   try {
-    const alive = () => my === turn, paths = !quiet && inApp ? f.kept?.() : null, saved = paths?.map(path => store.get('kept.' + path, null));
+    const alive = () => my === turn, paths = !quiet && !kept && inApp ? f.kept?.() : null, saved = paths?.map(path => store.get('kept.' + path, null));
     if (saved?.every(Boolean)) {
       useKept = true;
       const drawn = f.run(alive);  // the page takes its reader before its first pause
       useKept = false;
-      try { await drawn; } catch { paths.forEach(path => store.set('kept.' + path, null)); if (alive()) render(); return; }
+      try { await drawn; } catch { paths.forEach(path => store.set('kept.' + path, null)); if (alive()) { delete view.dataset.page; render(); } return; }
       if (!alive()) return;
       const when = clockTime(Math.min(...saved.map(k => k.at)));
       view.insertAdjacentHTML('afterbegin', `<p class="note saved" role="status">Saved ${when}. Updating…</p>`);
@@ -272,6 +277,7 @@ async function render(quiet) {
       return;
     }
     await f.run(alive, quiet);
+    if (my === turn) view.classList.remove('busy');
     if (my === 1 && turn === my) {
       unveil('page', view, '.top, tbody tr, .stories .story, #wall section>button, #heat button, #heat .sec',
         ':scope > td:not(:has(button[data-edit])), :scope > b, :scope > i, :scope > span, :scope > div > h1, :scope > div > p, :scope > .price > *');
@@ -279,6 +285,7 @@ async function render(quiet) {
   }
   catch (e) {
     if (my !== turn || quiet) return;
+    view.classList.remove('busy'); delete view.dataset.page;
     dropChart();
     if (e.status === 428) return askContact(e.message);
     view.innerHTML = `<h1>${esc(f.sym ? state.symbol : f.name)}</h1><p class="empty">${esc(e.message)}</p><div><button class="btn" id="retry">Try again</button></div>`;
@@ -290,7 +297,10 @@ function dropChart() { active = null; if (chart) { chart.remove(); chart = null;
 const chg = q => `${signed(q.change, Math.abs(q.price) < 10 ? 3 : 2)} (${pct(q.pct)})`;
 // The price change over the period picked on the chart, measured from the close before it.
 const sinceQuote = (price, base) => ({ price, change: price - base, pct: (price / base - 1) * 100 });
-const periodChange = (price, p) => `${chg(sinceQuote(price, p.base))} <span class="dim">${p.range}, since ${day(p.since)}</span>`;
+const periodChange = (price, p) => {
+  const q = sinceQuote(price, p.base);
+  return `<span class="fig"><b class="move">${q.pct > 0 ? '▲ ' : q.pct < 0 ? '▼ ' : ''}${fmt(Math.abs(q.pct))}%</b><span>${signed(q.change, Math.abs(q.price) < 10 ? 3 : 2)}</span></span> <span class="dim">${PERIODS[p.range]}, since ${day(p.since)}</span>`;
+};
 const totalChange = (price, p) => `<span class="dim">With dividends</span> <span class="${tone(price + p.dividends - p.base)}">${pct(((price + p.dividends) / p.base - 1) * 100)}</span>`;
 const peekButton = s => prefs.peek ? `<button class="btn peek" data-peek="${esc(s)}" aria-expanded="false" aria-controls="peek">Details ▾</button>` : '';
 async function heading(extra = '', period = null) {
@@ -387,6 +397,27 @@ function eventLayer(d, box) {
   return bars => { d.bars = bars; if (found.items.length) draw(); };
 }
 
+// ---------- market insight
+const insights = new Map();  // symbol: what was last shown, so that changing period does not blank it
+let insightOpen = false;
+function insightBody(d) {
+  const item = n => `<li>${n.url ? `<a href="${link(n.url)}" target="_blank" rel="noopener noreferrer">${esc(n.title)}</a>` : esc(n.title)}<small><span class="src">${esc(n.source)}</span>, ${ago(n.time)}</small></li>`;
+  const move = d.move ? `<p><b>Biggest day of the month:</b> <span class="${tone(d.move.pct)}">${pct(d.move.pct)}</span> on ${day(d.move.day)}.${d.move.items.length ? ' Headlines around that day:' : ' No headline found around that day.'}</p>${d.move.items.length ? `<ul>${d.move.items.map(item).join('')}</ul>` : ''}` : '';
+  const more = (d.event ? `<p><b>Company event, ${day(d.event.date)}:</b> ${esc(d.event.title)}</p>` : '') + d.facts.map(f => `<p>${esc(f)}</p>`).join('') + move
+    + (d.items.length ? `<p><b>Recent headlines</b></p><ul>${d.items.map(item).join('')}</ul>` : '');
+  const lead = d.summary.join(' ') || (d.event ? d.event.title : d.items[0]?.title);
+  if (!lead) return '';
+  return `<p><b class="tag">Market insight</b> ${esc(lead)}${more ? ` <button class="linkish" data-insight="1" aria-expanded="${insightOpen}">${insightOpen ? 'Less' : 'More'}</button>` : ''}</p>`
+    + (more ? `<div class="more" ${insightOpen ? '' : 'hidden'}>${more}<p class="note">Put together from free data (Yahoo Finance and Google News), not written by AI. A headline near a price move does not prove it caused it.</p></div>` : '');
+}
+function showInsight() {
+  const box = $('#insight'), s = state.symbol;
+  if (!box) return;
+  const paint = d => { if ($('#insight') === box && state.symbol === s) { box.innerHTML = insightBody(d); box.hidden = !box.innerHTML; } };
+  if (insights.has(s)) paint(insights.get(s));
+  api('insight/' + encodeURIComponent(s)).then(d => { if (JSON.stringify(d) !== JSON.stringify(insights.get(s))) { insights.set(s, d); paint(d); } }, () => {});
+}
+
 // ---------- chart
 let range = store.get('range2', 'LIVE');
 let size = store.get('candle', 'auto');  // the length of one candle, chosen by hand or by the terminal
@@ -397,6 +428,7 @@ const FITS = {  // the sizes that the data source has for each period, the same 
 };
 const NORMAL = { LIVE: '1m', '1D': '5m', '5D': '15m', '1M': '1h' };  // what Auto means, one day elsewhere
 const RANGES = { 'LIVE': 0, '1D': 0, '5D': 0, '1M': 31, '6M': 182, 'YTD': -1, '1Y': 365, '5Y': 1826, 'MAX': 99999 };
+const PERIODS = { LIVE: 'Live', '1D': '1 day', '5D': '5 days', '1M': '1 month', '6M': '6 months', YTD: 'Year to date', '1Y': '1 year', '5Y': '5 years', MAX: 'All history' };
 let refill = null;
 const chartUrl = () => `chart/${encodeURIComponent(state.symbol)}?range=${range}&candle=${size}&tz=${encodeURIComponent(prefs.tz)}`;
 function pickRange(r) { range = r; if (size !== 'auto' && !FITS[r].includes(size)) size = 'auto'; store.set('range2', range); store.set('candle', size); }
@@ -415,11 +447,11 @@ async function showChart(alive, quiet) {
   if (!alive()) return;
   dropChart(); refill = null;
   const unit = { '1w': 'week', '1mo': 'month' }[d.size] || 'day';
-  const bar = `<div class="bar" role="group" aria-label="Time range">${Object.keys(RANGES).map(r => `<button class="btn" data-range="${r}" aria-pressed="${r === range}">${r}</button>`).join('')}</div>
-    <div class="bar sizes" role="group" aria-label="Candle size"><span class="dim">Candle</span>${Object.entries(SIZES).map(([k, n]) => `<button class="btn ${k === 'auto' || FITS[range].includes(k) ? '' : 'far'}" data-size="${k}" aria-pressed="${k === size}"${k === 'auto' || FITS[range].includes(k) ? '' : ' title="Changes the period too"'}>${n}</button>`).join('')}</div>
-    <div class="bar sizes" role="group" aria-label="Events on the chart"><span class="dim">Events</span>${markButtons()}</div>`;
+  const pick = (name, label, options, chosen) => `<label>${label}<select data-pick="${name}">${options.map(([k, n]) => `<option value="${k}"${k === chosen ? ' selected' : ''}>${n}</option>`).join('')}</select></label>`;
+  const bar = `<div class="bar chartTools">${pick('range', 'Period', Object.entries(PERIODS), range)}${pick('size', 'Candle', Object.entries(SIZES).map(([k, n]) => [k, k === 'auto' || FITS[range].includes(k) ? n : `${n} (changes period)`]), size)}</div>`;
   if (d instanceof Error) { view.innerHTML = head + bar + `<p class="empty">${esc(d.message)}</p>`; return; }
-  view.innerHTML = head + bar + '<div id="chart"></div>' + (prefs.marks.length ? '<div id="events"></div>' : '') + (d.intraday ? `<p class="note">One candle is ${SIZES[size === 'auto' ? NORMAL[range] : size]}. ${range === 'LIVE' ? 'Includes trading before and after hours. The last candle moves with every price. ' : ''}Times are ${zoneName()}.</p>`
+  const about = prefs.insight ? '<aside id="insight" aria-label="Market insight" hidden></aside>' : '';
+  view.innerHTML = head + about + bar + '<div id="chart"></div>' + (prefs.marks.length ? '<div id="events"></div>' : '') + (d.intraday ? `<p class="note">One candle is ${SIZES[size === 'auto' ? NORMAL[range] : size]}. ${range === 'LIVE' ? 'Includes trading before and after hours. The last candle moves with every price. ' : ''}Times are ${zoneName()}.</p>`
     : `<p class="note"><span style="color:var(--blue)">Blue: 50-${unit} average.</span> <span style="color:#c792ea">Violet: 200-${unit} average.</span> All-time high ${px(d.ath)} on ${day(d.ath_date)}. The ${ruleName()} level is ${px(d.ath * (1 - ruleDrop() / 100))}.</p>${ruleForm()}`);
   const L = LightweightCharts;
   chart = L.createChart($('#chart'), {
@@ -457,6 +489,7 @@ async function showChart(alive, quiet) {
   } else if (range === 'LIVE' && d.step <= 120) chart.timeScale().setVisibleLogicalRange({ from: d.bars.length - 120, to: d.bars.length + 4 });
   else chart.timeScale().fitContent();
   if (prefs.marks.length) place = eventLayer({ ...d }, $('#events'));
+  showInsight();
 }
 
 // ---------- live prices
@@ -828,7 +861,7 @@ function donut(id, title, rows, total, max = 11) {
     <ul>${list.map((s, i) => `<li data-row="${id}-${i}" data-name="${esc(s.name)}" data-share="${fmt(s.value / total * 100, 1)}%"><${s.pick && (id === 'sector' || id === 'country') ? `button data-xpick="${id}|${esc(s.name)}"` : 'span'}><i style="background:${s.color}"></i><b>${esc(s.name)}</b><em>${fmt(s.value / total * 100, 1)}%</em><u>${eur(s.value)}</u></${s.pick && (id === 'sector' || id === 'country') ? 'button' : 'span'}></li>`).join('')}</ul></div></section>`;
 }
 async function showBreakdown(alive) {
-  view.innerHTML = wait('Opening every fund to see what it holds');
+  if (!view.classList.contains('busy')) view.innerHTML = wait('Opening every fund to see what it holds');
   xr = await api('xray?platform=' + encodeURIComponent(xrPlat));
   if (!alive()) return;
   if (!xr.items.length) { view.innerHTML = '<h1>Breakdown</h1><p class="empty">Add your positions on the PORT page first.</p><div><button class="btn go" data-fn="PORT">Open the portfolio</button></div>'; return; }
@@ -1090,7 +1123,7 @@ function companyDividends(d) {
     <p class="note">Per share amounts are adjusted for splits. You must own a share before its ex-date to receive the dividend.${m ? ' ' + taxNote(m.tax) : ''}</p>`;
 }
 async function showDividends(alive, quiet) {
-  if (!quiet) view.innerHTML = '<h1>Dividends</h1>' + wait('Reading the dividends of your positions');
+  if (!quiet && !view.classList.contains('busy')) view.innerHTML = '<h1>Dividends</h1>' + wait('Reading the dividends of your positions');
   const d = await api('dividends');
   if (!alive()) return;
   divs = d;
@@ -1138,7 +1171,7 @@ async function showFilings(alive) {
   view.innerHTML = head + `<div class="scroll"><table><thead><tr><th>Date</th><th>Type</th><th>What it is</th><th>Document</th></tr></thead><tbody>${d.rows.map(r => `<tr><td>${day(r.date)}</td><td>${esc(r.form)}</td><td>${esc(r.what)}</td><td><a href="${link(r.url)}" target="_blank" rel="noopener noreferrer">Open on SEC.gov</a></td></tr>`).join('')}</tbody></table></div>`;
 }
 async function showInsiders(alive) {
-  view.innerHTML = wait('Reading insider reports from the SEC, about 20 seconds the first time');
+  if (!view.classList.contains('busy')) view.innerHTML = wait('Reading insider reports from the SEC, about 20 seconds the first time');
   const [head, d] = await Promise.all([heading(), api('insiders/' + encodeURIComponent(state.symbol))]);
   if (!alive()) return;
   const sum = c => d.rows.filter(r => r.code === c).reduce((a, r) => a + (r.value || 0), 0);
@@ -1160,7 +1193,7 @@ async function showMovers(alive) {
   view.innerHTML = `<h1>Movers on the US market</h1><div class="cols">${d.map(g => `<section><h2>${g.title}</h2><table><thead><tr><th>Symbol</th><th>Company</th><th class="n">Price $</th><th class="n">Day %</th><th class="n">Volume</th></tr></thead><tbody>${g.rows.map(r => `<tr><td>${symBtn(r.symbol)}</td><td>${esc(r.name)}</td><td class="n">${px(r.price)}</td><td class="n ${tone(r.pct)}">${pct(r.pct)}</td><td class="n">${big(r.volume)}</td></tr>`).join('')}</tbody></table></section>`).join('')}</div>`;
 }
 async function showRule(alive) {
-  view.innerHTML = wait('Reading the full price history of your shares');
+  if (!view.classList.contains('busy')) view.innerHTML = wait('Reading the full price history of your shares');
   const d = await api('rule');
   if (!alive()) return;
   const ok = d.filter(r => r.price != null), no = d.filter(r => r.price == null), drop = ruleDrop(), hit = ok.filter(r => r.down <= -drop).length;
@@ -1488,7 +1521,7 @@ async function showSql() {
   };
 }
 async function showHelp() {
-  const what = { PORT: 'All your positions, cash and money market funds, with totals. Bring in a file from your bank, add purchases by hand, or try a famous example', DIV: 'Dividends received, announced and expected from your positions', SINC: 'What moved your portfolio while you were away, with currency effects and your own purchases and sales apart', SET: 'Order, hide, first page, time zone, clocks and version', HOUR: 'When the New York Stock Exchange is open or closed, day by day', PIE: 'Your whole portfolio in pie charts, with every company inside your funds', MON: 'Up to 12 charts moving at once', NEWS: 'News by topic, with search and a switch for every source', SRCH: 'Search companies, news and SEC documents for any words', HEAT: 'The US market at a glance', RULE: `How far each share is from ${ruleDrop()}% below its all-time high. You can change the percentage`, GP: 'Price chart, with candles from 1 minute to 1 month and optional marks for trades, earnings, filings and news', DES: 'What the company does and its key numbers', FA: 'Income, balance sheet and cash flow', CF: 'Official documents filed with the SEC', INS: 'Managers buying or selling their own shares', CN: 'Latest headlines about one company', MOV: 'Biggest rises and falls in the latest US session', SCR: 'Find shares by size, price, fall, growth and more', COMP: 'Several companies on one chart, side by side', HOLD: 'What Berkshire and others own, and what they bought or sold', ECO: 'Coming results and economic data', VOL: 'How nervous the markets are, and how far your shares are expected to move', IV: 'How far options expect one share or index to move, by date', ALRT: 'A sound and a notification when a price is reached', SQL: 'Query the saved data', IMPH: 'How to prepare a file from your bank, by hand or with your AI' };
+  const what = { PORT: 'All your positions, cash and money market funds, with totals. Bring in a file from your bank, add purchases by hand, or try a famous example', DIV: 'Dividends received, announced and expected from your positions', SINC: 'What moved your portfolio while you were away, with currency effects and your own purchases and sales apart', SET: 'Order, hide, first page, time zone, clocks and version', HOUR: 'When the New York Stock Exchange is open or closed, day by day', PIE: 'Your whole portfolio in pie charts, with every company inside your funds', MON: 'Up to 12 charts moving at once', NEWS: 'News by topic, with search and a switch for every source', SRCH: 'Search companies, news and SEC documents for any words', HEAT: 'The US market at a glance', RULE: `How far each share is from ${ruleDrop()}% below its all-time high. You can change the percentage`, GP: 'Price chart, with candles from 1 minute to 1 month. Marks for trades, earnings, filings and news can be switched on in Customize', DES: 'What the company does and its key numbers', FA: 'Income, balance sheet and cash flow', CF: 'Official documents filed with the SEC', INS: 'Managers buying or selling their own shares', CN: 'Latest headlines about one company', MOV: 'Biggest rises and falls in the latest US session', SCR: 'Find shares by size, price, fall, growth and more', COMP: 'Several companies on one chart, side by side', HOLD: 'What Berkshire and others own, and what they bought or sold', ECO: 'Coming results and economic data', VOL: 'How nervous the markets are, and how far your shares are expected to move', IV: 'How far options expect one share or index to move, by date', ALRT: 'A sound and a notification when a price is reached', SQL: 'Query the saved data', IMPH: 'How to prepare a file from your bank, by hand or with your AI' };
   view.innerHTML = `<h1>How to use it</h1><p class="text" style="margin:8px 0 14px">Press / to jump to the command line. Type a company name and choose it, or type a symbol and a function together, such as <b>IONQ INS</b>. For a search, start with the function: <b>SRCH solid state battery</b> or <b>COMP NVDA INTC</b>. Click any symbol to open its chart.</p>
     <table><thead><tr><th>Function</th><th>What it shows</th><th>Try it</th></tr></thead><tbody>${Object.entries(what).map(([k, t]) => `<tr><td><b>${k}</b></td><td>${t}</td><td><button class="linkish" data-go="${FN[k].sym ? 'NVDA ' : ''}${k}">${FN[k].sym ? 'NVDA ' : ''}${k}</button></td></tr>`).join('')}</tbody></table>`;
 }
@@ -1733,7 +1766,7 @@ async function showCustomize(alive) {
       <h2>Line below the all-time high</h2>${ruleForm()}<p class="note">Change it as you like: it marks on the charts and on RULE the price where a share has fallen this much from its highest.</p>
       <h2>Start and time</h2><form class="edit"><label>First page when it opens<select data-pref="home"><option value="last" ${prefs.home === 'last' ? 'selected' : ''}>The last page I used</option>${fnOpts(prefs.home)}</select></label><label>A new visit starts after<select data-pref="awayAfter">${opts(AWAY.map(([k, t]) => [k, t + ' away']), prefs.awayAfter)}</select></label><label>Time used everywhere<select data-pref="tz">${zoneOpts(prefs.tz)}</select></label>${[0, 1, 2].map(i => `<label>Extra clock ${i + 1}<select data-clock="${i}"><option value="">None</option>${zoneOpts(prefs.clocks[i])}</select></label>`).join('')}</form>
       <h2>Events on the price chart</h2><div class="bar">${markButtons()}</div><p class="note">Marks on GP for your trades, earnings results, SEC filings and news. All off at first. Filings cover US companies and need a contact email.</p>
-      <h2>Parts of the screen</h2><div class="ticks">${tick('board', 'Prices column')}${tick('news', 'News column')}${tick('tape', 'Moving ticker')}${tick('swap', 'Swap the two columns')}${tick('phonePrices', 'Open Prices first on phones')}${tick('peek', 'Details button next to names')}${tick('hideAmounts', 'Hide my amounts (the eye at the top)')}</div>
+      <h2>Parts of the screen</h2><div class="ticks">${tick('board', 'Prices column')}${tick('news', 'News column')}${tick('tape', 'Moving ticker')}${tick('swap', 'Swap the two columns')}${tick('phonePrices', 'Open Prices first on phones')}${tick('peek', 'Details button next to names')}${tick('insight', 'Market insight on the chart')}${tick('hideAmounts', 'Hide my amounts (the eye at the top)')}</div>
       <h2>Colours</h2><form class="edit"><label>Theme<select data-pref="colours">${opts([['blue', 'Blue'], ['amber', 'Amber (the old look)']], prefs.colours)}</select></label></form>
       <h2>Buttons at the bottom of the ${inApp ? 'screen' : 'phone'}</h2><form class="edit">${(inApp ? prefs.appTabs : prefs.tabs).slice(0, inApp ? 4 : 3).map((pick, i) => `<label>Button ${i + 1}<select data-tabpick="${i}">${inApp ? opts([['board', 'Prices'], ...Object.entries(FN).filter(([k]) => k !== 'PICK').map(([k, f]) => [k, f.name])], pick) : fnOpts(pick)}</select></label>`).join('')}</form>${inApp ? hint('More is always the last button.') : ''}
       <h2>Version</h2><p>Desk Terminal ${esc(v.version || '')}${v.new ? `. Version ${esc(v.new)} is ready.` : v.online ? ', up to date.' : '. GitHub is private or not reachable: new versions arrive directly in the program folder.'}</p>${v.note ? `<p class="note">${esc(v.note)}</p>` : ''}${v.new ? `<p style="padding-top:8px">${v.can_restart ? '<button class="btn go" data-update="1">Update and reopen</button>' : 'Close and reopen Desk Terminal to install it.'}</p>` : ''}<p class="note">An update never changes your portfolio or what you choose here.</p>
@@ -1876,8 +1909,10 @@ document.addEventListener('keydown', e => { if (e.key === '/' && !/INPUT|TEXTARE
 document.addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
   if (d.peek) return togglePeek(b);
+  if (d.insight) { insightOpen = !insightOpen; $('#insight .more').hidden = !insightOpen; b.textContent = insightOpen ? 'Less' : 'More'; b.setAttribute('aria-expanded', insightOpen); return; }
   if (d.resetWidth && state.fn === 'SET') { setWidth(d.resetWidth, DEFAULTS[d.resetWidth+'W']); return; }
-  if (d.mark) { flip(prefs.marks, d.mark); savePrefs(); const y = view.scrollTop; await render(state.fn !== 'GP'); view.scrollTop = y; return; }
+  if (d.span || d.group) b.parentElement.querySelectorAll('[aria-pressed]').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+  if (d.mark) { flip(prefs.marks, d.mark); savePrefs(); const y = view.scrollTop; await render(true); view.scrollTop = y; return; }
   if (d.optional) {
     flip(prefs.panelsOff,d.optional);
     layoutChanged('panels');
@@ -1918,8 +1953,6 @@ document.addEventListener('click', async e => {
   else if (d.copyprompt) copyPrompt();
   else if (d.restore) { if (confirm('Swap the present portfolio and watchlist with the last saved copy? The present one is saved in its place.')) { await api('portfolio/restore', {}); held = new Set(); await loadBoard(); await render(); loadNews(); } }
   else if (d.setTab) { setTab = d.setTab; pane = ''; if (setTab === 'news') sources = (await api('ui').catch(() => ({ sources }))).sources; go('SET'); }
-  else if (d.range) { pickRange(d.range); render(); }
-  else if (d.size) { pickSize(d.size); render(); }
   else if (d.exyears) {
     store.set('exyears', +d.exyears);
     const on = !$('#demo').hidden && exampleOn;
@@ -1963,6 +1996,11 @@ document.addEventListener('click', async e => {
 
 document.addEventListener('submit', e => { if (e.target.classList.contains('ruleForm')) e.preventDefault(); });  // Enter saves through the change event
 document.addEventListener('submit', e => { const f = e.target.dataset?.find; if (f) { e.preventDefault(); go(f, state.symbol, e.target.q.value.trim()); } });
+document.addEventListener('change', async e => {
+  const name = e.target.dataset?.pick; if (!name) return;
+  (name === 'range' ? pickRange : pickSize)(e.target.value);
+  await render(); $(`[data-pick="${name}"]`)?.focus({ preventScroll: true });  // the keyboard stays on the same menu
+});
 document.addEventListener('change', e => { const k = e.target.dataset?.sec; if (k) { sec[k] = k === 'days' ? +e.target.value : e.target.value; secPart(() => state.fn === 'SRCH', state.query); } });
 
 document.addEventListener('change', async e => {
