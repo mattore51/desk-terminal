@@ -141,14 +141,14 @@ const OPTIONAL = ['Futures', 'US indices', 'Europe & Asia', 'Rates & FX'];
 const DEFAULTS = { quoteLayout: 1, phonePrices: true, home: 'PORT', tz: NEWYORK, clocks: [HERE_TZ], menu: [], menuOff: [], panels: [...FAST], panelsOff: [...OPTIONAL], rows: {}, rowsOff: [], tape: true, board: true, news: true, tabs: ['PORT', 'PIE', 'NEWS'], newsOff: [], newsSeen: [], newsPlan: 0,
   panelsOn: [], swap: false, boardW: 318, newsW: 350, greeting: 'Welcome', trader: 'Trader', boardPeriod: '1D', wallSymbols: [], wallCols: 'auto', mini: 'line', miniGroups: {}, qname: 'name', qspark: true, qprice: true, qpct: true,
   newsTopic: 'All', newsSource: true, newsTags: true, newsSize: 'normal',
-  tapeMode: 'panels', tapeSets: [], tapeOff: [], tapeOwn: [], tapeSpeed: 'normal', tapePrice: true, tapePct: true, colours: 'blue', qsub: 'other', names: {}, awayAfter: '30', dividendTax: '0', peek: true, hideAmounts: false, ruleDrop: '60', volOff: [], keepVol: true, marks: [], insight: true };
+  tapeMode: 'panels', tapeSets: [], tapeOff: [], tapeOwn: [], tapeSpeed: 'normal', tapePrice: true, tapePct: true, colours: 'blue', qsub: 'other', names: {}, awayAfter: '30', dividendTax: '0', peek: true, hideAmounts: false, ruleDrop: '60', volOff: [], keepVol: true, marks: [], insight: true, indicators: structuredClone(STANDARD_INDICATORS) };
 // The line below the all-time high that each person chooses; 60% until they change it.
 const ruleDrop = () => { const n = Number(String(prefs.ruleDrop).replace(',', '.')); return n >= 1 && n <= 99 ? n : 60; };
 const ruleName = () => `−${ruleDrop()}%`;
 const ruleForm = () => `<form class="edit ruleForm"><label>Your line: % below the all-time high<input data-pref="ruleDrop" inputmode="decimal" size="4" value="${ruleDrop()}"></label></form>`;
 const MINE = 'My portfolio';  // a panel that stays off until it is switched on
 let prefs = { ...DEFAULTS, ...store.get('prefs', {}) }, sources = [], sourceGroups = {}, topics = ['Markets'];
-const takePrefs = d => { const p = d.prefs || {}; for (const k in DEFAULTS) prefs[k] = p[k] != null && typeof p[k] === typeof DEFAULTS[k] && Array.isArray(p[k]) === Array.isArray(DEFAULTS[k]) ? p[k] : structuredClone(DEFAULTS[k]); try { new Date().toLocaleString('en-GB', { timeZone: prefs.tz }); } catch { prefs.tz = NEWYORK; } sources = d.sources; sourceGroups = d.groups;
+const takePrefs = d => { const p = d.prefs || {}; for (const k in DEFAULTS) prefs[k] = p[k] != null && typeof p[k] === typeof DEFAULTS[k] && Array.isArray(p[k]) === Array.isArray(DEFAULTS[k]) ? p[k] : structuredClone(DEFAULTS[k]); prefs.indicators = cleanIndicators(prefs.indicators); try { new Date().toLocaleString('en-GB', { timeZone: prefs.tz }); } catch { prefs.tz = NEWYORK; } sources = d.sources; sourceGroups = d.groups;
   // Only the main news is on at the start. Sources that arrive later follow the same rule and never touch the choices already made.
   const fresh_ = sources.filter(x => !prefs.newsPlan || !prefs.newsSeen.includes(x.id));
   prefs.newsOff = [...new Set([...prefs.newsOff.filter(id => sources.some(x => x.id === id)), ...fresh_.filter(x => x.group !== 'main').map(x => x.id)])];
@@ -260,7 +260,7 @@ async function render(quiet) {
     $('#retry').onclick = () => render();
   }
 }
-function dropChart() { active = null; if (chart) { chart.remove(); chart = null; } }
+function dropChart() { active = null; redrawIndicators = null; if (chart) { chart.remove(); chart = null; } }
 
 const chg = q => `${signed(q.change, Math.abs(q.price) < 10 ? 3 : 2)} (${pct(q.pct)})`;
 // The price change over the period picked on the chart, measured from the close before it.
@@ -386,6 +386,107 @@ function showInsight() {
   api('insight/' + encodeURIComponent(s)).then(d => { if (JSON.stringify(d) !== JSON.stringify(insights.get(s))) { insights.set(s, d); paint(d); } }, () => {});
 }
 
+// ---------- indicators on the chart
+const TRADINGVIEW = 'Charts by TradingView Lightweight Charts™, © TradingView, Inc. <a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer" style="color:var(--accent)">tradingview.com</a>';
+let redrawIndicators = null;
+const indicatorsButton = () => `Indicators (${prefs.indicators.length}) ${indicatorsOpen ? '▴' : '▾'}`;
+function indicatorPanel() {
+  const rows = prefs.indicators.map((x, i) => {
+    const k = INDICATORS[x.t];
+    const number = ([key, label, , min, max, step]) => `<label>${label}<input type="number" data-ind="${i}" data-key="${key}" value="${x[key]}" min="${min}" max="${max}" step="${step}"></label>`;
+    const colour = (key, label) => `<label>${label}<input type="color" data-ind="${i}" data-key="${key}" value="${x[key]}"></label>`;
+    return `<details${i === indicatorEdited ? ' open' : ''} data-indbox="${i}"><summary>${k.color ? `<span style="color:${x.color}">■</span> ` : ''}${indicatorLabel(x)}</summary><div>${k.fields.map(number).join('')}${k.color ? colour('color', x.t === 'macd' ? 'MACD line' : 'Colour') : ''}${k.color2 ? colour('color2', 'Signal line') : ''}${k.color ? `<label>Thickness<select data-ind="${i}" data-key="width">${[1, 2, 3, 4].map(n => `<option${n === x.width ? ' selected' : ''}>${n}</option>`).join('')}</select></label>` : ''}${k.intradayOnly || x.t === 'volume' ? '' : `<label class="tick"><input type="checkbox" data-ind="${i}" data-key="short"${x.long ? '' : ' checked'}>On minute and hour candles</label>`}<button class="btn" data-indremove="${i}">Remove</button></div></details>`;
+  }).join('');
+  const free = Object.entries(INDICATORS).filter(([t, k]) => !k.single || !prefs.indicators.some(x => x.t === t));
+  return `${rows}<div class="bar"><label>Add<select data-indadd="1"><option value="">Choose an indicator</option>${free.map(([t, k]) => `<option value="${t}">${k.name}</option>`).join('')}</select></label><button class="btn" data-indreset="1">Back to the standard chart</button></div>`;
+}
+function changeIndicators(list, repaint) {
+  prefs.indicators = cleanIndicators(list); savePrefs(); redrawIndicators?.();
+  if (repaint && $('#indicators')) { $('#indicators').innerHTML = indicatorPanel(); $('[data-indopen]').textContent = indicatorsButton(); }
+}
+// One set of settings open at a time, so that the chart stays in sight.
+document.addEventListener('toggle', e => {
+  const box = e.target; if (box.dataset?.indbox === undefined) return;
+  if (box.open) { indicatorEdited = +box.dataset.indbox; document.querySelectorAll('[data-indbox]').forEach(x => { if (x !== box) x.open = false; }); }
+  else if (indicatorEdited === +box.dataset.indbox) indicatorEdited = -1;
+}, true);
+// Draws the chosen indicators under and over the candles, and keeps them in step with the last one.
+function indicatorLayer(price, d) {
+  const L = LightweightCharts, on = chart, intraday = d.intraday;
+  let bars = d.bars.slice(), before = [], asked = false, drawn = [], waiting = 0;
+  const points = () => {
+    const all = before.filter(b => b[0] < bars[0][0]).concat(bars), skip = all.length - bars.length;
+    return drawn.map(({ x, series }) => {
+      if (x.t === 'volume') return [bars.map(b => ({ time: b[0], value: b[5] || 0, color: b[4] >= b[1] ? '#3ecf7a55' : '#ff625755' }))];
+      return INDICATORS[x.t].calc(all, x).map((line, n) => {
+        const out = [];
+        for (let i = skip; i < all.length; i++) if (line[i] != null) out.push(x.t === 'macd' && n === 2 ? { time: all[i][0], value: line[i], color: line[i] >= 0 ? '#3ecf7a88' : '#ff625788' } : { time: all[i][0], value: line[i] });
+        return out;
+      }).slice(0, series.length);
+    });
+  };
+  const fill = () => points().forEach((lines, i) => lines.forEach((l, n) => drawn[i].series[n].setData(l)));
+  const draw = () => {
+    if (chart !== on) return;
+    const view = on.timeScale().getVisibleLogicalRange();
+    for (const { series } of drawn) series.forEach(s => on.removeSeries(s));
+    while (on.panes().length > 1) on.removePane(on.panes().length - 1);
+    const list = prefs.indicators.filter(x => indicatorShows(x, intraday));
+    const volume = list.some(x => x.t === 'volume');
+    price.priceScale().applyOptions({ scaleMargins: { top: .06, bottom: volume ? .22 : .06 } });
+    let pane = 0;
+    const titles = [];
+    drawn = list.map(x => {
+      const k = INDICATORS[x.t];
+      if (x.t === 'volume') {
+        const v = on.addSeries(L.HistogramSeries, { priceScaleId: 'vol', priceFormat: { type: 'volume' }, lastValueVisible: false, priceLineVisible: false });
+        v.priceScale().applyOptions({ scaleMargins: { top: .84, bottom: 0 } });
+        return { x, series: [v] };
+      }
+      const at = k.pane ? ++pane : 0;
+      const line = (color, more) => on.addSeries(L.LineSeries, { color, lineWidth: x.width, lastValueVisible: !!k.pane, priceLineVisible: false, crosshairMarkerVisible: false, ...more }, at);
+      let series;
+      if (x.t === 'bb') series = [line(x.color), line(x.color, { lineStyle: 2 }), line(x.color)];
+      else if (x.t === 'macd') series = [line(x.color), line(x.color2), on.addSeries(L.HistogramSeries, { lastValueVisible: false, priceLineVisible: false }, at)];
+      else series = [line(x.color)];
+      if (x.t === 'rsi') for (const at2 of [x.upper, x.lower]) series[0].createPriceLine({ price: at2, color: '#6b7a93', lineWidth: 1, lineStyle: 2, axisLabelVisible: false });
+      if (k.pane) titles.push(indicatorLabel(x));
+      return { x, series };
+    });
+    fill();
+    on.panes().forEach((p, i) => {
+      p.setStretchFactor(i ? 1 : 3);
+      if (i) L.createTextWatermark(p, { horzAlign: 'left', vertAlign: 'top', lines: [{ text: titles[i - 1], color: '#9aa9c0', fontSize: 12 }] });
+    });
+    $('#chart').style.minHeight = pane ? `${320 + pane * 130}px` : '';
+    if (view) on.timeScale().setVisibleLogicalRange(view);
+    const named = list.filter(x => x.t !== 'volume' && !INDICATORS[x.t].pane);
+    $('#legend').innerHTML = named.map(x => `<span style="color:${x.color}">■ ${indicatorLabel(x)}</span>`).join(' &nbsp; ');
+    // A long average needs candles from before the period shown.
+    if (intraday && !asked && list.some(x => INDICATORS[x.t].calc)) {
+      asked = true;
+      api(chartUrl() + '&warm=1').then(x => { if (chart === on && x.before) { before = x.before; fill(); } }).catch(() => { asked = false; });
+    }
+  };
+  redrawIndicators = draw;
+  draw();
+  return {
+    set(next) { bars = next.slice(); fill(); },
+    tick(bar) {
+      const last = bars.at(-1);
+      if (bar[0] === last[0]) bars[bars.length - 1] = [...bar.slice(0, 6), last[6]];
+      else if (bar[0] > last[0]) bars.push([...bar.slice(0, 6), last[6]]);
+      else return;
+      // Prices can arrive many times a second: work them out twice a second at most.
+      waiting ||= setTimeout(() => {
+        waiting = 0;
+        if (chart !== on) return;
+        points().forEach((lines, i) => lines.forEach((l, n) => { if (l.length) drawn[i].series[n].update(l.at(-1)); }));
+      }, 500);
+    },
+  };
+}
+
 // ---------- chart
 let range = store.get('range2', 'LIVE');
 let size = store.get('candle', 'auto');  // the length of one candle, chosen by hand or by the terminal
@@ -399,6 +500,7 @@ const RANGES = { 'LIVE': 0, '1D': 0, '5D': 0, '1M': 31, '6M': 182, 'YTD': -1, '1
 const PERIODS = { LIVE: 'Live', '1D': '1 day', '5D': '5 days', '1M': '1 month', '6M': '6 months', YTD: 'Year to date', '1Y': '1 year', '5Y': '5 years', MAX: 'All history' };
 let refill = null;
 const chartUrl = () => `chart/${encodeURIComponent(state.symbol)}?range=${range}&candle=${size}&tz=${encodeURIComponent(prefs.tz)}`;
+let indicatorsOpen = false, indicatorEdited = -1;  // the list, and the one whose settings are shown
 function pickRange(r) { range = r; if (size !== 'auto' && !FITS[r].includes(size)) size = 'auto'; store.set('range2', range); store.set('candle', size); }
 function pickSize(x) {  // a size that does not fit moves to the closest period that has it
   size = x;
@@ -414,13 +516,12 @@ async function showChart(alive, quiet) {
   const [head, d] = await Promise.all([heading('', data.then(x => ({ ...x, range: shown }))), data]);
   if (!alive()) return;
   dropChart(); refill = null;
-  const unit = { '1w': 'week', '1mo': 'month' }[d.size] || 'day';
   const pick = (name, label, options, chosen) => `<label>${label}<select data-pick="${name}">${options.map(([k, n]) => `<option value="${k}"${k === chosen ? ' selected' : ''}>${n}</option>`).join('')}</select></label>`;
-  const bar = `<div class="bar chartTools">${pick('range', 'Period', Object.entries(PERIODS), range)}${pick('size', 'Candle', Object.entries(SIZES).map(([k, n]) => [k, k === 'auto' || FITS[range].includes(k) ? n : `${n} (changes period)`]), size)}</div>`;
+  const bar = `<div class="bar chartTools">${pick('range', 'Period', Object.entries(PERIODS), range)}${pick('size', 'Candle', Object.entries(SIZES).map(([k, n]) => [k, k === 'auto' || FITS[range].includes(k) ? n : `${n} (changes period)`]), size)}<button class="btn" data-indopen="1" aria-expanded="${indicatorsOpen}" aria-controls="indicators">${indicatorsButton()}</button></div>`;
   if (d instanceof Error) { view.innerHTML = head + bar + `<p class="empty">${esc(d.message)}</p>`; return; }
   const about = prefs.insight ? '<aside id="insight" aria-label="Market insight" hidden></aside>' : '';
-  view.innerHTML = head + about + bar + '<div id="chart"></div>' + (prefs.marks.length ? '<div id="events"></div>' : '') + (d.intraday ? `<p class="note">One candle is ${SIZES[size === 'auto' ? NORMAL[range] : size]}. ${range === 'LIVE' ? 'Includes trading before and after hours. The last candle moves with every price. ' : ''}Times are ${zoneName()}.</p>`
-    : `<p class="note"><span style="color:var(--blue)">Blue: 50-${unit} average.</span> <span style="color:#c792ea">Violet: 200-${unit} average.</span> All-time high ${px(d.ath)} on ${day(d.ath_date)}. The ${ruleName()} level is ${px(d.ath * (1 - ruleDrop() / 100))}.</p>${ruleForm()}`);
+  view.innerHTML = head + about + bar + `<div id="indicators" ${indicatorsOpen ? '' : 'hidden'}>${indicatorPanel()}</div><div id="chart"></div><p class="note" id="legend"></p>` + (prefs.marks.length ? '<div id="events"></div>' : '') + (d.intraday ? `<p class="note">One candle is ${SIZES[size === 'auto' ? NORMAL[range] : size]}. ${range === 'LIVE' ? 'Includes trading before and after hours. The last candle moves with every price. ' : ''}Times are ${zoneName()}.</p>`
+    : `<p class="note">All-time high ${px(d.ath)} on ${day(d.ath_date)}. The ${ruleName()} level is ${px(d.ath * (1 - ruleDrop() / 100))}.</p>${ruleForm()}`) + `<p class="note">${TRADINGVIEW}</p>`;
   const L = LightweightCharts;
   chart = L.createChart($('#chart'), {
     ...LOOK, autoSize: true,
@@ -429,26 +530,17 @@ async function showChart(alive, quiet) {
   const last = d.bars.at(-1)[4], prec = last < 1 ? 4 : last < 10 ? 3 : 2;
   const c = chart.addSeries(L.CandlestickSeries, { upColor: '#3ecf7a', downColor: '#ff6257', borderVisible: false, wickUpColor: '#3ecf7a', wickDownColor: '#ff6257', priceFormat: { type: 'price', precision: prec, minMove: 10 ** -prec } });
   c.setData(d.bars.map(candle));
-  c.priceScale().applyOptions({ scaleMargins: { top: .06, bottom: .22 } });
-  const v = chart.addSeries(L.HistogramSeries, { priceScaleId: 'vol', priceFormat: { type: 'volume' }, lastValueVisible: false, priceLineVisible: false });
-  const vol = b => ({ time: b[0], value: b[5] || 0, color: b[4] >= b[1] ? '#3ecf7a55' : '#ff625755' });
-  v.setData(d.bars.map(vol));
-  v.priceScale().applyOptions({ scaleMargins: { top: .84, bottom: 0 } });
-  const wire = x => { active = mover(c, x.bars, { ...x, range }, candle); const t = live.get(state.symbol); if (t) active.tick(t); };
+  const layer = indicatorLayer(c, d);
+  const wire = x => { active = mover(c, x.bars, { ...x, range }, candle, layer.tick); const t = live.get(state.symbol); if (t) active.tick(t); };
   wire(d);
   const mine = turn;
   let place = null;
   if (d.intraday) refill = async () => {  // volumes and any missed minute, without losing the zoom
     const x = await api(chartUrl()).catch(() => null);
     if (!x || !chart || !x.intraday || state.fn !== 'GP' || turn < mine) return;
-    c.setData(x.bars.map(candle)); v.setData(x.bars.map(vol)); wire(x); place?.(x.bars);
+    c.setData(x.bars.map(candle)); layer.set(x.bars); wire(x); place?.(x.bars);
   };
   if (!d.intraday) {
-    for (const [n, color] of [[50, '#7ab8ff'], [200, '#c792ea']]) {
-      let sum = 0; const pts = [];
-      d.bars.forEach((b, i) => { sum += b[4]; if (i >= n) sum -= d.bars[i - n][4]; if (i >= n - 1) pts.push({ time: b[0], value: sum / n }); });
-      chart.addSeries(L.LineSeries, { color, lineWidth: 1, lastValueVisible: false, priceLineVisible: false, crosshairMarkerVisible: false }).setData(pts);
-    }
     c.createPriceLine({ price: d.ath * (1 - ruleDrop() / 100), color: '#ffa028', lineWidth: 1, lineStyle: 2, title: ruleName() });
     const back = RANGES[range], end = d.bars.at(-1)[0];
     const from = back < 0 ? end.slice(0, 4) + '-01-01' : new Date(Date.parse(end) - back * 864e5).toISOString().slice(0, 10);
@@ -564,7 +656,7 @@ const pxs = (s, v) => `<span data-px="${esc(s)}">${px(live.get(s)?.price ?? v)}<
 const pcts = (s, v) => { const p = live.get(s)?.pct ?? v; return `<span data-pct="${esc(s)}" class="${tone(p)}">${pct(p)}</span>`; };
 
 // Keeps the last candle of a chart moving with each price.
-function mover(series, bars, meta, shape) {
+function mover(series, bars, meta, shape, onBar) {
   let last = bars.at(-1).slice();
   return {
     tick(t) {
@@ -585,6 +677,7 @@ function mover(series, bars, meta, shape) {
       }
       last[2] = Math.max(last[2], t.price); last[3] = Math.min(last[3], t.price); last[4] = t.price;
       series.update(shape(last));
+      onBar?.(last);
     },
   };
 }
@@ -1700,7 +1793,7 @@ async function showCustomize(alive) {
       <h2>Parts of the screen</h2><div class="ticks">${tick('board', 'Prices column')}${tick('news', 'News column')}${tick('tape', 'Moving ticker')}${tick('swap', 'Swap the two columns')}${tick('phonePrices', 'Open Prices first on phones')}${tick('peek', 'Details button next to names')}${tick('insight', 'Market insight on the chart')}${tick('hideAmounts', 'Hide my amounts (the eye at the top)')}</div>
       <h2>Colours</h2><form class="edit"><label>Theme<select data-pref="colours">${opts([['blue', 'Blue'], ['amber', 'Amber (the old look)']], prefs.colours)}</select></label></form>
       <h2>Buttons at the bottom of the phone</h2><form class="edit">${[0, 1, 2].map(i => `<label>Button ${i + 1}<select data-tabpick="${i}">${fnOpts(prefs.tabs[i])}</select></label>`).join('')}</form>
-      <h2>Version</h2><p>Desk Terminal ${esc(v.version || '')}${v.new ? `. Version ${esc(v.new)} is ready.` : v.online ? ', up to date.' : '. GitHub is private or not reachable: new versions arrive directly in the program folder.'}</p>${v.note ? `<p class="note">${esc(v.note)}</p>` : ''}${v.new ? `<p style="padding-top:8px">${v.can_restart ? '<button class="btn go" data-update="1">Update and reopen</button>' : 'Close and reopen Desk Terminal to install it.'}</p>` : ''}<p class="note">An update never changes your portfolio or what you choose here.</p>
+      <h2>Version</h2><p>Desk Terminal ${esc(v.version || '')}${v.new ? `. Version ${esc(v.new)} is ready.` : v.online ? ', up to date.' : '. GitHub is private or not reachable: new versions arrive directly in the program folder.'}</p>${v.note ? `<p class="note">${esc(v.note)}</p>` : ''}${v.new ? `<p style="padding-top:8px">${v.can_restart ? '<button class="btn go" data-update="1">Update and reopen</button>' : 'Close and reopen Desk Terminal to install it.'}</p>` : ''}<p class="note">An update never changes your portfolio or what you choose here.</p><p class="note">${TRADINGVIEW}</p>
       <p style="padding-top:14px"><button class="btn" data-defaults="1">Back to the original layout</button></p>`],
     menu: ['Menu', () => `<h2>Pages in the menu</h2>${hint('Drag, or use the arrows. You can also drag the buttons in the menu itself. A hidden page still opens by typing its code.')}${sorter('menu')}`],
     prices: ['Prices column', () => `<h2>Quote timing</h2>
@@ -1841,6 +1934,9 @@ document.addEventListener('click', async e => {
   if (d.insight) { insightOpen = !insightOpen; $('#insight .more').hidden = !insightOpen; b.textContent = insightOpen ? 'Less' : 'More'; b.setAttribute('aria-expanded', insightOpen); return; }
   if (d.resetWidth && state.fn === 'SET') { setWidth(d.resetWidth, DEFAULTS[d.resetWidth+'W']); return; }
   if (d.span || d.group) b.parentElement.querySelectorAll('[aria-pressed]').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+  if (d.indopen) { indicatorsOpen = !indicatorsOpen; $('#indicators').hidden = !indicatorsOpen; b.setAttribute('aria-expanded', indicatorsOpen); b.textContent = indicatorsButton(); return; }
+  if (d.indremove) { indicatorEdited = -1; return changeIndicators(prefs.indicators.filter((_, i) => i !== +d.indremove), true); }
+  if (d.indreset) { indicatorEdited = -1; return changeIndicators(structuredClone(STANDARD_INDICATORS), true); }
   if (d.mark) { flip(prefs.marks, d.mark); savePrefs(); const y = view.scrollTop; await render(true); view.scrollTop = y; return; }
   if (d.optional) {
     flip(prefs.panelsOff,d.optional);
@@ -1924,6 +2020,23 @@ document.addEventListener('click', async e => {
 
 document.addEventListener('submit', e => { if (e.target.classList.contains('ruleForm')) e.preventDefault(); });  // Enter saves through the change event
 document.addEventListener('submit', e => { const f = e.target.dataset?.find; if (f) { e.preventDefault(); go(f, state.symbol, e.target.q.value.trim()); } });
+document.addEventListener('change', e => {
+  const el = e.target, d = el.dataset || {};
+  if (d.indadd && el.value) {  // a new line starts with a colour that is not in use yet
+    const used = new Set(prefs.indicators.map(x => x.color)), kind = INDICATORS[el.value];
+    const color = kind.color && [kind.color, ...HUES].find(c => !used.has(c));
+    indicatorEdited = el.value === 'volume' ? -1 : prefs.indicators.length;
+    changeIndicators([...prefs.indicators, { t: el.value, ...(color ? { color } : {}) }], true);
+    return;
+  }
+  if (d.ind === undefined) return;
+  const list = structuredClone(prefs.indicators), x = list[+d.ind];
+  if (d.key === 'short') x.long = !el.checked; else x[d.key] = el.value;
+  changeIndicators(list);
+  const title = el.closest('details').querySelector('summary'), now = prefs.indicators[+d.ind];
+  title.innerHTML = `${now.color ? `<span style="color:${now.color}">■</span> ` : ''}${indicatorLabel(now)}`;
+  if (el.type === 'number') el.value = prefs.indicators[+d.ind][d.key];  // shows the value as it was accepted
+});
 document.addEventListener('change', async e => {
   const name = e.target.dataset?.pick; if (!name) return;
   (name === 'range' ? pickRange : pickSize)(e.target.value);

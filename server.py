@@ -806,8 +806,18 @@ def with_dividends(s, out):
     return out
 
 
+# How far back to read for the indicators of intraday candles. The source keeps 60 days of the shorter ones.
+WARM = {"1m": "8d", "2m": "1mo", "5m": "60d", "15m": "60d", "30m": "60d", "1h": "2y", "4h": "2y"}
+
+
+def intraday_bars(h, offset, scale):
+    """Time, open, high, low, close, volume and the day of the exchange, which is when the VWAP starts again."""
+    return [[int(i.timestamp()) + offset, clean(r.Open * scale), clean(r.High * scale), clean(r.Low * scale), clean(r.Close * scale), clean(r.Volume), i.toordinal()]
+            for i, r in zip(h.index, h.itertuples())]
+
+
 @app.get("/api/chart/{s}")
-def chart(s: str, range: str = "1Y", tz: str = "America/New_York", candle: str = "auto"):
+def chart(s: str, range: str = "1Y", tz: str = "America/New_York", candle: str = "auto", warm: bool = False):
     s, zone = sym(s), time_zone(tz)
     if range not in CANDLES or candle != "auto" and candle not in CANDLES[range]:
         raise HTTPException(400, "This candle size is not available for this period.")
@@ -829,10 +839,20 @@ def chart(s: str, range: str = "1Y", tz: str = "America/New_York", candle: str =
                 # The chart library prints UTC, so shift the bars to the chosen time zone.
                 offset = int(h.index[-1].to_pydatetime().astimezone(zone).utcoffset().total_seconds())
                 scale = 0.01 if yf_currency(s) == "GBp" else 1
-                bars = [[int(i.timestamp()) + offset, clean(r.Open * scale), clean(r.High * scale), clean(r.Low * scale), clean(r.Close * scale), clean(r.Volume)]
-                        for i, r in zip(h.index, h.itertuples())]
-                return {"intraday": True, "offset": offset, "step": STEPS[size], "bars": bars, "first_day": h.index[0].date()}
+                return {"intraday": True, "offset": offset, "step": STEPS[size], "bars": intraday_bars(h, offset, scale), "first_day": h.index[0].date()}
+
+            def earlier():
+                step = "1h" if size == "4h" else size
+                h = yf.Ticker(s).history(period=WARM[size], interval=step, auto_adjust=False, prepost=range == "LIVE").dropna(subset=["Close"])
+                return four_hours(h) if size == "4h" and len(h) else h
             out = dict(cached(("i", s, range, tz, size), 20, run))
+            if warm:  # candles before the period, so that an indicator has its history from the first one shown
+                try:
+                    scale = 0.01 if yf_currency(s) == "GBp" else 1
+                    rows = intraday_bars(cached(("w", s, range == "LIVE", size), 600, earlier), out["offset"], scale)
+                    out["before"] = [b for b in rows if b[0] < out["bars"][0][0]]
+                except Exception:
+                    out["before"] = []
             first_day = out.pop("first_day")
             if range not in ("LIVE", "1D"):
                 try:
