@@ -48,6 +48,8 @@ Paths below start at the repository root. The Windows launchers stay at the top 
 | `desk/live.py` | `Hub`: one Yahoo stream shared by every open page, plus fallback polling |
 | `desk/research.py` | News sources, screener, market map, large holders |
 | `updater.py` | Download, check, install and roll back versions |
+| `android/` | The Android app: the same server and pages, with stand-ins for missing libraries, and the news widget (`android/README.md`) |
+| `static/phone.js`, `static/phone.css` | The layout of the Android app only; the other layouts ignore them |
 | `windows/setup_phone.py`, `CONNECT PHONE.bat` | Publish the app inside the user's Tailscale network |
 | `INSTALL APP.bat`, `START.bat`, `windows/make_shortcut.py` | Windows installation and launchers |
 | `static/app.js`, `style.css`, `index.html` | The whole interface |
