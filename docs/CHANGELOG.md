@@ -2,7 +2,7 @@
 
 Newest first. The version number lives in `VERSION` and must be `MAJOR.MINOR.PATCH`.
 
-## 2.25.0 - 2026-12-29
+## 2.26.0 - 2026-12-29
 
 ### Added
 - **Your break-even** on `GP` and `MON`: a yellow line at the price where a share you hold gets back what it cost you in euro, at today's exchange rate, with an arrow on each day you bought or sold. It is off while your amounts are hidden, and can be switched off in "Chart view" or Customize.
