@@ -2217,6 +2217,21 @@ function layoutChanged(id) {
   if (id === 'panels' && $('#rowlists')) $('#rowlists').innerHTML = rowLists();
 }
 const rowLists = () => panels().map(p => `<details><summary>${esc(p.title)}: order and hide its symbols</summary>${p.rows.length ? sorter('row:' + p.title) : '<p class="empty">Empty for now.</p>'}</details>`).join('');
+function androidVersion(v) {
+  const build = window.DeskAndroid.stableBuild?.();
+  const version = `<h2>Version</h2><p>Desk Terminal ${esc(v.version || '')}`;
+  if (!build) return version + '</p><p class="note">This build uses manual Android updates.</p>';
+  return `${version} · Android build ${esc(build)}</p>
+    <p class="note">Desk checks GitHub daily while open and downloads updates on unmetered networks. You choose when to install.</p>
+    <div class="bar"><button class="btn go" data-check-android>Check for updates</button>
+    <button class="btn" data-backup-android>Save update backup</button></div>
+    <p class="note">Before each update Desk saves a private portfolio copy. Save a copy outside the app before uninstalling. To restore it, use Import on Portfolio.</p>`;
+}
+document.addEventListener('click', e => {
+  if (!inApp) return;
+  if (e.target.closest?.('[data-check-android]')) window.DeskAndroid.checkUpdates(true);
+  if (e.target.closest?.('[data-backup-android]')) window.DeskAndroid.exportUpdateBackup();
+});
 async function showCustomize(alive) {
   if (!board) board = await api('board?layout=true');
   const v = await api('version').catch(() => ({}));
@@ -2248,7 +2263,7 @@ async function showCustomize(alive) {
       <h2>Parts of the screen</h2><div class="ticks">${tick('board', 'Prices column')}${tick('news', 'News column')}${tick('tape', 'Moving ticker')}${inApp ? '' : tick('tucked', 'Tuck away menu and ticker')}${tick('swap', 'Swap the two columns')}${tick('phonePrices', 'Open Prices first on phones')}${tick('peek', 'Details button next to names')}${tick('insight', 'Market insight on the chart')}${tick('hideAmounts', 'Hide my amounts (the eye at the top)')}</div>
       <h2>Colours</h2><form class="edit"><label>Theme<select data-pref="colours">${opts([['gold', 'Gold and black'], ['blue', 'Blue'], ['amber', 'Amber (the old look)']], prefs.colours)}</select></label><label>Background brightness<select data-pref="bgLight">${opts([['100', 'Full'], ['75', 'High'], ['50', 'Medium'], ['25', 'Low'], ['0', 'Off (plain dark)']], prefs.bgLight)}</select></label></form>
       <h2>Buttons at the bottom of the ${inApp ? 'screen' : 'phone'}</h2><form class="edit">${(inApp ? prefs.appTabs : prefs.tabs).slice(0, inApp ? 4 : 3).map((pick, i) => `<label>Button ${i + 1}<select data-tabpick="${i}">${inApp ? opts([['board', 'Prices'], ...Object.entries(FN).filter(([k]) => k !== 'PICK').map(([k, f]) => [k, f.name])], pick) : fnOpts(pick)}</select></label>`).join('')}</form>${inApp ? hint('More is always the last button.') : ''}
-      <h2>Version</h2><p>Desk Terminal ${esc(v.version || '')}${v.new ? `. Version ${esc(v.new)} is ready.` : v.online ? ', up to date.' : '. GitHub is private or not reachable: new versions arrive directly in the program folder.'}</p>${v.note ? `<p class="note">${esc(v.note)}</p>` : ''}${v.new ? `<p style="padding-top:8px">${v.can_restart ? '<button class="btn go" data-update="1">Update and reopen</button>' : 'Close and reopen Desk Terminal to install it.'}</p>` : ''}<p class="note">An update never changes your portfolio or what you choose here.</p><p class="note">${TRADINGVIEW}</p>
+      ${inApp ? androidVersion(v) : `<h2>Version</h2><p>Desk Terminal ${esc(v.version || '')}${v.new ? `. Version ${esc(v.new)} is ready.` : v.online ? ', up to date.' : '. GitHub is private or not reachable: new versions arrive directly in the program folder.'}</p>${v.note ? `<p class="note">${esc(v.note)}</p>` : ''}${v.new ? `<p style="padding-top:8px">${v.can_restart ? '<button class="btn go" data-update="1">Update and reopen</button>' : 'Close and reopen Desk Terminal to install it.'}</p>` : ''}<p class="note">An update never changes your portfolio or what you choose here.</p>`}<p class="note">${TRADINGVIEW}</p>
       <p style="padding-top:14px"><button class="btn" data-defaults="1">Back to the original layout</button></p>`],
     menu: ['Menu', () => `<h2>Pages in the menu</h2>${inApp ? '' : `<div class="ticks">${tick('groupMenu', 'Group related pages under one button')}</div>`}${hint('Drag, or use the arrows: inside a group the pages follow this order. With grouping off you can also drag the buttons in the menu itself. A hidden page still opens by typing its code.')}${sorter('menu')}`],
     prices: ['Prices column', () => `<h2>Quote timing</h2>
@@ -2332,7 +2347,7 @@ document.addEventListener('dragstart', e => { const li = e.target.closest?.('[da
 document.addEventListener('dragover', e => { const li = e.target.closest?.('[data-drag]'); document.querySelectorAll('.over').forEach(x => x.classList.remove('over')); if (dragged && li?.dataset.drag === dragged.id) { e.preventDefault(); li.classList.add('over'); } });
 document.addEventListener('drop', e => { const li = e.target.closest?.('[data-drag]'); if (dragged && li?.dataset.drag === dragged.id) { e.preventDefault(); const all = listOf(dragged.id).all(); moveItem(dragged.id, dragged.key, all.indexOf(li.dataset.key)); } });
 document.addEventListener('dragend', () => { dragged = null; document.querySelectorAll('.over').forEach(x => x.classList.remove('over')); });
-async function checkVersion() { const v = await api('version').catch(() => null); if (v?.new && !$('#upd')) $('#bells').insertAdjacentHTML('beforeend', `<div id="upd"><b>UPDATE</b><span>Version ${esc(v.new)} is ready${v.can_restart ? '' : '. It installs when you close and reopen Desk Terminal'}.</span>${v.can_restart ? '<button data-update="1">Update and reopen</button>' : ''}<button data-later="1">Later</button></div>`); }
+async function checkVersion() { if (inApp) return window.DeskAndroid.checkUpdates?.(false); const v = await api('version').catch(() => null); if (v?.new && !$('#upd')) $('#bells').insertAdjacentHTML('beforeend', `<div id="upd"><b>UPDATE</b><span>Version ${esc(v.new)} is ready${v.can_restart ? '' : '. It installs when you close and reopen Desk Terminal'}.</span>${v.can_restart ? '<button data-update="1">Update and reopen</button>' : ''}<button data-later="1">Later</button></div>`); }
 
 // ---------- command line
 let options = [], pick = -1, timer, asked = 0;

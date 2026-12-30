@@ -1,0 +1,51 @@
+name: Android
+on:
+  pull_request:
+    paths:
+      - "android/**"
+      - ".github/workflows/android.yml"
+      - "static/**"
+      - "tests/test_update_backup.py"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.14.3"
+      - name: Run Android tests and compile unsigned stable build
+        run: gradle -p android -PdeskStable=true testDebugUnitTest assembleDebugAndroidTest assembleRelease
+      - name: Verify the stable package and its private file provider
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import json
+          import xml.etree.ElementTree as ET
+          app = Path("android/app/build")
+          suite = ET.parse(next(app.glob("test-results/testDebugUnitTest/*AndroidReleaseTest.xml"))).getroot()
+          assert suite.get("skipped") == "0"
+          output = app / "outputs/apk/release"
+          meta = json.loads((output / "output-metadata.json").read_text())
+          assert meta["applicationId"] == "io.github.mattore51.deskterminal.stable"
+          assert (output / "app-release-unsigned.apk").is_file()
+          PY

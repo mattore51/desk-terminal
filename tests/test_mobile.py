@@ -134,6 +134,20 @@ class Mobile(unittest.TestCase):
         page.locator('#functions [data-pick=GP]').tap()
         page.wait_for_selector('#pickq')
 
+    def test_android_updates_only_on_stable_build(self):
+        page = self.open_page(bridge="""{stableBuild: () => 16, actions: [],
+            checkUpdates(x) { this.actions.push(x) }, exportUpdateBackup() { this.actions.push('backup') }}""")
+        page.evaluate("go('SET')")
+        page.locator('[data-check-android]').tap()
+        page.locator('[data-backup-android]').tap()
+        page.evaluate("checkVersion()")
+        self.assertEqual(page.evaluate("DeskAndroid.actions.slice(-3)"), [True, "backup", False])
+        self.assertEqual(page.locator('[data-update]').count(), 0)
+        desktop = self.open_page(android=False, width=1280)
+        desktop.evaluate("go('SET')")
+        desktop.wait_for_selector('#welcomeForm')
+        self.assertEqual(desktop.locator('[data-check-android], [data-backup-android]').count(), 0)
+
     def test_news_wraps_tickers(self):
         page = self.open_page(width=320)
         page.evaluate("go('NEWS')")

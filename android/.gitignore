@@ -2,3 +2,8 @@ build/
 .gradle/
 local.properties
 *.keystore
+*.p12
+*.jks
+*.dpapi
+*.apk
+*.idsig
