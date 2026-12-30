@@ -2,6 +2,14 @@
 
 Newest first. The version number lives in `VERSION` and must be `MAJOR.MINOR.PATCH`.
 
+## 2.29.0 - 2026-12-30
+
+### Changed
+- **Gold and black is the new starting theme**: a dark screen with a gold ribbon of threads rising from the bottom, solid menus and side panels. If you were on Blue, the old starting theme, the app moves to Gold and black once. Blue is still in Customize > General > Theme, and stays if you pick it. Amber is not touched.
+
+### Added
+- **Background brightness** in Customize > General, from Full down to Off, for anyone who finds the background distracting.
+
 ## 2.28.2 - 2026-12-29
 
 ### Fixed

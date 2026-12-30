@@ -2,6 +2,9 @@
 
 Last updated: 2026-12-29, by Claude.
 
+## 2.29.0 (Gold and black default theme, background brightness; asked by the owner on 2026-12-29)
+`static/gold-wide.webp` and `gold-tall.webp` (rendered once from Gradient Studio: Ribbon, Thread), the last block of `static/style.css`, `paintColours` in `static/app.js`. `prefs.colours` defaults to `gold`; `prefs.goldPlan` marks that the one-time move from `blue` was done; `prefs.bgLight` is the brightness. The Android news widget still has only its blue and amber looks. The Android build needs the static files.
+
 ## 2.28.2 (drawings restored by Import export file; waits for approval)
 `read_drawings` and `replace_export` in `server.py`. The Android build needs the server change.
 Tested on Linux: unit tests, export and restore over HTTP, update from 2.28.1. Not tested: Windows, a phone, the button in a browser.
