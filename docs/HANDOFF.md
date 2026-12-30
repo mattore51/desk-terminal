@@ -2,6 +2,9 @@
 
 Last updated: 2026-12-29, by Claude.
 
+## 2.30.0 (TradingView chart as an alternative on GP; asked by the owner on 2026-12-30; waits for approval)
+`desk/tradingview.py` (which widget symbol stands for ours: only markets seen to work in the free widget), `/api/tradingview/{symbol}`, `frame-src https://s.tradingview.com` in the CSP, `prefs.chartSource` (`desk` by default), `showTradingView` in `static/app.js`. The Android build needs the new module, the server and static changes, and the one line added to `MainActivity.java`.
+
 ## 2.29.0 (Gold and black default theme, background brightness; asked by the owner on 2026-12-29)
 `static/gold-wide.webp` and `gold-tall.webp` (rendered once from Gradient Studio: Ribbon, Thread), the last block of `static/style.css`, `paintColours` in `static/app.js`. `prefs.colours` defaults to `gold`; `prefs.goldPlan` marks that the one-time move from `blue` was done; `prefs.bgLight` is the brightness. The Android news widget still has only its blue and amber looks. The Android build needs the static files.
 

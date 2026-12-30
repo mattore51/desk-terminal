@@ -158,7 +158,7 @@ const OPTIONAL = ['Futures', 'US indices', 'Europe & Asia', 'Rates & FX'];
 const DEFAULTS = { quoteLayout: 1, groupMenu: true, tucked: false, phonePrices: true, home: 'PORT', homeCards: [], homeOff: ['watch'], tz: NEWYORK, clocks: [HERE_TZ], menu: [], menuOff: [], panels: [...FAST], panelsOff: [...OPTIONAL], rows: {}, rowsOff: [], tape: true, board: true, news: true, appTabs: ['PORT', 'NEWS', 'GP', 'HEAT'], tabs: ['PORT', 'PIE', 'NEWS'], newsOff: [], newsSeen: [], newsPlan: 0,
   panelsOn: [], swap: false, boardW: 318, newsW: 350, greeting: 'Welcome', trader: 'Trader', boardPeriod: '1D', wallSymbols: [], wallCols: 'auto', mini: 'line', miniGroups: {}, qname: 'name', qspark: true, qprice: true, qpct: true,
   newsTopic: 'All', newsTagged: false, newsWords: {}, newsSource: true, newsTags: true, newsSize: 'normal', widgetNews: 'All', widgetText: 'normal', newsAlerts: false, newsAlertOff: [], newsAlertSince: 0,
-  tapeMode: 'panels', tapeSets: [], tapeOff: [], tapeOwn: [], tapeSpeed: 'normal', tapePrice: true, tapePct: true, colours: 'gold', bgLight: '100', goldPlan: 0, qsub: 'other', names: {}, awayAfter: '30', dividendTax: '0', peek: true, hideAmounts: false, ruleDrop: '60', myPosition: true, chartSize: 'large', chartNews: false, volOff: [], keepVol: true, marks: [], insight: true, indicators: structuredClone(STANDARD_INDICATORS) };
+  tapeMode: 'panels', tapeSets: [], tapeOff: [], tapeOwn: [], tapeSpeed: 'normal', tapePrice: true, tapePct: true, colours: 'gold', bgLight: '100', goldPlan: 0, qsub: 'other', names: {}, awayAfter: '30', dividendTax: '0', peek: true, hideAmounts: false, ruleDrop: '60', chartSource: 'desk', myPosition: true, chartSize: 'large', chartNews: false, volOff: [], keepVol: true, marks: [], insight: true, indicators: structuredClone(STANDARD_INDICATORS) };
 // The line below the all-time high that each person chooses; 60% until they change it.
 const ruleDrop = () => { const n = Number(String(prefs.ruleDrop).replace(',', '.')); return n >= 1 && n <= 99 ? n : 60; };
 const ruleName = () => `−${ruleDrop()}%`;
@@ -674,7 +674,9 @@ const chartUrl = () => `chart/${encodeURIComponent(state.symbol)}?range=${range}
 let indicatorsOpen = false, indicatorEdited = -1;  // the list, and the one whose settings are shown
 let chartViewOpen = false, forgetChartClicks = [];
 const CHART_SIZES = [['standard', 'Standard'], ['large', 'Large'], ['full', 'Extra tall']];
-const chartViewFields = () => `<label>Height<select data-view="chartSize">${CHART_SIZES.map(([k, n]) => `<option value="${k}"${k === prefs.chartSize ? ' selected' : ''}>${n}</option>`).join('')}</select></label><label class="tick wideOnly"><input type="checkbox" data-view="chartNews" ${prefs.chartNews ? 'checked' : ''}> News column beside the chart</label><label class="tick"><input type="checkbox" data-view="myPosition" ${prefs.myPosition ? 'checked' : ''}> My break-even line and trades</label>`;
+const CHART_SOURCES = [['desk', 'Desk Terminal'], ['tradingview', 'TradingView']];
+const sourceSwitch = () => `<div class="seg" role="group" aria-label="Which chart">${CHART_SOURCES.map(([k, n]) => `<button type="button" class="btn" data-source="${k}" aria-pressed="${prefs.chartSource === k}">${n}</button>`).join('')}</div>`;
+const chartViewFields = () => `<label>Chart<select data-view="chartSource">${CHART_SOURCES.map(([k, n]) => `<option value="${k}"${k === prefs.chartSource ? ' selected' : ''}>${n}</option>`).join('')}</select></label><label>Height<select data-view="chartSize">${CHART_SIZES.map(([k, n]) => `<option value="${k}"${k === prefs.chartSize ? ' selected' : ''}>${n}</option>`).join('')}</select></label><label class="tick wideOnly"><input type="checkbox" data-view="chartNews" ${prefs.chartNews ? 'checked' : ''}> News column beside the chart</label><label class="tick"><input type="checkbox" data-view="myPosition" ${prefs.myPosition ? 'checked' : ''}> My break-even line and trades</label>`;
 // Takes everything off the chart but keeps the chart itself on screen, so that a change does not flash.
 function clearChart() {
   active = null; redrawIndicators = null;
@@ -694,8 +696,48 @@ function pickSize(x) {  // a size that does not fit moves to the closest period 
   }
   store.set('range2', range); store.set('candle', size);
 }
+// TradingView's own chart, in a frame of theirs: they see which symbol is shown, and nothing else of yours.
+const tradingviewUrl = symbol => 'https://s.tradingview.com/widgetembed/?' + new URLSearchParams({ symbol, interval: 'D', theme: 'dark', style: '1', locale: 'en', timezone: prefs.tz, hidesidetoolbar: '0', withdateranges: '1', symboledit: '0', saveimage: '0' });
+// Draws the chart page with TradingView's chart. False when their free chart does not carry the symbol.
+async function showTradingView(alive) {
+  const found = await api('tradingview/' + encodeURIComponent(state.symbol)).catch(e => ({ symbol: null, note: e.message }));
+  if (!alive()) return true;
+  if (!found.symbol) return found.note;
+  const head = await heading();
+  if (!alive()) return true;
+  const url = tradingviewUrl(found.symbol), old = $('#tv');
+  const about = prefs.insight ? '<aside id="insight" aria-label="Market insight" hidden></aside>' : '';
+  const html = head + `<div class="bar chartTools">${sourceSwitch()}</div><div id="tv"></div><p class="note">${esc(found.note)} Chart and data by <a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer" style="color:var(--accent)">TradingView</a>. Your break-even line, indicators and drawings are on the Desk Terminal chart; what you draw here is not saved.</p>${about}`;
+  if (old?.firstElementChild?.getAttribute('src') === url) {  // moving a frame reloads it: swap what is around it
+    const next = document.createElement('div'); next.innerHTML = html;
+    const slot = next.querySelector('#tv');
+    while (old.previousSibling) old.previousSibling.remove();
+    while (old.nextSibling) old.nextSibling.remove();
+    while (next.firstChild !== slot) view.insertBefore(next.firstChild, old);
+    slot.remove(); view.append(...next.childNodes);
+  } else {
+    dropChart();
+    view.innerHTML = html;
+    const frame = Object.assign(document.createElement('iframe'), { src: url, title: 'TradingView chart', referrerPolicy: 'no-referrer' });
+    $('#tv').append(frame);
+  }
+  showInsight();
+  return true;
+}
+document.addEventListener('click', async e => {
+  const source = e.target.closest?.('[data-source]')?.dataset.source;
+  if (!source || source === prefs.chartSource) return;
+  prefs.chartSource = source; savePrefs(); await render(); $(`[data-source="${source}"]`)?.focus({ preventScroll: true });
+});
 async function showChart(alive, quiet) {
   if (quiet) return refill?.();
+  let instead = '';
+  if (prefs.chartSource === 'tradingview') {
+    refill = null;
+    const shown = await showTradingView(alive);
+    if (shown === true) return;
+    instead = shown;
+  }
   const shown = range, data = api(chartUrl()).catch(e => e);
   const [head, d] = await Promise.all([heading('', data.then(x => ({ ...x, range: shown }))), data]);
   const mineNow = d instanceof Error ? {} : await breakevens([state.symbol]);
@@ -703,7 +745,7 @@ async function showChart(alive, quiet) {
   const reuse = !(d instanceof Error) && chart && $('#chart');
   if (reuse) { clearChart(); refill = null; } else { dropChart(); refill = null; }
   const pick = (name, label, options, chosen) => `<label>${label}<select data-pick="${name}">${options.map(([k, n]) => `<option value="${k}"${k === chosen ? ' selected' : ''}>${n}</option>`).join('')}</select></label>`;
-  const bar = `<div class="bar chartTools">${pick('range', 'Period', Object.entries(PERIODS), range)}${pick('size', 'Candle', Object.entries(SIZES).map(([k, n]) => [k, k === 'auto' || FITS[range].includes(k) ? n : `${n} (changes period)`]), size)}<button class="btn" data-indopen="1" aria-expanded="${indicatorsOpen}" aria-controls="indicators">${indicatorsButton()}</button><button class="btn" data-viewopen="1" aria-expanded="${chartViewOpen}" aria-controls="chartview">Chart view ${chartViewOpen ? '▴' : '▾'}</button></div><div id="chartview" class="edit" ${chartViewOpen ? '' : 'hidden'}>${chartViewFields()}</div>`;
+  const bar = (instead ? `<p class="note">${esc(instead)}</p>` : '') + `<div class="bar chartTools">${sourceSwitch()}${pick('range', 'Period', Object.entries(PERIODS), range)}${pick('size', 'Candle', Object.entries(SIZES).map(([k, n]) => [k, k === 'auto' || FITS[range].includes(k) ? n : `${n} (changes period)`]), size)}<button class="btn" data-indopen="1" aria-expanded="${indicatorsOpen}" aria-controls="indicators">${indicatorsButton()}</button><button class="btn" data-viewopen="1" aria-expanded="${chartViewOpen}" aria-controls="chartview">Chart view ${chartViewOpen ? '▴' : '▾'}</button></div><div id="chartview" class="edit" ${chartViewOpen ? '' : 'hidden'}>${chartViewFields()}</div>`;
   if (d instanceof Error) { view.innerHTML = head + bar + `<p class="empty">${esc(d.message)}</p>`; return; }
   const about = prefs.insight ? '<aside id="insight" aria-label="Market insight" hidden></aside>' : '';
   const mine0 = mineNow[state.symbol];
@@ -2334,7 +2376,7 @@ document.addEventListener('change', async e => {
   const el = e.target, k = el.dataset?.view; if (!k) return;
   prefs[k] = el.type === 'checkbox' ? el.checked : el.value; savePrefs();
   document.body.dataset.chartsize = prefs.chartSize; paintColumns();
-  if (k === 'myPosition' && state.fn === 'GP') { await render(); $(`[data-view="${k}"]`)?.focus({ preventScroll: true }); }
+  if ((k === 'myPosition' || k === 'chartSource') && state.fn === 'GP') { await render(); $(`[data-view="${k}"]`)?.focus({ preventScroll: true }); }
 });
 document.addEventListener('change', async e => {
   const name = e.target.dataset?.pick; if (!name) return;

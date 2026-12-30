@@ -2,6 +2,11 @@
 
 Newest first. The version number lives in `VERSION` and must be `MAJOR.MINOR.PATCH`.
 
+## 2.30.0 - 2026-12-30
+
+### Added
+- **TradingView chart as a second choice** on the Chart page: press Desk Terminal or TradingView above the chart, one or the other. It follows the symbol you open or search. The Desk Terminal chart stays the starting one. TradingView prices are delayed 15 minutes or more, and for Milan, Xetra and Switzerland its free chart has end-of-day prices only. Where it does not carry a symbol (London, Tokyo, VIX and others) the Desk Terminal chart is shown instead. Break-even line, indicators and saved drawings are on the Desk Terminal chart only. TradingView can see which symbol its chart shows.
+
 ## 2.29.0 - 2026-12-30
 
 ### Changed

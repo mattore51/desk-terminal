@@ -74,6 +74,8 @@ public class MainActivity extends Activity {
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri to = request.getUrl();
                 if ("127.0.0.1".equals(to.getHost())) return false;
+                // The TradingView chart lives in a frame inside the page.
+                if (!request.isForMainFrame() && "s.tradingview.com".equals(to.getHost())) return false;
                 // Articles and documents open in the phone's browser.
                 if ("https".equals(to.getScheme()) || "http".equals(to.getScheme())) {
                     try {
