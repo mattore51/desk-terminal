@@ -2,6 +2,12 @@
 
 Newest first. The version number lives in `VERSION` and must be `MAJOR.MINOR.PATCH`.
 
+## Unreleased
+
+- Fixed a pause when leaving the phone menu for Help or another page. Incoming quotes could create hundreds of copies of the hidden ticker.
+- More and the grouped All menu now open one category at a time. Help has a direct shortcut and a compact guide with tappable examples.
+- The phone builds the Prices list and requests its weekly or monthly charts when you open it. Live quotes still update. Android keeps its bottom tabs in landscape and Back returns to the previous page after opening Help from More.
+
 ## 2.29.0 - 2026-12-30
 
 ### Changed

@@ -1,6 +1,12 @@
 # Handoff
 
-Last updated: 2026-12-29, by Claude.
+Last updated: 2026-12-30, by Codex.
+
+## Mobile navigation and ticker performance (unreleased, based on 2.29.0)
+- In `static/app.js`, More and the grouped All menu share `phoneDirectory` with Help. `static/phone.js` supplies the Android icons and company picker. The desktop menu, desktop guide and the browser's ungrouped option remain available.
+- `paintTape` previously treated a hidden strip as one pixel wide. A quote batch arriving while the menu was open could leave thousands of buttons for the next page to lay out. At 390 px with 12 simulated quotes, Chromium created 9,360 ticker buttons before the fix and 24 afterwards. The phone defers hidden price rows and longer-period trends. The live subscription stays in place.
+- Run `python -m unittest discover tests` with Python Playwright and a Chromium executable on PATH for the optional offline checks in `tests/test_mobile.py`. Linux checks used DuckDB and the repository's OpenBB and Edgar Android adapters. Also checked navigation in Chromium against a disposable server, including live prices and returning to the same scroll position. SEC pages requested their contact setup. One external news source failed at the proxy.
+- No changes to saved preferences, server APIs, VERSION or Android versionCode. The Android package needs a rebuild with the updated static files. No device, signed APK, Windows or upgrade test yet.
 
 ## 2.29.0 (Gold and black default theme, background brightness; asked by the owner on 2026-12-29)
 `static/gold-wide.webp` and `gold-tall.webp` (rendered once from Gradient Studio: Ribbon, Thread), the last block of `static/style.css`, `paintColours` in `static/app.js`. `prefs.colours` defaults to `gold`; `prefs.goldPlan` marks that the one-time move from `blue` was done; `prefs.bgLight` is the brightness. The Android news widget still has only its blue and amber looks. The Android build needs the static files.
