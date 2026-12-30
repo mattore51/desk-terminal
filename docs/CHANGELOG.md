@@ -2,6 +2,19 @@
 
 Newest first. The version number lives in `VERSION` and must be `MAJOR.MINOR.PATCH`.
 
+## Unreleased
+
+### Security
+- In the Android app, TradingView's chart was a frame of the terminal's own page. Android lets every frame of a page call the app's native functions, so TradingView's page could have used them (save file prompt, clipboard, notification prompt and others). The chart now opens on a screen of its own that has no access to them, and the app refuses any outside page beside its own. The computer is unchanged.
+
+### Changed
+- In the Android app, TradingView opens full screen from the Chart page and Back returns to the Desk Terminal chart. An imported preference for TradingView no longer changes the Chart page there.
+
+### Fixed
+- In the Android app, a headline with a long list of tickers no longer makes the News page slide sideways.
+
+The Android package uses versionCode 15. The welcome screen and news widget now read cached files on Android 7 without requiring Android 8 file APIs.
+
 ## 2.30.0 - 2026-12-30
 
 ### Added

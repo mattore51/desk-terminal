@@ -20,6 +20,7 @@ import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -28,13 +29,12 @@ import android.widget.Toast;
 
 import com.chaquo.python.Python;
 
-import java.io.ByteArrayOutputStream;
+import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.IOException;
-import java.io.InputStream;
+import java.io.FileInputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -47,7 +47,8 @@ public class MainActivity extends Activity {
     private static final int ASK_NOTIFY = 3;
     private static final String NOTIFY = "android.permission.POST_NOTIFICATIONS";
 
-    private WebView web;
+    WebView web;
+    volatile Uri home;       // the terminal's own address, once its server is up: nothing else loads in this WebView
     private FrameLayout frame;
     private ValueCallback<Uri[]> picking;
     private String saving;
@@ -62,21 +63,30 @@ public class MainActivity extends Activity {
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
+        settings.setAllowFileAccess(false);
+        settings.setAllowContentAccess(false);
         settings.setMediaPlaybackRequiresUserGesture(false);  // so that a price alert can sound
+        // Every frame of this WebView can call this object, so no outside page may ever load here, not even in
+        // a frame: see ours(). TradingView's chart has a WebView of its own, in ChartActivity.
         web.addJavascriptInterface(this, "DeskAndroid");
         web.setWebViewClient(new WebViewClient() {
             @Override
             public void onPageFinished(WebView view, String url) {
-                shown = url.startsWith("http://127.0.0.1");
+                shown = ours(Uri.parse(url));
                 if (shown) Watch.soon(MainActivity.this);  // the server is up: look, and keep looking later
+            }
+
+            @Override
+            public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                // "data" is the start screen and small pictures; frames of it are stopped by the page's own policy.
+                return ours(request.getUrl()) || "data".equals(request.getUrl().getScheme()) ? null : refused();
             }
 
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri to = request.getUrl();
-                if ("127.0.0.1".equals(to.getHost())) return false;
-                // The TradingView chart lives in a frame inside the page.
-                if (!request.isForMainFrame() && "s.tradingview.com".equals(to.getHost())) return false;
+                if (ours(to)) return false;
+                if (!request.isForMainFrame()) return true;
                 // Articles and documents open in the phone's browser.
                 if ("https".equals(to.getScheme()) || "http".equals(to.getScheme())) {
                     try {
@@ -117,20 +127,30 @@ public class MainActivity extends Activity {
                 runOnUiThread(() -> show("<h3 style='color:#f66'>Could not start</h3><pre style='white-space:pre-wrap'>" + error + "</pre>"));
                 return;
             }
-            runOnUiThread(() -> web.loadUrl(page));
+            runOnUiThread(() -> {
+                home = Uri.parse(page);
+                web.loadUrl(page);
+            });
         }).start();
+    }
+
+    /** Is this the terminal's own server? Another port of the phone may belong to another app. */
+    boolean ours(Uri to) {
+        Uri known = home;
+        return known != null && known.getScheme().equals(to.getScheme()) && known.getEncodedAuthority().equals(to.getEncodedAuthority());
+    }
+
+    static WebResourceResponse refused() {
+        return new WebResourceResponse("text/plain", "utf-8", 403, "Forbidden", null, new ByteArrayInputStream(new byte[0]));
     }
 
     /** The same start screen as the computer's window, with the greeting chosen in Customize. */
     private void welcome() {
-        try (InputStream in = getAssets().open("welcome.html")) {
-            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-            byte[] part = new byte[4096];
-            for (int n; (n = in.read(part)) > 0; ) bytes.write(part, 0, n);
-            String page = bytes.toString("UTF-8");
+        try {
+            String page = LocalText.read(getAssets().open("welcome.html"));
             try {
                 File saved = new File(getFilesDir(), "data/welcome.json");
-                JSONArray chosen = new JSONArray(new String(Files.readAllBytes(saved.toPath()), StandardCharsets.UTF_8));
+                JSONArray chosen = new JSONArray(LocalText.read(new FileInputStream(saved)));
                 String greeting = cut(chosen.getString(0), 48, "Welcome"), name = cut(chosen.getString(1), 32, "Trader");
                 page = page.replace("Welcome <strong>Trader</strong>",
                         TextUtils.htmlEncode(greeting) + " <strong>" + TextUtils.htmlEncode(name) + "</strong>");
@@ -160,6 +180,13 @@ public class MainActivity extends Activity {
         int colour = 0xFF000000 | red << 16 | green << 8 | blue;
         getSharedPreferences("look", MODE_PRIVATE).edit().putInt("frame", colour).apply();
         runOnUiThread(() -> frame.setBackgroundColor(colour));
+    }
+
+    /** Called by the page: TradingView's chart, on a screen that cannot reach this object. */
+    @JavascriptInterface
+    public void tradingview(String symbol, String zone) {
+        Intent chart = ChartActivity.of(this, symbol, zone);
+        if (chart != null) runOnUiThread(() -> startActivity(chart));
     }
 
     /** Called by the page to save an export file where the user chooses. */
