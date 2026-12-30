@@ -191,5 +191,6 @@ The change on the chart follows the picked period (pull request 5), approved by 
 
 ## Notifications in the Android app (pull request 14, asked by the owner on 2026-12-29)
 - `desk/notify.py` (what to show, remembered in `data/notified.json`), `fire` and `/api/followed` in `server.py`, `Watch.java` and `WatchJob.java`; `prefs.newsAlerts`, `newsAlertOff`, `newsAlertSince`.
-- The branch also carries pull request 37 (news tickers, 2.25.0) and pull request 39 (break-even and chart, 2.26.0), versionCode 13. Merge them into `main` first, or merge 14 knowing that it includes them.
-- Tested on Linux: unit tests, the background check on live prices and news, the new pages at phone width with a stand-in for the Android side, the widget data, saved data from the 2.23.0 app, the computer pages. Not tested: any Android device or emulator, so no real notification, permission prompt, job or widget; Windows; Tailscale.
+- Pull request 43 brought most of this into `main`. The branch now holds `main` 2.29.0 (versionCode 14) plus what is under Unreleased in the changelog; the news widget keeps its blue and amber looks, as the owner asked.
+- With 2.29.0, tested on Linux at phone width with a stand-in for Android: gold and blue themes, brightness, drawing by touch, menus, notification choices, and saved data from the 2.26.0 app (blue moves to gold once, amber stays). Not tested on a device.
+- Tested on Linux earlier: unit tests, the background check on live prices and news, the new pages at phone width with a stand-in for the Android side, the widget data, saved data from the 2.23.0 app, the computer pages. Not tested: any Android device or emulator, so no real notification, permission prompt, job or widget; Windows; Tailscale.

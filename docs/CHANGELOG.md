@@ -9,6 +9,13 @@ Newest first. The version number lives in `VERSION` and must be `MAJOR.MINOR.PAT
 - In the Android app, **news notifications** for the shares you choose. Off until you switch them on in Customize > News and widget, also reached from the `NEWS` page.
 - The news widget follows "Only with a ticker" and counts the tickers it has no room for.
 
+### Changed
+- In the Android app, the `GP` chart sits right under the price, so it is on screen at once; period, candle, indicators and chart view are below it.
+- In the Android app, the strips behind the phone's own bars take the colour of the theme.
+
+### Fixed
+- In the Android app with Gold and black, the words on a chosen button can be read.
+
 ## 2.29.0 - 2026-12-30
 
 ### Changed
