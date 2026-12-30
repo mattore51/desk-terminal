@@ -193,6 +193,8 @@
 .app .stories{columns:1}
 .app .stories .story{padding:14px 2px;font-size:16px;line-height:1.35}
 .app .story small{font-size:12px;margin-top:6px}
+.app .story .t{overflow-wrap:anywhere}  /* long ticker lists wrap instead of widening the page */
+.app .story i{display:inline-block}
 .app .story.fresh{padding-left:12px;border-radius:0 10px 10px 0}
 .app .find{margin-bottom:12px}
 

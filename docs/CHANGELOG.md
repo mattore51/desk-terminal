@@ -10,6 +10,9 @@ Newest first. The version number lives in `VERSION` and must be `MAJOR.MINOR.PAT
 ### Changed
 - In the Android app, TradingView opens full screen from the Chart page and Back returns to the Desk Terminal chart. An imported preference for TradingView no longer changes the Chart page there.
 
+### Fixed
+- In the Android app, a headline with a long list of tickers no longer makes the News page slide sideways.
+
 ## 2.30.0 - 2026-12-30
 
 ### Added
