@@ -1,8 +1,14 @@
 # Handoff
 
-Last updated: 2026-12-29, by Claude.
+Last updated: 2026-12-30, by Claude.
 
-## 2.30.0 (TradingView chart as an alternative on GP; asked by the owner on 2026-12-30; waits for approval)
+## Mobile navigation and ticker performance (released in 2.30.0)
+- In `static/app.js`, More and the grouped All menu share `phoneDirectory` with Help. `static/phone.js` supplies the Android icons and company picker. The desktop menu, desktop guide and the browser's ungrouped option remain available.
+- `paintTape` previously treated a hidden strip as one pixel wide. A quote batch arriving while the menu was open could leave thousands of buttons for the next page to lay out. At 390 px with 12 simulated quotes, Chromium created 9,360 ticker buttons before the fix and 24 afterwards. The phone defers hidden price rows and longer-period trends. The live subscription stays in place.
+- Run `python -m unittest discover tests` with Python Playwright and a Chromium executable on PATH for the optional offline checks in `tests/test_mobile.py`. Linux checks used DuckDB and the repository's OpenBB and Edgar Android adapters. Also checked navigation in Chromium against a disposable server, including live prices and returning to the same scroll position. SEC pages requested their contact setup. One external news source failed at the proxy.
+- No changes to saved preferences, server APIs, VERSION or Android versionCode. The Android package needs a rebuild with the updated static files. No device, signed APK, Windows or upgrade test yet.
+
+## 2.30.0 (TradingView chart as an alternative on GP; asked by the owner on 2026-12-30; approved by the owner on 2026-12-30)
 `desk/tradingview.py` (which widget symbol stands for ours: only markets seen to work in the free widget), `/api/tradingview/{symbol}`, `frame-src https://s.tradingview.com` in the CSP, `prefs.chartSource` (`desk` by default), `showTradingView` in `static/app.js`. The Android build needs the new module, the server and static changes, and the one line added to `MainActivity.java`.
 
 ## 2.29.0 (Gold and black default theme, background brightness; asked by the owner on 2026-12-29)
@@ -191,3 +197,14 @@ The change on the chart follows the picked period (pull request 5), approved by 
 1. The owner opens the app on Windows and checks that it says 2.17.0, that positions and preferences are still there, and that the icon, `PORT` and `VOL` work. Then the same from the phone.
 2. The owner tries the Android app (pull request 14, then 22) on a real phone.
 3. Then, one at a time: Windows update and rollback checks, sector radar, screener changes, portfolio history.
+
+## Notifications in the Android app (pull request 14, asked by the owner on 2026-12-29)
+- `desk/notify.py` (what to show, remembered in `data/notified.json`), `fire` and `/api/followed` in `server.py`, `Watch.java` and `WatchJob.java`; `prefs.newsAlerts`, `newsAlertOff`, `newsAlertSince`.
+- Pull request 43 brought most of this into `main`. The branch now holds `main` 2.29.0 (versionCode 14) plus what is under Unreleased in the changelog; the news widget keeps its blue and amber looks, as the owner asked.
+- With 2.29.0, tested on Linux at phone width with a stand-in for Android: gold and blue themes, brightness, drawing by touch, menus, notification choices, and saved data from the 2.26.0 app (blue moves to gold once, amber stays). Not tested on a device.
+- Tested on Linux earlier: unit tests, the background check on live prices and news, the new pages at phone width with a stand-in for the Android side, the widget data, saved data from the 2.23.0 app, the computer pages. Not tested: any Android device or emulator, so no real notification, permission prompt, job or widget; Windows; Tailscale.
+
+## Android reconciliation with mobile navigation (2026-12-30)
+- Reconciled pull request 14 with main at `855fc028c64f85ae25b0350344733dad70de091f` (pull request 46). The sole merge conflict was the changelog; both sets of notes are retained. The mobile ticker, Help, landscape and deferred Prices behavior remains in the source.
+- Added offline tests for widget ticker summaries and filtering. Syntax checks passed and 112 unit tests passed each with native DuckDB and the Android SQLite stand-in (OpenBB and Edgar stand-ins in both runs). Tests used synthetic data only. The optional four Chromium integration tests could not run because the installed launcher lacks its binary and the Playwright download was unavailable.
+- No version or Android versionCode change, external iframe, or new service. Requires Windows CI, actual Android build and phone testing before a package is distributed. The old draft remains untouched.

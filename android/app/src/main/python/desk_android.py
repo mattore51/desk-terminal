@@ -129,6 +129,12 @@ def start(folder):
         return url
 
 
+def tags(symbols, names):
+    """The ticker tags of one widget row. It has room for three: the last one counts the others."""
+    codes = [(names.get(s) or {}).get("code") or re.sub(r"-(USD|EUR)$", "", s) for s in symbols]
+    return codes if len(codes) <= 3 else codes[:2] + [f"+{len(codes) - 2}"]
+
+
 def widget_news(folder):
     """The headlines for the Home screen widget, as JSON, following the choices made in Customize."""
     terminal = prepare(folder)
@@ -141,8 +147,10 @@ def widget_news(folder):
     else:
         found = terminal.news()
     names = prefs.get("names") if isinstance(prefs.get("names"), dict) else {}
+    if prefs.get("newsTagged"):  # the "Only with a ticker" switch on the NEWS page
+        found = {**found, "items": [n for n in found["items"] if n["symbols"]]}
     items = [{"title": n["title"], "url": n["url"], "source": n["source"], "time": n["time"], "from": n.get("from", ""),
-              "symbols": [(names.get(s) or {}).get("code") or re.sub(r"-(USD|EUR)$", "", s) for s in n["symbols"][:3]]} for n in found["items"][:60]]
+              "symbols": tags(n["symbols"], names)} for n in found["items"][:60]]
     return json.dumps({"items": items, "text": prefs.get("widgetText", "normal"), "theme": prefs.get("colours", "blue")})
 
 

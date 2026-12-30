@@ -40,11 +40,16 @@
     document.body.dataset.fn = state.fn;
   }
 
+  // ---------- the strips behind the phone's own bars follow the theme
+  const paintColours0 = paintColours;
+  const tint = () => window.DeskAndroid.tint?.(...getComputedStyle(header).backgroundColor.match(/\d+/g).slice(0, 3).map(Number));
+  paintColours = () => { paintColours0(); tint(); };
+
   // ---------- going back, also with the phone's own back button
   const trail = [];
   const go0 = go, paintTabs0 = paintTabs;
   go = (fn, symbol = state.symbol, query = '') => {
-    if (!pane && (fn !== state.fn || symbol !== state.symbol)) trail.push({ ...state });
+    if ((!pane || pane === 'menu') && (fn !== state.fn || symbol !== state.symbol)) trail.push({ ...state });
     else if (pane) trail.length = 0;
     if (trail.length > 30) trail.shift();
     search(false);
@@ -65,22 +70,21 @@
   $('#back').onclick = back;
 
   // ---------- the buttons at the bottom, and the page with everything else
-  const GROUPS = [['My money', ['HOME', 'PORT', 'SINC', 'DIV', 'PIE', 'ALRT', 'IMPH']], ['Markets', ['MON', 'HEAT', 'MOV', 'NEWS', 'VOL', 'HOUR', 'ECO', 'RULE']], ['Company pages', ['GP', 'DES', 'FA', 'CN', 'IV', 'CF', 'INS']], ['Research', ['SRCH', 'SCR', 'COMP', 'HOLD', 'SQL', 'HELP']]];
+  const tabNames = { SINC: 'Changes', IV: 'Implied vol.', IMPH: 'Import', HOUR: 'Hours', CN: 'Co. news',
+    CF: 'Filings', INS: 'Insiders', HEAT: 'Map', HOLD: 'Holders', MON: 'Wall', menu: 'More' };
   const paintMenu0 = paintMenu;
   paintMenu = () => {
     paintMenu0();
     document.querySelectorAll('#tabs button').forEach(b => {
-      const k = b.dataset.tab, label = k === 'menu' ? 'More' : b.textContent;
+      const k = b.dataset.tab, label = tabNames[k] || b.textContent;
+      if (label !== b.textContent) b.setAttribute('aria-label', b.textContent);
       b.innerHTML = `<i>${icon(k)}</i><span>${esc(label)}</span>`;
     });
-    const shown = arrange(PAGES, prefs.menu).filter(k => !prefs.menuOff.includes(k));
-    $('#functions').innerHTML = GROUPS.map(([title, keys]) => {
-      const mine = shown.filter(k => keys.includes(k));
-      // A company page opened from here asks which company: the one on the chart is reached from the chart's tabs.
-      const prices = title === 'Markets' && !prefs.appTabs.includes('board') ? `<button data-tab="board">${icon('board', 24)}<span>Prices</span></button>` : '';
-      const tiles = mine.map(k => `<button ${FN[k].sym ? 'data-pick' : 'data-fn'}="${k}">${icon(k, 24)}<span>${esc(FN[k].name)}</span></button>`).join('');
-      return prices || tiles ? `<section><h2>${esc(title)}</h2><div>${prices}${tiles}</div></section>` : '';
-    }).join('');
+    phoneMenu($('#functions'), k => {
+      // Company pages ask for a symbol here. A chart's own tabs keep its symbol.
+      const action = k === 'board' ? 'data-tab' : FN[k].sym ? 'data-pick' : 'data-fn';
+      return `<button ${action}="${k}">${icon(k, 20)}<span>${esc(phoneLabel(k))}</span></button>`;
+    }, icon);
     paintTitle();
   };
 
