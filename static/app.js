@@ -105,7 +105,8 @@ function spark(a, up, style) {
   }
   return '<svg class="spark" viewBox="0 0 46 16" aria-hidden="true" style="color:' + colour + '">' + shape + '</svg>';
 }
-const small = matchMedia('(max-width: 820px)');
+// The Android shell keeps its own tabs even in landscape.
+const small = matchMedia(inApp ? 'all' : '(max-width: 820px)');
 if (small.matches) $('#cmd').placeholder = 'Search';
 const wait = t => `<p class="wait">${t}</p>`;
 const symBtn = (s, fn = 'GP') => `<button class="linkish tk" data-go="${esc(s)} ${fn}">${esc(code(s))}</button>`;
@@ -201,6 +202,47 @@ const GROUPS = [
 const groupOf = k => (GROUPS.find(g => g[1].includes(k)) || GROUPS.at(-1))[0];
 const shownPages = () => arrange(PAGES, prefs.menu).filter(k => !prefs.menuOff.includes(k));
 const pageButton = k => `<button data-fn="${k}"><b>${k}</b>${FN[k].name}</button>`;
+// The phone menu and Help share categories. Only the open category needs its rows.
+const phoneSections = [
+  ['My money', 'PORT', ['HOME', 'PORT', 'SINC', 'DIV', 'PIE', 'ALRT', 'IMPH']],
+  ['Markets', 'MOV', ['board', 'MON', 'HEAT', 'MOV', 'NEWS', 'VOL', 'HOUR', 'ECO', 'RULE']],
+  ['Company pages', 'DES', ['GP', 'DES', 'FA', 'CN', 'IV', 'CF', 'INS']],
+  ['Research', 'SRCH', ['SRCH', 'SCR', 'COMP', 'HOLD', 'SQL']],
+  ['Settings', 'SET', ['SET']],
+];
+const phoneLabel = k => k === 'board' ? 'Prices' : FN[k].name;
+function phoneDirectory(root, pages, row, icon = () => '') {
+  const groups = phoneSections.map(([title, key, keys]) =>
+    [title, key, pages.filter(k => keys.includes(k))]).filter(([, , items]) => items.length);
+  root.innerHTML = groups.map(([title, key, items]) => {
+    const hint = items.slice(0, 3).map(phoneLabel).join(' · ');
+    const id = root.id + '-' + key;
+    return `<section><button class="topic" aria-expanded="false" aria-controls="${id}">${icon(key)}<span>${title}<small>${esc(hint)}</small></span></button><div id="${id}" hidden></div></section>`;
+  }).join('') + (pages.includes('HELP') ? row('HELP') : '');
+  root.querySelectorAll('.topic').forEach((button, i) => {
+    button.onclick = () => {
+      const current = root.querySelector('.topic[aria-expanded=true]');
+      if (current) {
+        current.setAttribute('aria-expanded', 'false');
+        current.nextElementSibling.hidden = true;
+        current.nextElementSibling.replaceChildren();
+      }
+      if (current === button) return;
+      button.setAttribute('aria-expanded', 'true');
+      const list = button.nextElementSibling;
+      list.innerHTML = groups[i][2].map(row).join('');
+      list.hidden = false;
+      if (root.id === 'functions') markMenu();
+      button.scrollIntoView({ block: 'nearest' });
+    };
+  });
+}
+function phoneMenu(nav, row, icon) {
+  const pages = shownPages();
+  if (inApp && !prefs.appTabs.includes('board')) pages.unshift('board');
+  nav.classList.add('directory');
+  phoneDirectory(nav, pages, row, icon);
+}
 function markMenu() {
   for (const b of document.querySelectorAll('nav button, #gear, #menulist button')) {
     if (b.dataset.fn === state.fn || (b.dataset.menu && b.dataset.menu === groupOf(state.fn))) b.setAttribute('aria-current', 'page');
@@ -228,10 +270,15 @@ function paintNav() {
   // A wide window has room for the menu beside the search box, which leaves the rows below to the page.
   if (inTop) $('header').insertBefore(nav, $('#command')); else $('#barsIn').prepend(nav);
   document.body.classList.toggle('navtop', inTop);
+  nav.classList.remove('directory');
+  if (phone && prefs.groupMenu) {
+    phoneMenu(nav, pageButton);
+    markMenu();
+    return;
+  }
   const groups = GROUPS.map(([name]) => [name, pages.filter(k => groupOf(k) === name)]).filter(g => g[1].length);
   nav.innerHTML = !prefs.groupMenu
     ? pages.map(k => `<button data-fn="${k}" draggable="true" data-drag="menu" data-key="${k}"><b>${k}</b>${FN[k].name}</button>`).join('')
-    : phone ? groups.map(([name, l]) => `<h2>${name}</h2>${l.map(pageButton).join('')}`).join('')
     : groups.map(([name]) => `<button data-menu="${name}" aria-haspopup="true" aria-expanded="false">${name}<i aria-hidden="true">▾</i></button>`).join('');
   markMenu();
 }
@@ -275,7 +322,7 @@ function paintEye() {
   b.setAttribute('aria-pressed', on); b.setAttribute('aria-label', label); b.title = label;
   document.body.classList.toggle('veiled', on);
 }
-const wide = () => innerWidth > 1250;
+const wide = () => !inApp && innerWidth > 1250;
 function paintColumns() {
   const b = $('#board'), n = $('#news'), grid = $('#grid'), phone = small.matches, showB = prefs.board, showN = prefs.news && wide() && (state.fn !== 'GP' || prefs.chartNews);
   b.hidden = !prefs.board && !phone; n.hidden = !prefs.news || (!phone && state.fn === 'GP' && !prefs.chartNews);
@@ -302,7 +349,18 @@ function setWidth(which, w) {
   prefs[which + 'W'] = clampWidth(which,w);
   paintColumns(); savePrefs();
 }
-addEventListener('resize', () => paintMenu());
+// The keyboard and browser controls change height without changing the layout.
+let menuWidth = innerWidth, phoneLayout = small.matches;
+addEventListener('resize', () => {
+  if (menuWidth === innerWidth) return;
+  menuWidth = innerWidth;
+  paintMenu(); paintTabs();
+  if (phoneLayout !== small.matches) {
+    phoneLayout = small.matches;
+    if (board) paintBoard();
+    if (state.fn === 'HELP') showHelp();
+  }
+});
 
 let state = store.get('state', { fn: 'PORT', symbol: 'NVDA' });
 if (!FN[state.fn]) state = { fn: 'PORT', symbol: 'NVDA' };
@@ -330,8 +388,16 @@ addEventListener('popstate', async e => {
   await shown;
   if (mine === turn) view.scrollTop = past.y || 0;
 });
+let boardScroll = 0;
 function paintTabs() {
+  const previous = document.body.dataset.pane;
+  if (small.matches && previous === 'board' && pane !== 'board') boardScroll = $('#board').scrollTop;
   document.body.dataset.pane = pane;
+  if (board && previous !== pane) {
+    if (small.matches && (pane === 'board' || previous === 'board')) paintBoard();
+    if (small.matches && pane === 'board') $('#board').scrollTop = boardScroll;
+    if (previous === 'menu') paintTape();
+  }
   const bar = [...document.querySelectorAll('#tabs button')], keys = bar.map(b => b.dataset.tab);
   // A page without a button of its own lights its parent: the breakdown under Portfolio, a company under Chart.
   const here = keys.includes(state.fn) || !inApp ? state.fn : state.fn === 'PIE' ? 'PORT' : FN[state.fn]?.sym ? 'GP' : state.fn;
@@ -347,7 +413,7 @@ async function render(quiet) {
   document.body.dataset.chartsize = prefs.chartSize; paintColumns();
   document.title = (f.sym ? code(state.symbol) + ' ' : '') + f.name + ' | Desk Terminal';
   closeMenu(); markMenu();
-  paintTabs(); if (board) paintBoard();
+  paintTabs(); if (board && !small.matches) paintBoard();
   // Pressing something on the page that is already open keeps it on screen until the new figures arrive.
   const where = [state.fn, state.symbol, state.query].join('|'), moved = view.dataset.where !== where;
   const kept = !quiet && view.dataset.page === state.fn;
@@ -819,6 +885,9 @@ async function connect() {
     lastPush = 0; await new Promise(ok => setTimeout(ok, 2000));
   }
 }
+document.addEventListener('animationend', e => {
+  if (e.target.matches('[data-px]')) e.target.classList.remove('flash-up', 'flash-down');
+});
 function onTick(t) {
   const old = live.get(t.symbol);
   if (!isNewer(t, old)) return;
@@ -829,7 +898,13 @@ function onTick(t) {
   refreshAge(t.symbol);
   if (old) { lastTick = Date.now(); stamps.push(lastTick); }
   const way = old && t.price !== old.price ? (t.price > old.price ? 'flash-up' : 'flash-down') : '';
-  document.querySelectorAll(`[data-px="${CSS.escape(t.symbol)}"]`).forEach(e => { e.textContent = px(t.price); if (way) { e.classList.remove('flash-up', 'flash-down'); void e.offsetWidth; e.classList.add(way); } });
+  document.querySelectorAll(`[data-px="${CSS.escape(t.symbol)}"]`).forEach(e => {
+    e.textContent = px(t.price);
+    if (!way || reducedMotion.matches) return;
+    // Let a running flash finish instead of forcing layout for every copy of a price.
+    e.classList.remove(way === 'flash-up' ? 'flash-down' : 'flash-up');
+    e.classList.add(way);
+  });
   document.querySelectorAll(`[data-pct="${CSS.escape(t.symbol)}"]`).forEach(e => { e.textContent = pct(t.pct); e.classList.remove('up', 'down'); if (tone(t.pct)) e.classList.add(tone(t.pct)); });
   document.querySelectorAll(`[data-chg="${CSS.escape(t.symbol)}"]`).forEach(e => { e.textContent = chg(t); e.classList.remove('up', 'down'); if (tone(t.pct)) e.classList.add(tone(t.pct)); });
   document.querySelectorAll(`[data-total="${CSS.escape(t.symbol)}"]`).forEach(e => { e.innerHTML = totalChange(t.price, { base: +e.dataset.base, dividends: +e.dataset.dividends }); });
@@ -1823,6 +1898,16 @@ async function showSql() {
 }
 async function showHelp() {
   const what = { ...(inApp && { HOME: 'Your portfolio, US trading hours, movers, index ETFs and headlines' }), PORT: 'All your positions, cash and money market funds, with totals. Bring in a file from your bank, add purchases by hand, or try a famous example', DIV: 'Dividends received, announced and expected from your positions', SINC: 'What moved your portfolio while you were away, with currency effects and your own purchases and sales apart', SET: 'Order, hide, first page, time zone, clocks and version', HOUR: 'When the New York Stock Exchange is open or closed, day by day', PIE: 'Your whole portfolio in pie charts, with every company inside your funds', MON: 'Up to 12 charts moving at once', NEWS: 'News by topic, with search and a switch for every source', SRCH: 'Search companies, news and SEC documents for any words', HEAT: 'The US market at a glance', RULE: `How far each share is from ${ruleDrop()}% below its all-time high. You can change the percentage`, GP: 'Price chart, with candles from 1 minute to 1 month. Marks for trades, earnings, filings and news can be switched on in Customize', DES: 'What the company does and its key numbers', FA: 'Income, balance sheet and cash flow', CF: 'Official documents filed with the SEC', INS: 'Managers buying or selling their own shares', CN: 'Latest headlines about one company', MOV: 'Biggest rises and falls in the latest US session', SCR: 'Find shares by size, price, fall, growth and more', COMP: 'Several companies on one chart, side by side', HOLD: 'What Berkshire and others own, and what they bought or sold', ECO: 'Coming results and economic data', VOL: 'How nervous the markets are, and how far your shares are expected to move', IV: 'How far options expect one share or index to move, by date', ALRT: 'A sound and a notification when a price is reached', SQL: 'Query the saved data', IMPH: 'How to prepare a file from your bank, by hand or with your AI' };
+  if (small.matches) {
+    view.innerHTML = `<h1>How to use it</h1>
+      <p class="helpIntro">${inApp ? 'Tap the search icon' : 'Use the search bar'} to find a company or enter a command like <b>NVDA GP</b>. Tap a symbol to open its chart.</p>
+      <div id="helpTopics" class="directory"></div>`;
+    phoneDirectory($('#helpTopics'), Object.keys(what), k => {
+      const command = (FN[k].sym ? 'NVDA ' : '') + k;
+      return `<button class="helpLink" data-go="${command}"><span>${esc(FN[k].name)}<small>${esc(what[k])}</small></span><b>${command}</b></button>`;
+    });
+    return;
+  }
   view.innerHTML = `<h1>How to use it</h1><p class="text" style="margin:8px 0 14px">Press / to jump to the command line. Type a company name and choose it, or type a symbol and a function together, such as <b>IONQ INS</b>. For a search, start with the function: <b>SRCH solid state battery</b> or <b>COMP NVDA INTC</b>. Click any symbol to open its chart.</p>
     <table><thead><tr><th>Function</th><th>What it shows</th><th>Try it</th></tr></thead><tbody>${Object.entries(what).map(([k, t]) => `<tr><td><b>${k}</b></td><td>${t}</td><td><button class="linkish" data-go="${FN[k].sym ? 'NVDA ' : ''}${k}">${FN[k].sym ? 'NVDA ' : ''}${k}</button></td></tr>`).join('')}</tbody></table>`;
 }
@@ -1834,10 +1919,11 @@ function askContact(why) {
 // ---------- side panels
 const periods = [['1D','Day'], ['1W','Week'], ['1M','Month']];
 const periodName = () => periods.find(([k]) => k === prefs.boardPeriod)?.[1] || 'Day';
-let trends = {}, trendRequest = 0, trendsPeriod = '';
+let trends = {}, trendRequest = 0, trendsPeriod = '', trendsPending = false;
 async function getTrends() {
   const request = ++trendRequest, period = prefs.boardPeriod;
-  if (!board || period === '1D') return;
+  trendsPending = !!board && period !== '1D' && small.matches && pane !== 'board';
+  if (!board || period === '1D' || trendsPending) return;
   const symbols = [...new Set(shownPanels().flatMap(p => p.rows.map(r => r.symbol)).filter(s => !prefs.rowsOff.includes(s)))];
   const result = {};
   for (let i=0; i<symbols.length; i+=80) {
@@ -1875,6 +1961,13 @@ function feedButtons() {
   return `<div class="feedPick"><span>Also show</span>${['Futures','US indices'].map(t => `<button data-optional="${t}" aria-pressed="${!panelOff(t)}">${t === 'Futures' ? 'Futures · DLY' : t}</button>`).join('')}</div>`;
 }
 function paintBoard() {
+  // Keep the data and live subscription, but no off-screen price rows to update on each tick.
+  if (small.matches && pane !== 'board') {
+    const box = $('#board');
+    if (box.firstChild) box.replaceChildren();
+    return;
+  }
+  if (trendsPending) getTrends();
   const period = prefs.boardPeriod;
   const header = `<div class="boardHead">${feedButtons()}<div class="boardTools"><button class="linkish" data-set-tab="prices">Charts</button><div>${periods.map(([k,label]) => `<button data-period="${k}" title="${label}" aria-pressed="${period === k}">${k}</button>`).join('')}</div></div>
     <div class="quoteHead"><span>${prefs.qname === 'symbol' ? 'Symbol' : 'Name'}</span>${prefs.qspark ? `<span>${period} chart</span>` : ''}${prefs.qprice ? '<span>Last price</span>' : ''}${prefs.qpct ? `<span>${periodName()} %</span>` : ''}</div></div>`;
@@ -1888,21 +1981,41 @@ function tapeRows(all = false) {
   const rows = prefs.tapeMode === 'own'
     ? [...(board.own || []), ...tapeGroups().filter(t => prefs.tapeSets.includes(t) && !prefs.tapeOff.includes(t)).flatMap(t => panels().find(p => p.title === t).rows)]
     : shownPanels().flatMap(p => p.rows).filter(r => !prefs.rowsOff.includes(r.symbol));
-  return rows.filter((r, i) => (all || r.price != null || live.get(r.symbol)?.price != null) && rows.findIndex(x => x.symbol === r.symbol) === i);
+  const seen = new Set();
+  return rows.filter(r => {
+    if (seen.has(r.symbol)) return false;
+    seen.add(r.symbol);
+    return all || r.price != null || live.get(r.symbol)?.price != null;
+  });
 }
 function visibleSymbols() {
   const rows = shownPanels().flatMap(p => p.rows).filter(r => !prefs.rowsOff.includes(r.symbol));
   return [...new Set([...rows, ...(prefs.tape ? tapeRows(true) : [])].map(r => r.symbol))];
 }
+// Recheck the loop when a tucked desktop ticker opens or the phone rotates.
+new ResizeObserver(([entry]) => {
+  if (board && entry.contentRect.width) paintTape();
+}).observe($('#tape'));
 function paintTape() {
-  const l = tapeRows(), key = JSON.stringify(l.map(r => [r.symbol,r.label,code(r.symbol)])) + prefs.tapeSpeed + prefs.tapePrice + prefs.tapePct;
-  if ($('#tape').dataset.key === key) return;
+  const run = $('#tape');
+  if (!prefs.tape) {
+    if (run.firstChild) run.replaceChildren();
+    delete run.dataset.key;
+    return;
+  }
+  // The menu hides the tape. Wait until it has a real width before sizing its loop.
+  if (small.matches && pane === 'menu') return;
+  if (!inApp && prefs.tucked && !run.clientWidth) return;
+  const l = tapeRows(), key = JSON.stringify(l.map(r => [r.symbol,r.label,code(r.symbol)])) + prefs.tapeSpeed + prefs.tapePrice + prefs.tapePct + innerWidth;
+  if (run.dataset.key === key) return;
   const strip = h => `<div ${h ? 'aria-hidden="true"' : ''}>${l.map(r => `<button data-go="${esc(r.symbol)} GP" ${h ? 'tabindex="-1"' : ''}><b>${esc(code(r.symbol))}</b>${ageTag(r)}${prefs.tapePrice ? pxs(r.symbol, r.price) : ''}${prefs.tapePct ? pcts(r.symbol, r.pct) : ''}</button>`).join('')}</div>`;
-  const run = $('#tape'); run.dataset.key = key;
+  run.dataset.key = key;
   if (!l.length) { run.innerHTML = '<div><button data-set-tab="ticker">The ticker is empty. Choose what it shows.</button></div>'; return; }
   run.innerHTML = '<div class="run">' + strip(0) + '</div>';
   // Repeat a short list until it fills the screen, so that the movement has no gaps.
-  const unit = Math.max(1, run.firstChild.scrollWidth), copies = Math.max(1, Math.ceil(innerWidth / unit));
+  const unit = run.firstChild.scrollWidth;
+  if (!unit) { delete run.dataset.key; return; }
+  const copies = Math.max(1, Math.ceil(innerWidth / unit));
   run.innerHTML = `<div class="run" style="animation-duration:${Math.max(8, l.length * copies * SPEEDS[prefs.tapeSpeed])}s">${strip(0)}${strip(1).repeat(copies * 2 - 1)}</div>`;
   unveil('tape', run, 'button', ':scope > *');
 }
@@ -1955,6 +2068,8 @@ async function loadBoard() {
     if (kept) { keptPrices = new Set(kept.data.map(r => r.symbol)); keptAt = kept.at; keptBusy = true; }
     const old = new Map((board ? allBoardRows() : kept?.data || []).map(r => [r.symbol, r]));
     board = layout;
+    // The phone already has the symbols for search and news tags in its layout.
+    if (small.matches && !held.size) held = new Set(layout.portfolio.map(r => r.symbol));
     for (const r of allBoardRows()) {
       if (old.has(r.symbol)) Object.assign(r,old.get(r.symbol),{label:r.label});
     }
@@ -1965,6 +2080,7 @@ async function loadBoard() {
 let newsRequest = 0;
 async function loadNews() {
   const request = ++newsRequest;
+  if (small.matches) return;
   try {
     if (!held.size) held = new Set((await api('portfolio')).rows.map(r => r.symbol));
     if (!wide() || !prefs.news) return;  // the column is not on the screen: nothing to ask for
@@ -2374,7 +2490,6 @@ document.addEventListener('change', async e => {
   if (d.newspick) { const off = new Set(prefs.newsAlertOff); if (el.checked) off.delete(d.newspick); else off.add(d.newspick); return setNewsNotify({ newsAlertOff: [...off] }); }
   if (d.pref === 'newsAlerts') return setNewsNotify({ newsAlerts: el.checked, ...(el.checked ? { newsAlertSince: Math.floor(Date.now() / 1000) } : {}) });
   if (d.pref) {
-    if (d.pref === 'boardPeriod') getTrends();
     if (d.pref === 'mini') {
       prefs.qspark = $('[data-pref=qspark]').checked = true;
       view.querySelectorAll('[data-mini]').forEach(b => b.setAttribute('aria-pressed', b.dataset.mini === el.value));

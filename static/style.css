@@ -213,8 +213,8 @@ body[data-pane=menu] #grid,body[data-pane=menu] #tape{display:none}
 nav button{text-align:left;padding:14px 12px;font-size:16px;border-bottom:1px solid var(--line);color:var(--text)}nav button b{display:block}
 .q{min-height:44px;font-size:16px;border-bottom:1px solid #1d1d21}
 .q svg{width:56px}
-#tabs{display:grid;grid-template-columns:repeat(5,1fr);flex:none;background:var(--panel);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
-#tabs button{min-height:54px;font-size:14px;color:var(--dim);border-top:3px solid transparent}
+#tabs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));flex:none;background:var(--panel);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+#tabs button{min-width:0;overflow-wrap:anywhere;padding-inline:2px;min-height:54px;font-size:14px;color:var(--dim);border-top:3px solid transparent}
 #tabs button[aria-current=page]{color:var(--accent);border-color:var(--accent);font-weight:600}
 .btn,.edit input,.edit select,.field,.bar select{min-height:44px;font-size:16px}
 .edit label{flex:1 1 44%}.edit input,.edit select{width:100%}
@@ -385,7 +385,6 @@ body.tucked #bars:hover #barsIn,body.tucked #bars:focus-within #barsIn{display:b
 #gear,#goback{padding:0 10px}#eye{padding:0 10px}
 #goback:disabled{display:none}
 #menulist{display:none}
-body[data-pane=menu] nav h2{grid-column:1/-1;position:static;padding:14px 12px 6px}
 }
 /* Ruler and drawings on the price chart */
 #chart{position:relative}
@@ -427,3 +426,29 @@ body[data-pane=menu] nav h2{grid-column:1/-1;position:static;padding:14px 12px 6
 /* A price change flashes a soft tint: the text on it stays readable. */
 :root.gold .flash-up{animation-name:gup}:root.gold .flash-down{animation-name:gdown}
 @keyframes gup{0%{background:#4be38f55}}@keyframes gdown{0%{background:#ff827855}}
+
+@media(max-width:480px){
+html:not(.app) #live{width:8px;height:8px;border-radius:50%;background:var(--dim);padding:0;overflow:hidden;align-self:center;margin:0 8px;flex:none}
+html:not(.app) #live.on{background:var(--up)}
+html:not(.app) #live b{font-size:0;background:none}
+html:not(.app) #tabs button{font-size:13px}
+}
+
+/* More, All and Help on a phone */
+body[data-pane=menu] nav.directory{display:block;padding:6px 16px 20px}
+.directory section{border-bottom:1px solid var(--line)}
+.directory button{display:flex;align-items:center;width:100%;min-height:48px;gap:12px;padding:10px 8px;text-align:left;white-space:normal;color:var(--text);border:0;font-size:15px}
+.directory button svg{flex:none;color:var(--accent)}
+.directory button span{flex:1;min-width:0}
+.directory button small{display:block;margin-top:3px;font-size:14px;font-weight:400;color:var(--dim);line-height:1.35}
+.directory .topic,.directory>button{min-height:62px;padding:14px 6px;font-size:17px;font-weight:600}
+.directory .topic::after{content:'';flex:none;width:8px;height:8px;border:solid var(--dim);border-width:0 2px 2px 0;transform:rotate(45deg);margin:0 5px 3px}
+.directory .topic[aria-expanded=true]{color:var(--hi)}
+.directory .topic[aria-expanded=true]::after{transform:rotate(225deg);margin-top:7px}
+.directory .topic[aria-expanded=true] small{display:none}
+.directory section>div{background:var(--panel);border-radius:12px;margin-bottom:12px;padding:0 6px}
+.directory section>div button+button{border-top:1px solid var(--line)}
+.directory button b{flex:none;color:var(--accent);font-size:13px;font-weight:500;min-width:4ch}
+.helpIntro{max-width:60ch;color:var(--dim);margin:8px 0 12px;line-height:1.5}
+.helpIntro b{color:var(--text)}
+.directory .helpLink{font-weight:600;align-items:baseline;padding:12px 8px}

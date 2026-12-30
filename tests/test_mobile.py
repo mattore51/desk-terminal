@@ -1,0 +1,121 @@
+"""Offline screen checks. Optional dependencies: Python Playwright and Chromium."""
+import shutil
+import unittest
+from pathlib import Path
+from urllib.parse import urlsplit
+
+try:
+    from playwright.sync_api import sync_playwright
+except ImportError:
+    sync_playwright = None
+
+STATIC = Path(__file__).resolve().parents[1] / "static"
+
+
+@unittest.skipUnless(sync_playwright and shutil.which("chromium"), "needs Playwright and Chromium")
+class Mobile(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.runner = sync_playwright().start()
+        cls.addClassCleanup(cls.runner.stop)
+        cls.browser = cls.runner.chromium.launch(executable_path=shutil.which("chromium"))
+        cls.addClassCleanup(cls.browser.close)
+
+    def serve(self, route):
+        path = urlsplit(route.request.url).path
+        if path.startswith("/api/"):
+            self.requests.append(path)
+            body = {
+                "/api/ui": dict(prefs=self.prefs, sources=[], groups={}, topics=["Markets"]),
+                "/api/board": dict(markets=[], watchlist=[], portfolio=[], own=[]),
+                "/api/nyse": dict(sessions=[]),
+            }.get(path, {})
+            route.fulfill(json=body)
+        else:
+            route.fulfill(path=STATIC / (path.lstrip("/") or "index.html"))
+
+    def open_page(self, android=True, width=390, **settings):
+        self.prefs = dict(newsPlan=1, home="SQL", quoteLayout=1, goldPlan=1, phonePrices=False, **settings)
+        self.requests = []
+        page = self.browser.new_page(viewport={"width": width, "height": 720}, is_mobile=True,
+                                     has_touch=True, reduced_motion="reduce")
+        self.addCleanup(page.close)
+        page.set_default_timeout(4000)
+        page.on("pageerror", lambda error: self.errors.append(str(error)))
+        page.route("**/*", self.serve)
+        if android:
+            page.add_init_script("window.DeskAndroid = {}")
+        page.goto("http://desk.test/")
+        page.wait_for_function("board && view.dataset.page === 'SQL'")
+        return page
+
+    def setUp(self):
+        self.errors = []
+
+    def tearDown(self):
+        self.assertEqual(self.errors, [])
+
+    def test_quotes_arriving_under_menu(self):
+        page = self.open_page(boardPeriod="1W")
+        page.locator('#tabs [data-tab=menu]').tap()
+        page.evaluate("""() => {
+          board.watchlist = Array.from({length: 12}, (_, i) =>
+            ({symbol: 'S' + i, label: 'Stock ' + i, price: 10, pct: 2}));
+          paintBoard(); paintTape(); getTrends();
+        }""")
+        self.assertEqual(page.locator("#tape [data-go], #board .q").count(), 0)
+        page.locator('#functions [data-fn=HELP]').tap()
+        self.assertEqual(page.locator("#tape [data-go]").count(), 24)
+        self.assertEqual(page.locator("#board .q, #helpTopics .helpLink").count(), 0)
+        self.assertNotIn("/api/trends", self.requests)
+        self.assertNotIn("/api/portfolio", self.requests)
+        page.locator('#tabs [data-tab=menu]').tap()
+        page.locator('[aria-controls="functions-MOV"]').tap()
+        with page.expect_request("**/api/trends?*"):
+            page.locator('#functions [data-tab=board]').tap()
+        self.assertEqual(page.locator("#board .q").count(), 12)
+        page.evaluate("prefs.tape = false; paintMenu(); paintTape()")
+        self.assertEqual(page.locator("#tape button").count(), 0)
+
+    def test_menu_and_help_cover_every_page(self):
+        for android in (True, False):
+            with self.subTest(android=android):
+                page = self.open_page(android, width=320)
+                page.locator('#tabs [data-tab=menu]').tap()
+                for root in ("functions", "helpTopics"):
+                    box = page.locator("#" + root)
+                    self.assertTrue(box.is_visible())
+                    self.assertTrue(box.evaluate("e => e.scrollWidth <= e.clientWidth"))
+                    keys = []
+                    for topic in box.locator(".topic").all():
+                        topic.tap()
+                        self.assertEqual(box.locator("section>div:not([hidden])").count(), 1)
+                        keys += box.locator("section>div button").evaluate_all("""buttons => buttons.map(
+                          b => b.dataset.fn || b.dataset.pick || b.dataset.tab || b.dataset.go.split(' ').pop())""")
+                    if root == "functions":
+                        self.assertCountEqual(keys, page.evaluate("PAGES.filter(k => k !== 'HELP')") +
+                                              (["board"] if android else []))
+                        box.locator('[data-fn=HELP]').tap()
+                    else:
+                        self.assertCountEqual(keys, page.evaluate("PAGES.filter(k => k !== 'HELP')") + ["SET"])
+                        box.locator('[data-go=SET]').tap()
+                        page.wait_for_selector('#view[data-page=SET]')
+
+    def test_long_shortcuts_and_back_from_help(self):
+        page = self.open_page(width=320, appTabs=['IV', 'SINC', 'IMPH', 'HOUR'])
+        self.assertTrue(page.locator('#tabs button').evaluate_all(
+            'buttons => buttons.every(b => b.scrollWidth <= b.clientWidth)'))
+        page.locator('#tabs [data-tab=menu]').tap()
+        page.locator('#functions [data-fn=HELP]').tap()
+        self.assertTrue(page.evaluate("phoneBack()"))
+        page.wait_for_selector('#view[data-page=SQL]')
+
+    def test_landscape_preferences_and_company_picker(self):
+        page = self.open_page(width=900, menu=["FA", "GP"], menuOff=["HELP", "IV"])
+        page.set_viewport_size({"width": 900, "height": 390})
+        page.locator('#tabs [data-tab=menu]').tap()
+        page.locator('[aria-controls="functions-DES"]').tap()
+        self.assertEqual(page.locator('#functions [data-fn=HELP], #functions [data-pick=IV]').count(), 0)
+        self.assertEqual(page.locator('#functions [data-pick]').first.get_attribute("data-pick"), 'FA')
+        page.locator('#functions [data-pick=GP]').tap()
+        page.wait_for_selector('#pickq')
