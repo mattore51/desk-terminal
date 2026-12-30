@@ -92,6 +92,8 @@ def prepare(folder):
 
         terminal.updater.available = lambda: None  # a new version arrives as a new Android package
 
+        terminal.FRAMES = "'none'"  # any frame of the app's page could call the app itself (DeskAndroid)
+
         def no_filing_marks(symbol, zone):  # the "Filings" marks on the price chart
             raise terminal.HTTPException(501, "SEC filings are not in the phone version yet.")
         terminal.filing_marks = no_filing_marks

@@ -2,6 +2,13 @@
 
 Last updated: 2026-12-30, by Claude.
 
+## Android: TradingView apart from the native functions (unreleased, based on 2.30.0; waits for approval)
+- Problem: pull request 45 showed `s.tradingview.com` in a frame of the WebView that has `DeskAndroid` (`addJavascriptInterface`). Android gives that object to every frame. Android Preview 2.30.0 has the problem; the computer does not.
+- `ChartActivity.java` (new) shows TradingView in a second WebView without any native interface, opened by `DeskAndroid.tradingview`. `MainActivity` refuses every address but its own server, frames included, and `FRAMES` in `server.py` becomes `'none'` in the app. `chartSource()` in `static/app.js` keeps the Desk Terminal chart on the Chart page of the app. `prefs.chartSource` is not changed.
+- Tests: `tests/test_android_isolation.py`, two in `tests/test_mobile.py`, and `android/app/src/androidTest` for a phone or emulator.
+- `VERSION` (2.30.0) and `versionCode` (14) are unchanged. Raise `versionCode` with the next package: with the same number Android lets the affected package go back over the corrected one.
+- The preview is a different app (`io.github.mattore51.deskterminal.preview`) signed with a debug key that is not in the repository. Only whoever holds that key can make an update for it.
+
 ## Mobile navigation and ticker performance (released in 2.30.0)
 - In `static/app.js`, More and the grouped All menu share `phoneDirectory` with Help. `static/phone.js` supplies the Android icons and company picker. The desktop menu, desktop guide and the browser's ungrouped option remain available.
 - `paintTape` previously treated a hidden strip as one pixel wide. A quote batch arriving while the menu was open could leave thousands of buttons for the next page to lay out. At 390 px with 12 simulated quotes, Chromium created 9,360 ticker buttons before the fix and 24 afterwards. The phone defers hidden price rows and longer-period trends. The live subscription stays in place.
