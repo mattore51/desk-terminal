@@ -89,6 +89,7 @@ GOOD TO KNOW
 - Prices stream from Yahoo Finance. Some exchanges send them 15 minutes late or more. Do not use them to place orders.
 - The portfolio does not update from your brokers. Read a new file when you buy or sell.
 - In GP and MON a yellow line marks your break-even on the shares you hold: what you paid in euro, at today's exchange rate. Arrows mark the days you bought or sold.
+- Above the chart in GP, choose Desk Terminal or TradingView. TradingView has its own tools and delayed or end-of-day prices; break-even, indicators and saved drawings are on the Desk Terminal chart.
 - Chart view in GP changes the chart height, shows the news column beside it, or switches the break-even line off.
 - Draw, on the GP chart, has a ruler (change, percentage, candles, time; Shift and click also starts it) and lines and boxes with colour and opacity. Press a drawing to move it, drag its ends to change it, then Delete removes it.
 - In GP, Events adds marks for your trades, earnings, filings and news. Press a mark to see its source.

@@ -38,20 +38,12 @@
 .app body.searching #command,.app body.searching #command:focus-within{border:0;outline:0;box-shadow:none}
 
 /* bottom buttons */
-.app #tabs{grid-template-columns:repeat(5,1fr);background:var(--panel);border-top:1px solid var(--line)}
-.app #tabs button{min-height:62px;padding:6px 0;display:flex;flex-direction:column;align-items:center;gap:2px;border:0;font-size:12px;color:var(--dim);white-space:nowrap}
+.app #tabs{grid-template-columns:repeat(5,minmax(0,1fr));background:var(--panel);border-top:1px solid var(--line)}
+.app #tabs button{min-width:0;min-height:62px;padding:6px 2px;display:flex;flex-direction:column;align-items:center;gap:2px;border:0;font-size:12px;color:var(--dim);white-space:nowrap}
+.app #tabs button span{max-width:100%;overflow:hidden;text-overflow:ellipsis}
 .app #tabs button i{display:grid;place-items:center;width:52px;height:28px;border-radius:999px}
 .app #tabs button[aria-current=page]{color:var(--text)}
 .app #tabs button[aria-current=page] i{background:var(--on);color:var(--hi)}
-
-/* "More": everything, as tiles */
-.app body[data-pane=menu] nav{display:block;padding:4px var(--side) 24px;background:var(--bg)}
-.app nav section{margin-top:14px}
-.app nav h2{font-size:14px;font-weight:600;color:var(--dim);margin:0 0 8px;padding:0;background:none;position:static}
-.app nav section>div{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
-.app nav button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;min-height:82px;padding:10px 4px;text-align:center;font-size:13px;line-height:1.2;background:var(--panel);border:0;border-radius:var(--r);color:var(--text)}
-.app nav button svg{color:var(--accent)}
-.app nav button[aria-current=page]{box-shadow:inset 0 0 0 1px var(--accent)}
 
 /* pages */
 .app #view{padding:10px var(--side) 28px}
@@ -170,6 +162,8 @@
 .app .subtabs button{flex:1 0 auto;min-height:44px;padding:0 10px;color:var(--dim);font-size:14px;border-bottom:3px solid transparent}
 .app .subtabs button[aria-selected=true]{color:var(--text);font-weight:600;border-bottom-color:var(--accent)}
 .app #view>#chart{flex:1 0 46dvh;min-height:300px;border:0;margin-inline:calc(var(--side)*-1)}
+.app #view>#tv{flex:1 0 60dvh;min-height:380px;border:0;margin-inline:calc(var(--side)*-1)}
+.app .bar.chartTools>.seg{flex:1 1 100%}.app .seg .btn{flex:1}
 .app .bar.periods{justify-content:space-between;gap:2px;margin-top:6px;padding-inline:8px}
 .app .periods .btn{flex:1 0 auto;min-width:0;min-height:36px;padding:0 6px;font-size:13px;background:none}
 .app .periods .btn[aria-pressed=true]{background:var(--on)}
@@ -279,3 +273,14 @@ section .cardTitle{margin-bottom:3px}
 #company .cardTitle h1{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #company button{min-height:44px}
 .pageLinks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+
+/* The Android WebView can be wider than the browser's phone breakpoint in landscape. */
+@media(min-width:821px){
+.app #gear span,.app #command kbd,.app footer,.app .split,.app #news,.app nav,.app #board{display:none}
+.app #tabs{display:grid;flex:none}
+.app #grid{display:block;overflow:hidden}
+.app #view,.app #board{height:100%}
+.app body[data-pane=board] #board{display:block}
+.app body[data-pane=board] #view,.app body[data-pane=menu] #grid,.app body[data-pane=menu] #tape{display:none}
+.app body[data-pane=menu] nav.directory{display:block;flex:1;overflow:auto}
+}

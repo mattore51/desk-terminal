@@ -57,7 +57,7 @@ import dividends
 import english
 import updater
 import volatility
-from desk import examples, importer, insight, marks, nyse, research, since, tickers, xray
+from desk import examples, importer, insight, marks, nyse, research, since, tickers, tradingview, xray
 from desk.live import Hub
 
 for name in ("yfinance", "edgar", "httpx"):
@@ -329,7 +329,7 @@ async def local_only(request: Request, call_next):
         return JSONResponse({"detail": "Local access only."}, 403)
     response = await call_next(request)
     response.headers["Cache-Control"] = "no-store" if request.url.path.startswith("/api/") else "no-cache"
-    response.headers["Content-Security-Policy"] = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'"
+    response.headers["Content-Security-Policy"] = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-src https://s.tradingview.com; frame-ancestors 'none'"
     return response
 
 
@@ -1564,6 +1564,21 @@ def exchange_zone(s):
         return ZoneInfo(cached(("tz", s), 86400, run))
     except Exception:
         return ZoneInfo("America/New_York")
+
+
+@app.get("/api/tradingview/{s}")
+def tradingview_symbol(s: str):
+    s, exchange = sym(s), None
+    if tradingview.needs_exchange(s):
+        def run():
+            t = yf.Ticker(s)
+            t.history(period="5d")
+            return t.get_history_metadata()["exchangeName"]
+        try:
+            exchange = cached(("tvx", s), 86400, run)
+        except Exception:
+            raise HTTPException(502, "The exchange of this symbol is not known yet. Try again in a minute.")
+    return tradingview.chart(s, exchange)
 
 
 def filing_marks(s, zone):

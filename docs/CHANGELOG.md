@@ -2,9 +2,10 @@
 
 Newest first. The version number lives in `VERSION` and must be `MAJOR.MINOR.PATCH`.
 
-## Unreleased
+## 2.30.0 - 2026-12-30
 
 ### Added
+- **TradingView chart as a second choice** on the Chart page: press Desk Terminal or TradingView above the chart, one or the other. It follows the symbol you open or search. The Desk Terminal chart stays the starting one. TradingView prices are delayed 15 minutes or more, and for Milan, Xetra and Switzerland its free chart has end-of-day prices only. Where it does not carry a symbol (London, Tokyo, VIX and others) the Desk Terminal chart is shown instead. Break-even line, indicators and saved drawings are on the Desk Terminal chart only. TradingView can see which symbol its chart shows.
 - In the Android app, **price alerts** arrive as phone notifications, also when the app is closed (checked about every 15 minutes).
 - In the Android app, **news notifications** for the shares you choose. Off until you switch them on in Customize > News and widget, also reached from the `NEWS` page.
 - The news widget follows "Only with a ticker" and counts the tickers it has no room for.
@@ -15,6 +16,9 @@ Newest first. The version number lives in `VERSION` and must be `MAJOR.MINOR.PAT
 
 ### Fixed
 - In the Android app with Gold and black, the words on a chosen button can be read.
+- Fixed a pause when leaving the phone menu for Help or another page. Incoming quotes could create hundreds of copies of the hidden ticker.
+- More and the grouped All menu now open one category at a time. Help has a direct shortcut and a compact guide with tappable examples.
+- The phone builds the Prices list and requests its weekly or monthly charts when you open it. Live quotes still update. Android keeps its bottom tabs in landscape and Back returns to the previous page after opening Help from More.
 
 ## 2.29.0 - 2026-12-30
 
