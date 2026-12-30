@@ -2,6 +2,11 @@
 
 Newest first. The version number lives in `VERSION` and must be `MAJOR.MINOR.PATCH`.
 
+## Unreleased
+
+### Fixed
+- In the Android app, a headline with a long list of tickers no longer makes the News page slide sideways.
+
 ## 2.30.0 - 2026-12-30
 
 ### Added

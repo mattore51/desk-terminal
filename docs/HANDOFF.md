@@ -208,3 +208,8 @@ The change on the chart follows the picked period (pull request 5), approved by 
 - Reconciled pull request 14 with main at `855fc028c64f85ae25b0350344733dad70de091f` (pull request 46). The sole merge conflict was the changelog; both sets of notes are retained. The mobile ticker, Help, landscape and deferred Prices behavior remains in the source.
 - Added offline tests for widget ticker summaries and filtering. Syntax checks passed and 112 unit tests passed each with native DuckDB and the Android SQLite stand-in (OpenBB and Edgar stand-ins in both runs). Tests used synthetic data only. The optional four Chromium integration tests could not run because the installed launcher lacks its binary and the Playwright download was unavailable.
 - No version or Android versionCode change, external iframe, or new service. Requires Windows CI, actual Android build and phone testing before a package is distributed. The old draft remains untouched.
+
+## Android package 2.30.0 (2026-12-30)
+- Built from main (2.30.0) plus one phone-only fix in `static/phone.css` (long ticker lists wrap). `versionCode` is 15; the next package uses 16.
+- Checked on Linux at phone size with invented data: update from the 2.29.0 data (portfolio, watchlist, drawings, theme and start page kept), More menu, Help, News width, TradingView switch. Not tried on an Android device or emulator, or on Windows.
+
