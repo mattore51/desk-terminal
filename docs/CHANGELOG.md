@@ -2,6 +2,11 @@
 
 Newest first. The version number lives in `VERSION` and must be `MAJOR.MINOR.PATCH`.
 
+## 2.28.2 - 2026-12-29
+
+### Fixed
+- **Import export file** also brings back the lines and boxes drawn on the price charts, and undoing an import restores the previous ones. A file made before 2.27.0 leaves the drawings as they are.
+
 ## 2.28.1 - 2026-12-29
 
 ### Fixed
