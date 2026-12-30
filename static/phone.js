@@ -40,6 +40,11 @@
     document.body.dataset.fn = state.fn;
   }
 
+  // ---------- the strips behind the phone's own bars follow the theme
+  const paintColours0 = paintColours;
+  const tint = () => window.DeskAndroid.tint?.(...getComputedStyle(header).backgroundColor.match(/\d+/g).slice(0, 3).map(Number));
+  paintColours = () => { paintColours0(); tint(); };
+
   // ---------- going back, also with the phone's own back button
   const trail = [];
   const go0 = go, paintTabs0 = paintTabs;

@@ -20,6 +20,9 @@ in a WebView. It starts empty; "Import export file" on `PORT` loads a file saved
 - `NewsWidget.java`, `NewsService.java` and `OpenLink.java` are the Home screen widget. The list is filled by
   `desk_android.widget_news`, which loads `server.py` without starting the server. Android calls it about every 30 minutes,
   when the app is closed and from the refresh button.
+- `Watch.java` and `WatchJob.java` post the notifications. What to notify is decided in `desk/notify.py`, called through
+  `desk_android.notifications`. A `JobScheduler` job looks about every 15 minutes, only while an alert waits or news
+  notifications are on.
 - `patch_curl.py` lets `curl_cffi` use the older `cffi` available on Android.
 
 A change to the server must keep working with these stand-ins (SQLite, pydantic 1, pandas 2.1).
@@ -27,7 +30,8 @@ A change to the server must keep working with these stand-ins (SQLite, pydantic 
 ## Differences from the Windows app
 
 - SEC filings (also as marks on the price chart), insider trades and large holders are not available.
-- Price alerts ring only while the app is open (see `ROADMAP.md`).
+- Price alerts and news about chosen shares arrive as phone notifications. With the app closed the check runs about every
+  15 minutes, so they can come late and a price touched and left in between is missed.
 - Updates arrive as a new package, not from GitHub by themselves.
 - The start screen is the computer's (`static/welcome.html`), shown while Python starts. It then opens as gold armour
   plates (`static/armor.js`).

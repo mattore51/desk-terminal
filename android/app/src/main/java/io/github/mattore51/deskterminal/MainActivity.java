@@ -48,6 +48,7 @@ public class MainActivity extends Activity {
     private static final String NOTIFY = "android.permission.POST_NOTIFICATIONS";
 
     private WebView web;
+    private FrameLayout frame;
     private ValueCallback<Uri[]> picking;
     private String saving;
     private String opening;  // the page a tapped notification asks for, until the page takes it
@@ -57,7 +58,7 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         web = new WebView(this);
-        web.setBackgroundColor(0xFF0A0E16);
+        web.setBackgroundColor(0xFF070604);
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
@@ -97,8 +98,8 @@ public class MainActivity extends Activity {
         });
 
         // Keep the page clear of the status bar, the navigation bar and the keyboard.
-        FrameLayout frame = new FrameLayout(this);
-        frame.setBackgroundColor(0xFF0A0E16);
+        frame = new FrameLayout(this);
+        frame.setBackgroundColor(getSharedPreferences("look", MODE_PRIVATE).getInt("frame", 0xFF100D07));
         frame.setFitsSystemWindows(true);
         frame.addView(web);
         setContentView(frame);
@@ -147,8 +148,16 @@ public class MainActivity extends Activity {
     }
 
     private void show(String body) {
-        String html = "<meta name='viewport' content='width=device-width'><body style='background:#0a0e16;color:#ccc;font-family:sans-serif;padding:24px'>" + body;
+        String html = "<meta name='viewport' content='width=device-width'><body style='background:#070604;color:#ccc;font-family:sans-serif;padding:24px'>" + body;
         web.loadData(Base64.encodeToString(html.getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP), "text/html; charset=utf-8", "base64");
+    }
+
+    /** Called by the page: the strips around it, behind the phone's own bars, take the theme's colour. */
+    @JavascriptInterface
+    public void tint(int red, int green, int blue) {
+        int colour = 0xFF000000 | red << 16 | green << 8 | blue;
+        getSharedPreferences("look", MODE_PRIVATE).edit().putInt("frame", colour).apply();
+        runOnUiThread(() -> frame.setBackgroundColor(colour));
     }
 
     /** Called by the page to save an export file where the user chooses. */
