@@ -18,6 +18,10 @@ class Curtain(unittest.TestCase):
         page = (STATIC / "index.html").read_text(encoding="utf-8")
         self.assertLess(page.index('src="intro.js"'), page.index('src="app.js"'))
 
+    def test_page_loads_the_phone_armour_before_the_intro(self):
+        page = (STATIC / "index.html").read_text(encoding="utf-8")
+        self.assertLess(page.index('src="armor.js"'), page.index('src="intro.js"'))
+
 
 if __name__ == "__main__":
     unittest.main()

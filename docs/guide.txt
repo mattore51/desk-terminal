@@ -3,7 +3,7 @@ A personal market terminal that runs on your own Windows computer, with a phone 
 
 INSTALL
 Double-click INSTALL APP.bat once. It downloads about 300 MB and can take several minutes.
-Then open Desk Terminal from its icon on the Desktop. Right-click the icon in the taskbar to pin it.
+Then open Desk Terminal from its icon on the Desktop. With the window open, right-click its icon in the taskbar to pin it.
 START.bat does the same in the browser, without the app window.
 Closing the window stops everything, alerts included: minimise it to keep them working.
 
@@ -51,6 +51,9 @@ Your own positions are not touched. "Back to my portfolio" closes the example.
 "Start from zero" empties everything and keeps a copy that can come back.
 
 MAKE IT YOURS
+The pages are grouped under a few menu buttons. The arrow beside the eye goes back to the previous page.
+The next button tucks away the menu row and the ticker: point at the thin line under the top bar to see them.
+
 Customize, at the top left: first page, time zone, clocks, menu, the two side columns, the ticker and the news sources.
 In Customize, drag the gold divider beside a column. Release to apply its width. Double-click to reset.
 On startup, a soft shadow clears as prices and headlines arrive. Reduced motion skips the effect.
@@ -85,6 +88,9 @@ To uninstall, delete that folder and this one.
 GOOD TO KNOW
 - Prices stream from Yahoo Finance. Some exchanges send them 15 minutes late or more. Do not use them to place orders.
 - The portfolio does not update from your brokers. Read a new file when you buy or sell.
+- In GP and MON a yellow line marks your break-even on the shares you hold: what you paid in euro, at today's exchange rate. Arrows mark the days you bought or sold.
+- Chart view in GP changes the chart height, shows the news column beside it, or switches the break-even line off.
+- Draw, on the GP chart, has a ruler (change, percentage, candles, time; Shift and click also starts it) and lines and boxes with colour and opacity. Press a drawing to move it, drag its ends to change it, then Delete removes it.
 - In GP, Events adds marks for your trades, earnings, filings and news. Press a mark to see its source.
 - In GP choose the period and the size of each candle, from 1 minute to 1 month. Yahoo keeps 1-minute candles for a few days only.
 - Totals are in euro.

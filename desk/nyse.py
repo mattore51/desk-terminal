@@ -75,9 +75,10 @@ def fetch():
 
 
 def calendar(official=None):
-    this = datetime.now(NY).date().year
+    today = datetime.now(NY).date()
+    this = today.year
     days, sources = {}, {}
-    for y in range(this, this + 3):
+    for y in range((today - timedelta(7)).year, this + 3):
         closed, early = by_rule(y)
         if official and y in official[0]:
             closed, early = official[0][y], [d for d in official[1] if d.year == y]
@@ -87,11 +88,16 @@ def calendar(official=None):
         days |= {str(d): {"name": n, "closed": True} for d, n in closed.items()}
         days |= {str(d): {"name": "Closes at 1:00 pm", "closed": False} for d in early}
     at = lambda d, h, m=0: datetime.combine(d, time(h, m), NY).timestamp()
-    sessions, d = [], datetime.now(NY).date() - timedelta(1)
-    while len(sessions) < 12:
+    # Keep the last close for the timeline even on Sundays and long weekends.
+    d = today - timedelta(1)
+    while d.weekday() >= 5 or days.get(str(d), {}).get("closed"):
+        d -= timedelta(1)
+    sessions = []
+    while len(sessions) < 13:
         info = days.get(str(d))
         if d.weekday() < 5 and not (info and info["closed"]):
             short = info is not None
             sessions.append({"date": str(d), "pre": at(d, 4), "open": at(d, 9, 30), "close": at(d, 13 if short else 16), "post": at(d, 17 if short else 20), "short": short})
         d += timedelta(1)
-    return {"days": dict(sorted(days.items())), "sources": sources, "sessions": sessions, "page": PAGE}
+    sources.pop(this - 1, None)
+    return {"days": {k: v for k, v in sorted(days.items()) if k >= str(this)}, "sources": sources, "sessions": sessions, "page": PAGE}
