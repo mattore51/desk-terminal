@@ -33,7 +33,19 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.14.3"
+      - name: Prepare the verified Robolectric API 35 runtime
+        run: |
+          version=15-robolectric-13954326-i7
+          jar="android-all-instrumented-$version.jar"
+          path="org/robolectric/android-all-instrumented/$version/$jar"
+          mkdir -p "$RUNNER_TEMP/robolectric"
+          cd "$RUNNER_TEMP/robolectric"
+          curl -fsSL --retry 3 "https://maven-central.storage-download.googleapis.com/maven2/$path" -o "$jar" ||
+            curl -fsSL --retry 3 "https://repo.maven.apache.org/maven2/$path" -o "$jar"
+          echo "06c4c8602d6db7486266a982bc55834ed6dfebd62a0b88daca204139ecf142cb  $jar" | sha256sum --check
       - name: Run Android tests and compile unsigned stable build
+        env:
+          JAVA_TOOL_OPTIONS: -Drobolectric.dependency.dir=${{ runner.temp }}/robolectric
         run: gradle -p android -PdeskStable=true testDebugUnitTest assembleDebugAndroidTest assembleRelease
       - name: Verify the stable package and its private file provider
         run: |
