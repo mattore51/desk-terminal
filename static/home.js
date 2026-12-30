@@ -140,7 +140,7 @@
   async function newsCard(get, alive) {
     const d = await get(newsPath());
     const box = alive() && onHome('headlines');
-    if (box) box.innerHTML = cardTitle('Headlines', 'NEWS', 'More news') + (d.items.slice(0, 5).map(n => story(n, true)).join('') || '<p class="dim">No headlines right now.</p>');
+    if (box) box.innerHTML = cardTitle('Headlines', 'NEWS', 'More news') + (withTicker(d.items).slice(0, 5).map(n => story(n, true)).join('') || '<p class="dim">No headlines right now.</p>');
   }
   const LOAD = { balance: portfolioCard, moves: moversCard, headlines: newsCard };
   const FAILED = {

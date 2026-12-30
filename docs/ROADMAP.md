@@ -7,7 +7,7 @@ Priorities, not promises. The owner decides what is built. Move finished items t
 - On a disposable phone profile, test a complete import, a rejected incomplete file, undo and redo, widget resize and an update signed with the same key.
 
 ## Next
-- Android, right after the first full version, high priority: price alerts that ring while the app is closed. The owner counts this as very important for phone users. It needs a foreground service (or another background check), a notification permission and a look at battery use.
+- Android: try the price alert and news notifications on a real phone. If checks every 15 minutes are too slow, look at a foreground service (and its battery use).
 - More automated tests: updater, portfolio arithmetic, preference migration and stream ordering.
 - A Windows check of `INSTALL APP.bat` from a clean machine.
 
