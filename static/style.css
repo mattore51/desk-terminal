@@ -400,3 +400,30 @@ body[data-pane=menu] nav h2{grid-column:1/-1;position:static;padding:14px 12px 6
 /* The Android app has its own top bar and pages. */
 .app #goback,.app #tuck{display:none}
 .app #bars,.app #barsIn{display:contents}
+
+/* Gold and black: the colours of the opening curtain. The picture is a gold ribbon of threads on black
+   (Gradient Studio: Ribbon, Thread); --veil darkens it for the Background brightness choice. Menus and side panels stay solid. */
+:root.gold{--bg:#070604;--panel:#141008;--raise:#241c0c;--line:#4a3a1b;--text:#fdf7ea;--dim:#d9cbab;--accent:#ffce51;--hi:#ffe09a;--on:#4a3710;--edge:#a58032;--fresh:#2a1f08;--ticker:#fff;--head:#1a1408;--tk:#93d0ff;--tk-bg:#0f2942;--title:#ffd05a;--src:#e9c46e;--warn:#ffb066;--up:#4be38f;--down:#ff8278}
+:root.gold body{background:linear-gradient(var(--veil,transparent),var(--veil,transparent)),linear-gradient(to top,#0504038c,#05040380 45%,#05040366),url(gold-wide.webp) center bottom/cover,#050403;text-shadow:0 1px 2px #000b}
+@media(max-width:820px){:root.gold body{background:linear-gradient(var(--veil,transparent),var(--veil,transparent)),linear-gradient(to top,#0504038c,#05040380 45%,#05040366),url(gold-tall.webp) center bottom/cover,#050403}}
+:root.gold header,:root.gold header nav,:root.gold nav,:root.gold #tabs,:root.gold footer,:root.gold #demo{background:#100d07}
+:root.gold header{border-bottom-color:var(--edge)}
+:root.gold header nav{border-bottom:0}
+:root.gold #cmd,:root.gold #refresh,:root.gold #eye,:root.gold #gear{background:transparent}
+:root.gold #active,:root.gold .btn.go,:root.gold .btn[aria-pressed=true]{background:linear-gradient(#ffe39a,#ffce51 45%,#c6901c);text-shadow:none}
+:root.gold #tape{background:#000;border-bottom-color:var(--edge)}
+:root.gold #board,:root.gold #news{background:#0a0805f2}
+@media(max-width:820px){:root.gold #board{background:#0a0805d9}}
+:root.gold #view{background:#070604b8}
+:root.gold .split{background-color:#0a0805}
+:root.gold .boardHead,:root.gold #news h2{background:#141007}
+:root.gold #board h2{background:#1d160a}
+:root.gold #view h2{background:transparent}
+:root.gold #suggest{background:#1d170b}
+:root.gold #menulist{background:#1b150a}
+:root.gold .btn:not(.go,[aria-pressed=true]),:root.gold #indicators details,:root.gold #insight{background:#161108}
+:root.gold .chip,:root.gold #bells div,:root.gold .shut,:root.gold .early,:root.gold .q b.x{text-shadow:none}
+:root.gold td,:root.gold .facts div,:root.gold .q,:root.gold .sorter li,:root.gold details{border-bottom-color:#ffce511c}
+/* A price change flashes a soft tint: the text on it stays readable. */
+:root.gold .flash-up{animation-name:gup}:root.gold .flash-down{animation-name:gdown}
+@keyframes gup{0%{background:#4be38f55}}@keyframes gdown{0%{background:#ff827855}}

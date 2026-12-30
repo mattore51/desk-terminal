@@ -158,7 +158,7 @@ const OPTIONAL = ['Futures', 'US indices', 'Europe & Asia', 'Rates & FX'];
 const DEFAULTS = { quoteLayout: 1, groupMenu: true, tucked: false, phonePrices: true, home: 'PORT', homeCards: [], homeOff: ['watch'], tz: NEWYORK, clocks: [HERE_TZ], menu: [], menuOff: [], panels: [...FAST], panelsOff: [...OPTIONAL], rows: {}, rowsOff: [], tape: true, board: true, news: true, appTabs: ['PORT', 'NEWS', 'GP', 'HEAT'], tabs: ['PORT', 'PIE', 'NEWS'], newsOff: [], newsSeen: [], newsPlan: 0,
   panelsOn: [], swap: false, boardW: 318, newsW: 350, greeting: 'Welcome', trader: 'Trader', boardPeriod: '1D', wallSymbols: [], wallCols: 'auto', mini: 'line', miniGroups: {}, qname: 'name', qspark: true, qprice: true, qpct: true,
   newsTopic: 'All', newsTagged: false, newsWords: {}, newsSource: true, newsTags: true, newsSize: 'normal', widgetNews: 'All', widgetText: 'normal', newsAlerts: false, newsAlertOff: [], newsAlertSince: 0,
-  tapeMode: 'panels', tapeSets: [], tapeOff: [], tapeOwn: [], tapeSpeed: 'normal', tapePrice: true, tapePct: true, colours: 'blue', qsub: 'other', names: {}, awayAfter: '30', dividendTax: '0', peek: true, hideAmounts: false, ruleDrop: '60', myPosition: true, chartSize: 'large', chartNews: false, volOff: [], keepVol: true, marks: [], insight: true, indicators: structuredClone(STANDARD_INDICATORS) };
+  tapeMode: 'panels', tapeSets: [], tapeOff: [], tapeOwn: [], tapeSpeed: 'normal', tapePrice: true, tapePct: true, colours: 'gold', bgLight: '100', goldPlan: 0, qsub: 'other', names: {}, awayAfter: '30', dividendTax: '0', peek: true, hideAmounts: false, ruleDrop: '60', myPosition: true, chartSize: 'large', chartNews: false, volOff: [], keepVol: true, marks: [], insight: true, indicators: structuredClone(STANDARD_INDICATORS) };
 // The line below the all-time high that each person chooses; 60% until they change it.
 const ruleDrop = () => { const n = Number(String(prefs.ruleDrop).replace(',', '.')); return n >= 1 && n <= 99 ? n : 60; };
 const ruleName = () => `−${ruleDrop()}%`;
@@ -177,7 +177,10 @@ const takePrefs = d => { const p = d.prefs || {}; for (const k in DEFAULTS) pref
     prefs.panels = [...FAST, ...prefs.panels.filter(t => !FAST.includes(t))];
     prefs.panelsOff = [...new Set([...prefs.panelsOff, ...OPTIONAL])];
   }
-  const save = migrate || !prefs.newsPlan || fresh_.length; prefs.newsPlan = 1; prefs.newsSeen = sources.map(x => x.id); if (save) savePrefs();
+  // Gold and black became the theme everyone starts on. Blue was the default until then, so it moves over once; Amber was always a choice.
+  const toGold = !prefs.goldPlan;
+  if (toGold) { if (prefs.colours === 'blue') prefs.colours = 'gold'; prefs.goldPlan = 1; }
+  const save = toGold || migrate || !prefs.newsPlan || fresh_.length; prefs.newsPlan = 1; prefs.newsSeen = sources.map(x => x.id); if (save) savePrefs();
   topics = d.topics; store.set('prefs', prefs); };
 let saving = Promise.resolve();
 function savePrefs() { store.set('prefs', prefs); const copy = structuredClone(prefs); return saving = saving.catch(() => 0).then(() => api('ui', copy)).catch(e => { $('#status').textContent = 'Not saved: ' + e.message; }); }
@@ -251,9 +254,20 @@ function paintMenu() {
   $('#tape').hidden = !prefs.tape; paintColumns(); paintEye(); paintColours();
 }
 function paintColours() {
-  document.documentElement.classList.toggle('amber', prefs.colours === 'amber');
-  const css = getComputedStyle(document.documentElement), bg = css.getPropertyValue('--bg').trim();
-  LOOK.layout.background.color = bg;
+  const root = document.documentElement, gold = prefs.colours === 'gold';
+  for (const name of ['amber', 'gold']) root.classList.toggle(name, prefs.colours === name);
+  // Background brightness: gold covers its picture with a darker veil, the plain themes shade their own colours.
+  const light = ['100', '75', '50', '25', '0'].includes(prefs.bgLight) ? prefs.bgLight / 100 : 1;
+  root.style.removeProperty('--bg'); root.style.removeProperty('--panel');
+  root.style.setProperty('--veil', `rgb(5 4 3 / ${1 - light})`);
+  if (!gold && light < 1) for (const v of ['--bg', '--panel']) {
+    const hex = getComputedStyle(root).getPropertyValue(v).trim();
+    root.style.setProperty(v, '#' + hex.slice(1).match(/../g).map(c => Math.round(parseInt(c, 16) * light).toString(16).padStart(2, '0')).join(''));
+  }
+  const bg = getComputedStyle(root).getPropertyValue('--bg').trim();
+  // Gold lets its background show through the charts.
+  LOOK.layout.background.color = gold ? 'transparent' : bg;
+  LOOK.grid.vertLines.color = LOOK.grid.horzLines.color = gold ? '#ffce5114' : '#18181b';
   $('meta[name=theme-color]').content = bg;
 }
 function paintEye() {
@@ -2060,7 +2074,7 @@ async function showCustomize(alive) {
       <h2>Price chart</h2><form class="edit">${chartViewFields()}</form><p class="note">The yellow line is the price at which a share you hold gets back what it cost you.</p>
       <h2>Events on the price chart</h2><div class="bar">${markButtons()}</div><p class="note">Marks on GP for your trades, earnings results, SEC filings and news. All off at first. Filings cover US companies and need a contact email.</p>
       <h2>Parts of the screen</h2><div class="ticks">${tick('board', 'Prices column')}${tick('news', 'News column')}${tick('tape', 'Moving ticker')}${inApp ? '' : tick('tucked', 'Tuck away menu and ticker')}${tick('swap', 'Swap the two columns')}${tick('phonePrices', 'Open Prices first on phones')}${tick('peek', 'Details button next to names')}${tick('insight', 'Market insight on the chart')}${tick('hideAmounts', 'Hide my amounts (the eye at the top)')}</div>
-      <h2>Colours</h2><form class="edit"><label>Theme<select data-pref="colours">${opts([['blue', 'Blue'], ['amber', 'Amber (the old look)']], prefs.colours)}</select></label></form>
+      <h2>Colours</h2><form class="edit"><label>Theme<select data-pref="colours">${opts([['gold', 'Gold and black'], ['blue', 'Blue'], ['amber', 'Amber (the old look)']], prefs.colours)}</select></label><label>Background brightness<select data-pref="bgLight">${opts([['100', 'Full'], ['75', 'High'], ['50', 'Medium'], ['25', 'Low'], ['0', 'Off (plain dark)']], prefs.bgLight)}</select></label></form>
       <h2>Buttons at the bottom of the ${inApp ? 'screen' : 'phone'}</h2><form class="edit">${(inApp ? prefs.appTabs : prefs.tabs).slice(0, inApp ? 4 : 3).map((pick, i) => `<label>Button ${i + 1}<select data-tabpick="${i}">${inApp ? opts([['board', 'Prices'], ...Object.entries(FN).filter(([k]) => k !== 'PICK').map(([k, f]) => [k, f.name])], pick) : fnOpts(pick)}</select></label>`).join('')}</form>${inApp ? hint('More is always the last button.') : ''}
       <h2>Version</h2><p>Desk Terminal ${esc(v.version || '')}${v.new ? `. Version ${esc(v.new)} is ready.` : v.online ? ', up to date.' : '. GitHub is private or not reachable: new versions arrive directly in the program folder.'}</p>${v.note ? `<p class="note">${esc(v.note)}</p>` : ''}${v.new ? `<p style="padding-top:8px">${v.can_restart ? '<button class="btn go" data-update="1">Update and reopen</button>' : 'Close and reopen Desk Terminal to install it.'}</p>` : ''}<p class="note">An update never changes your portfolio or what you choose here.</p><p class="note">${TRADINGVIEW}</p>
       <p style="padding-top:14px"><button class="btn" data-defaults="1">Back to the original layout</button></p>`],
@@ -2234,7 +2248,7 @@ document.addEventListener('click', async e => {
   else if (d.go) { const { fn, rest } = split(d.go); go(fn, rest || state.symbol); }
   else if (d.mv) { const li = b.closest('li'), id = li.dataset.drag, key = li.dataset.key; moveItem(id, key, listOf(id).all().indexOf(key) + +d.mv); [...view.querySelectorAll(`[data-list="${CSS.escape(id)}"] li`)].find(x => x.dataset.key === key)?.querySelector(`[data-mv="${d.mv}"]:not(:disabled), .btn:not(:disabled)`)?.focus(); }
   else if (d.hide) { const li = b.closest('li'), id = li.dataset.drag; listOf(id).flip(li.dataset.key); layoutChanged(id); }
-  else if (d.defaults) { if (confirm('Put the menu, panels, clocks and news sources back as they were at the start? Your portfolio does not change.')) { prefs = { ...structuredClone(DEFAULTS), hideAmounts: prefs.hideAmounts, names: prefs.names, newsWords: prefs.newsWords, ruleDrop: prefs.ruleDrop }; mainOnly(); layoutChanged(); render(); loadNews(); } }
+  else if (d.defaults) { if (confirm('Put the menu, panels, clocks and news sources back as they were at the start? Your portfolio does not change.')) { prefs = { ...structuredClone(DEFAULTS), hideAmounts: prefs.hideAmounts, names: prefs.names, newsWords: prefs.newsWords, ruleDrop: prefs.ruleDrop, goldPlan: prefs.goldPlan }; mainOnly(); layoutChanged(); render(); loadNews(); } }
   else if (d.tagged) { prefs.newsTagged = !prefs.newsTagged; savePrefs(); loadNews(); if (state.fn === 'NEWS') render(true); }
   else if (d.sources) { srcOpen = !srcOpen; if (srcOpen) sources = (await api('ui')).sources; render(true); }
   else if (d.opensources) { srcOpen = true; sources = (await api('ui')).sources; go('NEWS'); }
