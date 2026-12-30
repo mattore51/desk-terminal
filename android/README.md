@@ -38,12 +38,30 @@ A change to the server must keep working with these stand-ins (SQLite, pydantic 
 - SEC filings (also as marks on the price chart), insider trades and large holders are not available.
 - Price alerts and news about chosen shares arrive as phone notifications. With the app closed the check runs about every
   15 minutes, so they can come late and a price touched and left in between is missed.
-- Updates arrive as a new package, not from GitHub by themselves.
+- Stable Android builds check GitHub for a signed APK. Windows and Android have independent update paths.
 - The start screen is the computer's (`static/welcome.html`), shown while Python starts. It then opens as gold armour
   plates (`static/armor.js`).
 - A Home page (`static/home.js`), chosen as the first page on new installations.
 - A layout of its own, and a Home screen widget with the news.
 - TradingView's chart opens on a screen of its own instead of inside the Chart page.
+
+## Stable Android updates
+
+Install the stable ARM64 APK once. Android identifies it as `io.github.mattore51.deskterminal.stable`. The original, Preview and Test 15 apps have separate data. To migrate, use Portfolio, Export in the old app. Open the empty stable app, use Portfolio, Import and review the result. Import replaces the target portfolio. Keep the original app and export until you have checked your positions, watchlist, alerts, preferences and drawings.
+
+Desk checks for updates on launch and daily while in use. On an unmetered connection it can download the APK automatically. On a metered connection it asks first. Choose Later to keep the current version or Install to continue. Android may ask you to allow installs from Desk Terminal and confirm Update. No additional application is required. Use Customize, General, Version, Check for updates to check manually.
+
+Before opening the installer, Desk verifies the APK again and saves a validated portfolio export in private storage. A failed check or backup stops installation. This does not reset the database or import anything. To recover, use Save update backup under Version, save the selected export outside the app, then use Portfolio, Import. If the server cannot start, the app offers the backup picker. These copies cannot survive deleting app storage or losing the phone. Keep a separate export in a safe location.
+
+### Build and distribution for maintainers
+
+Increase Android versionCode for each published build. Leave the Windows VERSION alone for Android changes. The following commands build an unsigned stable APK and run local tests. The debug test app has a different ID.
+
+    gradle -p android -PdeskStable=true testDebugUnitTest assembleDebugAndroidTest assembleRelease
+
+Run `android/sign-stable.ps1` on the trusted signing machine with Android build tools and the JDK on PATH. It reads a Windows protected password and a PKCS12 keystore outside the checkout, checks the certificate against `stable.sha256`, signs and verifies the APK, and writes the APK and checksum under the build directory. It will not replace an existing output. Keep an encrypted key backup and an independent recovery credential. Never send the key to a pull request runner. The Android workflow tests the unsigned build only.
+
+After explicit release approval, publish a regular GitHub release with tag `android-stable-N` and asset `DeskTerminal-android-N-arm64.apk`, where N is the decimal Android versionCode. Attach the checksum too. Publish the release only once all assets have uploaded. The app scans the 50 most recent releases, ignores drafts and previews, and uses GitHub's SHA256 asset digest, the installed and candidate signing certificates, the stable ID and a strictly increasing versionCode. No Windows release or branch can trigger installation. A fix for a faulty release needs a new, higher Android code.
 
 ## Build
 

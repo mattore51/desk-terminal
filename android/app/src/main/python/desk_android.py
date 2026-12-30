@@ -137,6 +137,31 @@ def start(folder):
         return url
 
 
+def update_backup(folder, current, target):
+    """Keep a validated export outside the replaceable code and APK cache. Fail closed."""
+    if not 0 < current < target:
+        raise ValueError("Expected a newer build")
+    terminal = prepare(folder)
+    destination = Path(folder) / "update-backups"
+    destination.mkdir(exist_ok=True)
+    with terminal.db_lock:
+        payload = json.dumps(terminal.export_portfolio(), allow_nan=False).encode("utf-8")
+        terminal.read_export(json.loads(payload))
+        name = f"desk-{current}-to-{target}-{time.time_ns()}"
+        temp = destination / (name + ".part")
+        final = destination / (name + ".json")
+        if final.exists():
+            raise FileExistsError(name)
+        with temp.open("xb") as stream:
+            stream.write(payload)
+            stream.flush()
+            os.fsync(stream.fileno())
+        if temp.read_bytes() != payload:
+            raise OSError("Backup verification failed")
+        temp.rename(final)
+    return final.name
+
+
 def tags(symbols, names):
     """The ticker tags of one widget row. It has room for three: the last one counts the others."""
     codes = [(names.get(s) or {}).get("code") or re.sub(r"-(USD|EUR)$", "", s) for s in symbols]

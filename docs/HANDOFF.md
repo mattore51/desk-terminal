@@ -2,6 +2,14 @@
 
 Last updated by mattore51 on 2026-12-30.
 
+## Stable Android updates, build 16, unreleased
+
+This builds on PR #50 at `972f5301e3904b59d4f90b95c18e0d2d8e3a38be`. The Windows version remains 2.30.0. The stable identity is `io.github.mattore51.deskterminal.stable`. Its certificate fingerprint is in `android/stable.sha256`. The signing key is private and separate from CI. Never replace the key, change the stable ID or reuse a published code. See [the stable build guide](../android/README.md#stable-android-updates).
+
+Updates check public GitHub releases while the app is in use. The installer opens only after native confirmation, package and certificate checks and a validated local export. Preview and Test 15 users must export and import once. Leave the source app intact. No public release was created.
+
+On Windows, all 130 Python and browser tests passed with both the Windows libraries and Android adapters. Synthetic update tests covered preservation across program replacement, restore, invalid data and storage failure. Robolectric passed eight tests locally. The AndroidX provider test requires slash paths and runs in the Ubuntu Android workflow. The signed APK and instrumentation APK compiled. ADB found no phone and this host has no hardware virtualization. No device installation, real installer permission flow or public stable download was tested. Before distribution, use two successive signed builds on a disposable phone, check upgrade and cancellation with synthetic data, verify widget and notification state and recover an export. No changes were made to the earlier draft branches.
+
 ## Private Android test 15, unreleased
 
 Base `bcd9ceedf9037d06e63a9846cbfcc3ae4260ad7d` includes the Android work from #14. This branch integrates #48 at `b898e603730cc35c7fe5ef515072734dc2dd353b` and #49 at `e050444ff894ba75137dd29349eb02af0830b67c`. Both changelog entries survive the conflict. Windows stays at 2.30.0 and keeps embedded TradingView. Android uses versionCode 15.
