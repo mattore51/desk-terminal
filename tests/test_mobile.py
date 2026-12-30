@@ -23,20 +23,29 @@ class Mobile(unittest.TestCase):
 
     def serve(self, route):
         path = urlsplit(route.request.url).path
+        if urlsplit(route.request.url).hostname != "desk.test":
+            self.outside.append(route.request.url)
+            return route.fulfill(body="<p>outside", content_type="text/html")
         if path.startswith("/api/"):
             self.requests.append(path)
             body = {
                 "/api/ui": dict(prefs=self.prefs, sources=[], groups={}, topics=["Markets"]),
                 "/api/board": dict(markets=[], watchlist=[], portfolio=[], own=[]),
                 "/api/nyse": dict(sessions=[]),
+                "/api/tradingview/NVDA": dict(symbol="NASDAQ:NVDA", note="Delayed."),
+                "/api/tradingview/VOD.L": dict(symbol=None, note="Not carried."),
+                "/api/drawings/NVDA": dict(shapes=[]), "/api/drawings/VOD.L": dict(shapes=[]),
+                **{f"/api/quote/{s}": dict(symbol=s, name=s, price=10, pct=1, change=0.1, currency="USD") for s in ("NVDA", "VOD.L")},
+                **{f"/api/chart/{s}": dict(bars=[[f"2026-01-0{d}", 9, 11, 8, 10, 100] for d in range(1, 8)], intraday=False,
+                                           ath=11, ath_date="2026-01-07") for s in ("NVDA", "VOD.L")},
             }.get(path, {})
             route.fulfill(json=body)
         else:
             route.fulfill(path=STATIC / (path.lstrip("/") or "index.html"))
 
-    def open_page(self, android=True, width=390, **settings):
+    def open_page(self, android=True, width=390, bridge="{}", **settings):
         self.prefs = dict(newsPlan=1, home="SQL", quoteLayout=1, goldPlan=1, phonePrices=False, **settings)
-        self.requests = []
+        self.requests, self.outside = [], []
         page = self.browser.new_page(viewport={"width": width, "height": 720}, is_mobile=True,
                                      has_touch=True, reduced_motion="reduce")
         self.addCleanup(page.close)
@@ -44,7 +53,7 @@ class Mobile(unittest.TestCase):
         page.on("pageerror", lambda error: self.errors.append(str(error)))
         page.route("**/*", self.serve)
         if android:
-            page.add_init_script("window.DeskAndroid = {}")
+            page.add_init_script("window.DeskAndroid = " + bridge)
         page.goto("http://desk.test/")
         page.wait_for_function("board && view.dataset.page === 'SQL'")
         return page
@@ -119,3 +128,30 @@ class Mobile(unittest.TestCase):
         self.assertEqual(page.locator('#functions [data-pick]').first.get_attribute("data-pick"), 'FA')
         page.locator('#functions [data-pick=GP]').tap()
         page.wait_for_selector('#pickq')
+
+    def test_tradingview_never_shares_the_page_with_the_app(self):
+        page = self.open_page(chartSource="tradingview", insight=False,
+                              bridge="{opened: [], tradingview(...asked) { this.opened.push(asked) }}")
+        page.evaluate("go('GP', 'NVDA')")
+        page.wait_for_selector("[data-source=desk][aria-pressed=true]")
+        page.locator("[data-source=tradingview]").tap()
+        page.wait_for_function("DeskAndroid.opened.length === 1")
+        self.assertEqual(page.evaluate("DeskAndroid.opened[0][0]"), "NASDAQ:NVDA")
+        page.evaluate("go('GP', 'VOD.L')")
+        page.wait_for_function("state.symbol === 'VOD.L' && view.textContent.includes('VOD.L')")
+        page.locator("[data-source=tradingview]").tap()
+        page.wait_for_function("document.querySelector('#tvnote')?.textContent === 'Not carried.'")
+        self.assertEqual(page.evaluate("DeskAndroid.opened.length"), 1)
+        self.assertEqual(page.locator("iframe, [data-view=chartSource]").count(), 0)
+        self.assertEqual(page.evaluate("prefs.chartSource"), "tradingview")  # the choice of the computer is kept
+        self.assertEqual(self.outside, [])
+
+    def test_tradingview_stays_in_the_page_on_the_computer(self):
+        page = self.open_page(android=False, width=1200, chartSource="tradingview", insight=False)
+        page.evaluate("go('GP', 'NVDA')")
+        page.wait_for_selector("#tv iframe")
+        self.assertTrue(page.locator("#tv iframe").get_attribute("src").startswith(
+            "https://s.tradingview.com/widgetembed/?symbol=NASDAQ%3ANVDA"))
+        page.locator("[data-source=desk]").tap()
+        page.wait_for_function("!document.querySelector('iframe')")
+        self.assertEqual(page.evaluate("prefs.chartSource"), "desk")

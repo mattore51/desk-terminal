@@ -14,6 +14,12 @@ in a WebView. It starts empty; "Import export file" on `PORT` loads a file saved
 - `duckdb.py`, `openbb.py`, `edgar.py` in the same folder stand in for libraries with no Android build:
   SQLite instead of DuckDB, yfinance instead of OpenBB, and no `edgartools`.
 - `MainActivity.java` shows the page, opens articles in the browser and handles the file picker and saving.
+- **Native functions.** The page calls the app through `DeskAndroid`, added with `addJavascriptInterface`. Android gives such an
+  object to every frame of its WebView, whatever its origin
+  ([Android's own warning](https://developer.android.com/privacy-and-security/risks/insecure-webview-native-bridges)).
+  So the WebView of `MainActivity` loads the local server and nothing else, not even in a frame: the page's policy has
+  `frame-src 'none'` (`FRAMES`, set in `desk_android.py`) and `shouldInterceptRequest` answers 403 to every other address.
+- `ChartActivity.java` shows TradingView's chart in a second WebView. Never add a native interface there.
 - The bottom bar follows the `appTabs` preference; the app keeps the last answers in the page's local storage (`kept.*`).
 - `static/phone.js` and `static/phone.css` are the phone layout. They act only inside the app (`window.DeskAndroid`);
   `phone.js` wraps functions of `app.js`, so look at it after renaming any of them.
@@ -37,6 +43,7 @@ A change to the server must keep working with these stand-ins (SQLite, pydantic 
   plates (`static/armor.js`).
 - A Home page (`static/home.js`), chosen as the first page on new installations.
 - A layout of its own, and a Home screen widget with the news.
+- TradingView's chart opens on a screen of its own instead of inside the Chart page.
 
 ## Build
 
@@ -47,5 +54,10 @@ JDK 17+, Gradle 8.14, Android SDK 35, Python 3.13 on the PATH:
 Set `DESK_KEYSTORE` and `DESK_KEYSTORE_PASSWORD` to sign with a private key (alias `desk`).
 An update installs over the old app only if it is signed with the same key and `versionCode`
 (in `app/build.gradle`) is not lower. Never commit the key.
+
+Tests on a phone or emulator (Android 11 `google_apis` images also run ARM packages). They check with made up pages that no
+outside frame reaches `DeskAndroid`. Use a disposable device, since they install the app:
+
+    ANDROID_HOME=<sdk> gradle -p android connectedDebugAndroidTest
 
 The package is 64-bit ARM only (`arm64-v8a`), Android 7 or newer.

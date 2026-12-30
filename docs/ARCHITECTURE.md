@@ -134,7 +134,7 @@ New preferences need a default in `DEFAULTS` (`static/app.js`). `quoteLayout` ma
 
 - The server listens only on the local machine, checks the `Host` header and requires the `X-Desk` header on the API.
 - Phone access also requires the Tailscale host and login saved in `phone.json`.
-- A content security policy allows only the app's own scripts. The SQL page accepts only `SELECT`, and DuckDB external access is off.
+- A content security policy allows only the app's own scripts. The only outside frame is TradingView's chart, on the computer; the Android app allows none, because a frame there could call the app (`android/README.md`). The SQL page accepts only `SELECT`, and DuckDB external access is off.
 
 ## Updates
 

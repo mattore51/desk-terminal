@@ -320,6 +320,9 @@ def phone_allowed(request):
             and request.headers.get("tailscale-user-login", "").lower() == mine["login"])
 
 
+FRAMES = "https://s.tradingview.com"  # the only outside page that may be shown inside ours; the Android app allows none
+
+
 @app.middleware("http")
 async def local_only(request: Request, call_next):
     # Only this page may talk to the server: blocks other sites and DNS tricks.
@@ -329,7 +332,7 @@ async def local_only(request: Request, call_next):
         return JSONResponse({"detail": "Local access only."}, 403)
     response = await call_next(request)
     response.headers["Cache-Control"] = "no-store" if request.url.path.startswith("/api/") else "no-cache"
-    response.headers["Content-Security-Policy"] = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-src https://s.tradingview.com; frame-ancestors 'none'"
+    response.headers["Content-Security-Policy"] = f"default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-src {FRAMES}; frame-ancestors 'none'"
     return response
 
 

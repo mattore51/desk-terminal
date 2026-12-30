@@ -741,8 +741,11 @@ let indicatorsOpen = false, indicatorEdited = -1;  // the list, and the one whos
 let chartViewOpen = false, forgetChartClicks = [];
 const CHART_SIZES = [['standard', 'Standard'], ['large', 'Large'], ['full', 'Extra tall']];
 const CHART_SOURCES = [['desk', 'Desk Terminal'], ['tradingview', 'TradingView']];
-const sourceSwitch = () => `<div class="seg" role="group" aria-label="Which chart">${CHART_SOURCES.map(([k, n]) => `<button type="button" class="btn" data-source="${k}" aria-pressed="${prefs.chartSource === k}">${n}</button>`).join('')}</div>`;
-const chartViewFields = () => `<label>Chart<select data-view="chartSource">${CHART_SOURCES.map(([k, n]) => `<option value="${k}"${k === prefs.chartSource ? ' selected' : ''}>${n}</option>`).join('')}</select></label><label>Height<select data-view="chartSize">${CHART_SIZES.map(([k, n]) => `<option value="${k}"${k === prefs.chartSize ? ' selected' : ''}>${n}</option>`).join('')}</select></label><label class="tick wideOnly"><input type="checkbox" data-view="chartNews" ${prefs.chartNews ? 'checked' : ''}> News column beside the chart</label><label class="tick"><input type="checkbox" data-view="myPosition" ${prefs.myPosition ? 'checked' : ''}> My break-even line and trades</label>`;
+// In the Android app this page can call the phone, and so could any frame in it: there TradingView opens on a screen
+// of its own and the Chart page always has the Desk Terminal chart, also when an imported file says otherwise.
+const chartSource = () => inApp ? 'desk' : prefs.chartSource;
+const sourceSwitch = () => `<div class="seg" role="group" aria-label="Which chart">${CHART_SOURCES.map(([k, n]) => `<button type="button" class="btn" data-source="${k}" aria-pressed="${chartSource() === k}">${n}</button>`).join('')}</div>`;
+const chartViewFields = () => `${inApp ? '' : `<label>Chart<select data-view="chartSource">${CHART_SOURCES.map(([k, n]) => `<option value="${k}"${k === prefs.chartSource ? ' selected' : ''}>${n}</option>`).join('')}</select></label>`}<label>Height<select data-view="chartSize">${CHART_SIZES.map(([k, n]) => `<option value="${k}"${k === prefs.chartSize ? ' selected' : ''}>${n}</option>`).join('')}</select></label><label class="tick wideOnly"><input type="checkbox" data-view="chartNews" ${prefs.chartNews ? 'checked' : ''}> News column beside the chart</label><label class="tick"><input type="checkbox" data-view="myPosition" ${prefs.myPosition ? 'checked' : ''}> My break-even line and trades</label>`;
 // Takes everything off the chart but keeps the chart itself on screen, so that a change does not flash.
 function clearChart() {
   active = null; redrawIndicators = null;
@@ -790,15 +793,26 @@ async function showTradingView(alive) {
   showInsight();
   return true;
 }
+async function openTradingView() {
+  const say = text => {  // inside the bar of the switch, which the next drawing of the page replaces
+    $('#tvnote')?.remove();
+    $('.chartTools')?.insertAdjacentHTML('beforeend', `<p class="note" id="tvnote" role="status" style="flex:1 1 100%">${esc(text)}</p>`);
+  };
+  try {
+    const found = await api('tradingview/' + encodeURIComponent(state.symbol));
+    if (found.symbol) window.DeskAndroid.tradingview?.(found.symbol, prefs.tz); else say(found.note);
+  } catch (e) { say(e.message); }
+}
 document.addEventListener('click', async e => {
   const source = e.target.closest?.('[data-source]')?.dataset.source;
-  if (!source || source === prefs.chartSource) return;
+  if (!source || source === chartSource()) return;
+  if (inApp) return openTradingView();
   prefs.chartSource = source; savePrefs(); await render(); $(`[data-source="${source}"]`)?.focus({ preventScroll: true });
 });
 async function showChart(alive, quiet) {
   if (quiet) return refill?.();
   let instead = '';
-  if (prefs.chartSource === 'tradingview') {
+  if (chartSource() === 'tradingview') {
     refill = null;
     const shown = await showTradingView(alive);
     if (shown === true) return;
