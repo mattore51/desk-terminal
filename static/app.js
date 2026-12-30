@@ -106,7 +106,7 @@ function spark(a, up, style) {
   return '<svg class="spark" viewBox="0 0 46 16" aria-hidden="true" style="color:' + colour + '">' + shape + '</svg>';
 }
 const small = matchMedia('(max-width: 820px)');
-if (small.matches) $('#cmd').placeholder = 'Search a company';
+if (small.matches) $('#cmd').placeholder = 'Search';
 const wait = t => `<p class="wait">${t}</p>`;
 const symBtn = (s, fn = 'GP') => `<button class="linkish tk" data-go="${esc(s)} ${fn}">${esc(code(s))}</button>`;
 
@@ -155,10 +155,10 @@ const FN = {
 const NEWYORK = 'America/New_York', HERE_TZ = Intl.DateTimeFormat().resolvedOptions().timeZone;
 const FAST = ['Commodity funds', 'US index ETFs'];
 const OPTIONAL = ['Futures', 'US indices', 'Europe & Asia', 'Rates & FX'];
-const DEFAULTS = { quoteLayout: 1, phonePrices: true, home: 'PORT', homeCards: [], homeOff: ['watch'], tz: NEWYORK, clocks: [HERE_TZ], menu: [], menuOff: [], panels: [...FAST], panelsOff: [...OPTIONAL], rows: {}, rowsOff: [], tape: true, board: true, news: true, appTabs: ['PORT', 'NEWS', 'GP', 'HEAT'], tabs: ['PORT', 'PIE', 'NEWS'], newsOff: [], newsSeen: [], newsPlan: 0,
+const DEFAULTS = { quoteLayout: 1, groupMenu: true, tucked: false, phonePrices: true, home: 'PORT', homeCards: [], homeOff: ['watch'], tz: NEWYORK, clocks: [HERE_TZ], menu: [], menuOff: [], panels: [...FAST], panelsOff: [...OPTIONAL], rows: {}, rowsOff: [], tape: true, board: true, news: true, appTabs: ['PORT', 'NEWS', 'GP', 'HEAT'], tabs: ['PORT', 'PIE', 'NEWS'], newsOff: [], newsSeen: [], newsPlan: 0,
   panelsOn: [], swap: false, boardW: 318, newsW: 350, greeting: 'Welcome', trader: 'Trader', boardPeriod: '1D', wallSymbols: [], wallCols: 'auto', mini: 'line', miniGroups: {}, qname: 'name', qspark: true, qprice: true, qpct: true,
   newsTopic: 'All', newsTagged: false, newsWords: {}, newsSource: true, newsTags: true, newsSize: 'normal', widgetNews: 'All', widgetText: 'normal', newsAlerts: false, newsAlertOff: [], newsAlertSince: 0,
-  tapeMode: 'panels', tapeSets: [], tapeOff: [], tapeOwn: [], tapeSpeed: 'normal', tapePrice: true, tapePct: true, colours: 'blue', qsub: 'other', names: {}, awayAfter: '30', dividendTax: '0', peek: true, hideAmounts: false, ruleDrop: '60', myPosition: true, chartSize: 'large', chartNews: false, volOff: [], keepVol: true, marks: [], insight: true, indicators: structuredClone(STANDARD_INDICATORS) };
+  tapeMode: 'panels', tapeSets: [], tapeOff: [], tapeOwn: [], tapeSpeed: 'normal', tapePrice: true, tapePct: true, colours: 'gold', bgLight: '100', goldPlan: 0, qsub: 'other', names: {}, awayAfter: '30', dividendTax: '0', peek: true, hideAmounts: false, ruleDrop: '60', myPosition: true, chartSize: 'large', chartNews: false, volOff: [], keepVol: true, marks: [], insight: true, indicators: structuredClone(STANDARD_INDICATORS) };
 // The line below the all-time high that each person chooses; 60% until they change it.
 const ruleDrop = () => { const n = Number(String(prefs.ruleDrop).replace(',', '.')); return n >= 1 && n <= 99 ? n : 60; };
 const ruleName = () => `−${ruleDrop()}%`;
@@ -177,7 +177,10 @@ const takePrefs = d => { const p = d.prefs || {}; for (const k in DEFAULTS) pref
     prefs.panels = [...FAST, ...prefs.panels.filter(t => !FAST.includes(t))];
     prefs.panelsOff = [...new Set([...prefs.panelsOff, ...OPTIONAL])];
   }
-  const save = migrate || !prefs.newsPlan || fresh_.length; prefs.newsPlan = 1; prefs.newsSeen = sources.map(x => x.id); if (save) savePrefs();
+  // Gold and black became the theme everyone starts on. Blue was the default until then, so it moves over once; Amber was always a choice.
+  const toGold = !prefs.goldPlan;
+  if (toGold) { if (prefs.colours === 'blue') prefs.colours = 'gold'; prefs.goldPlan = 1; }
+  const save = toGold || migrate || !prefs.newsPlan || fresh_.length; prefs.newsPlan = 1; prefs.newsSeen = sources.map(x => x.id); if (save) savePrefs();
   topics = d.topics; store.set('prefs', prefs); };
 let saving = Promise.resolve();
 function savePrefs() { store.set('prefs', prefs); const copy = structuredClone(prefs); return saving = saving.catch(() => 0).then(() => api('ui', copy)).catch(e => { $('#status').textContent = 'Not saved: ' + e.message; }); }
@@ -187,9 +190,63 @@ const at = (t, o) => new Date(t * 1000).toLocaleString('en-GB', { timeZone: pref
 const city = z => z === 'UTC' ? 'UTC' : z.split('/').pop().replace(/_/g, ' ');
 const zoneName = () => city(prefs.tz) + ' time';
 const PAGES = Object.keys(FN).filter(k => k !== 'SET');  // Customize has its own button, always visible
+// Related pages share one button. A page that is new and not listed here goes under More.
+const GROUPS = [
+  ['Portfolio', ['PORT', 'SINC', 'DIV', 'PIE', 'ALRT', 'IMPH']],
+  ['Markets', ['MON', 'HEAT', 'MOV', 'VOL', 'HOUR', 'ECO', 'SCR', 'COMP', 'RULE']],
+  ['Company', ['GP', 'DES', 'FA', 'CN', 'CF', 'INS', 'IV']],
+  ['News & research', ['NEWS', 'SRCH', 'HOLD']],
+  ['More', ['SQL', 'HELP']],
+];
+const groupOf = k => (GROUPS.find(g => g[1].includes(k)) || GROUPS.at(-1))[0];
+const shownPages = () => arrange(PAGES, prefs.menu).filter(k => !prefs.menuOff.includes(k));
+const pageButton = k => `<button data-fn="${k}"><b>${k}</b>${FN[k].name}</button>`;
+function markMenu() {
+  for (const b of document.querySelectorAll('nav button, #gear, #menulist button')) {
+    if (b.dataset.fn === state.fn || (b.dataset.menu && b.dataset.menu === groupOf(state.fn))) b.setAttribute('aria-current', 'page');
+    else b.removeAttribute('aria-current');
+  }
+}
+let openGroup = '';
+function closeMenu() {
+  openGroup = ''; $('#menulist').hidden = true;
+  document.querySelectorAll('[data-menu]').forEach(b => b.setAttribute('aria-expanded', 'false'));
+}
+function openMenu(button) {
+  closeMenu(); openGroup = button.dataset.menu; button.setAttribute('aria-expanded', 'true');
+  const list = $('#menulist'), box = button.getBoundingClientRect();
+  list.innerHTML = shownPages().filter(k => groupOf(k) === openGroup).map(pageButton).join('');
+  list.hidden = false;
+  list.style.top = box.bottom + 'px';
+  list.style.left = Math.max(0, Math.min(box.left, innerWidth - list.offsetWidth - 4)) + 'px';
+  markMenu();
+}
+function paintNav() {
+  if (inApp) return;  // phone.js draws the app's own page of buttons
+  const nav = $('#functions'), pages = shownPages(), phone = small.matches, inTop = prefs.groupMenu && innerWidth >= 1500;
+  closeMenu();
+  // A wide window has room for the menu beside the search box, which leaves the rows below to the page.
+  if (inTop) $('header').insertBefore(nav, $('#command')); else $('#barsIn').prepend(nav);
+  document.body.classList.toggle('navtop', inTop);
+  const groups = GROUPS.map(([name]) => [name, pages.filter(k => groupOf(k) === name)]).filter(g => g[1].length);
+  nav.innerHTML = !prefs.groupMenu
+    ? pages.map(k => `<button data-fn="${k}" draggable="true" data-drag="menu" data-key="${k}"><b>${k}</b>${FN[k].name}</button>`).join('')
+    : phone ? groups.map(([name, l]) => `<h2>${name}</h2>${l.map(pageButton).join('')}`).join('')
+    : groups.map(([name]) => `<button data-menu="${name}" aria-haspopup="true" aria-expanded="false">${name}<i aria-hidden="true">▾</i></button>`).join('');
+  markMenu();
+}
+function paintTuck() {
+  const on = prefs.tucked && !inApp, label = on ? 'Keep the menu and ticker on screen' : 'Tuck away the menu and ticker', b = $('#tuck');
+  document.body.classList.toggle('tucked', on);
+  b.setAttribute('aria-pressed', on); b.setAttribute('aria-label', label); b.title = label;
+}
+$('#tuck').onclick = () => { prefs.tucked = !prefs.tucked; savePrefs(); paintMenu(); };
+document.addEventListener('pointerdown', e => { if (openGroup && !e.target.closest('#menulist, [data-menu]')) closeMenu(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && openGroup) { const b = document.querySelector(`[data-menu="${openGroup}"]`); closeMenu(); b?.focus(); } });
+$('#functions').addEventListener('pointerover', e => { const b = e.target.closest('[data-menu]'); if (b && openGroup && e.pointerType === 'mouse' && b.dataset.menu !== openGroup) openMenu(b); });
 function paintMenu() {
   FN.RULE.name = `${ruleName()} rule`;
-  $('#functions').innerHTML = arrange(PAGES, prefs.menu).filter(k => !prefs.menuOff.includes(k)).map(k => `<button data-fn="${k}" draggable="true" data-drag="menu" data-key="${k}"><b>${k}</b>${FN[k].name}</button>`).join('');
+  paintNav(); paintTuck();
   const short = { PORT: 'Portfolio', PIE: 'Breakdown', NEWS: 'News', GP: 'Chart', board: 'Prices' };
   // The app has four buttons of its own choice and More; a browser has three, Prices and All.
   const keys = inApp ? prefs.appTabs.filter(k => k === 'board' || FN[k]).slice(0, 4) : [...prefs.tabs.filter(k => FN[k]).slice(0, 3), 'board'];
@@ -197,9 +254,20 @@ function paintMenu() {
   $('#tape').hidden = !prefs.tape; paintColumns(); paintEye(); paintColours();
 }
 function paintColours() {
-  document.documentElement.classList.toggle('amber', prefs.colours === 'amber');
-  const css = getComputedStyle(document.documentElement), bg = css.getPropertyValue('--bg').trim();
-  LOOK.layout.background.color = bg;
+  const root = document.documentElement, gold = prefs.colours === 'gold';
+  for (const name of ['amber', 'gold']) root.classList.toggle(name, prefs.colours === name);
+  // Background brightness: gold covers its picture with a darker veil, the plain themes shade their own colours.
+  const light = ['100', '75', '50', '25', '0'].includes(prefs.bgLight) ? prefs.bgLight / 100 : 1;
+  root.style.removeProperty('--bg'); root.style.removeProperty('--panel');
+  root.style.setProperty('--veil', `rgb(5 4 3 / ${1 - light})`);
+  if (!gold && light < 1) for (const v of ['--bg', '--panel']) {
+    const hex = getComputedStyle(root).getPropertyValue(v).trim();
+    root.style.setProperty(v, '#' + hex.slice(1).match(/../g).map(c => Math.round(parseInt(c, 16) * light).toString(16).padStart(2, '0')).join(''));
+  }
+  const bg = getComputedStyle(root).getPropertyValue('--bg').trim();
+  // Gold lets its background show through the charts.
+  LOOK.layout.background.color = gold ? 'transparent' : bg;
+  LOOK.grid.vertLines.color = LOOK.grid.horzLines.color = gold ? '#ffce5114' : '#18181b';
   $('meta[name=theme-color]').content = bg;
 }
 function paintEye() {
@@ -240,11 +308,28 @@ let state = store.get('state', { fn: 'PORT', symbol: 'NVDA' });
 if (!FN[state.fn]) state = { fn: 'PORT', symbol: 'NVDA' };
 let pane = '', active = null, turn = 0, chart = null, held = new Set(), board = null;
 
+let depth = history.state?.depth || 0;  // how many pages can be walked back
+const remember = () => history.replaceState({ ...state, depth, y: view.scrollTop }, '');  // not used in the app: phone.js keeps its own trail
+const paintBack = () => { $('#goback').disabled = !depth; };
 function go(fn, symbol = state.symbol, query = '') {
+  const moved = fn !== state.fn || symbol !== state.symbol || (query || '') !== (state.query || '');
+  if (moved && !inApp) remember();
   pane = ''; state = { fn, symbol, query };
+  if (moved && !inApp) { depth++; history.pushState({ ...state, depth }, ''); }
   store.set('state', state);
-  render();
+  paintBack(); render();
 }
+$('#goback').onclick = () => history.back();
+history.scrollRestoration = 'manual';
+addEventListener('popstate', async e => {
+  const past = e.state;
+  if (!past || !FN[past.fn]) return;
+  pane = ''; depth = past.depth; state = { fn: past.fn, symbol: past.symbol, query: past.query };
+  store.set('state', state); closeMenu(); paintBack();
+  const shown = render(), mine = turn;
+  await shown;
+  if (mine === turn) view.scrollTop = past.y || 0;
+});
 function paintTabs() {
   document.body.dataset.pane = pane;
   const bar = [...document.querySelectorAll('#tabs button')], keys = bar.map(b => b.dataset.tab);
@@ -261,7 +346,7 @@ async function render(quiet) {
   $('#active').textContent = code(state.symbol);
   document.body.dataset.chartsize = prefs.chartSize; paintColumns();
   document.title = (f.sym ? code(state.symbol) + ' ' : '') + f.name + ' | Desk Terminal';
-  document.querySelectorAll('nav button, #gear').forEach(b => b.dataset.fn === state.fn ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
+  closeMenu(); markMenu();
   paintTabs(); if (board) paintBoard();
   // Pressing something on the page that is already open keeps it on screen until the new figures arrive.
   const where = [state.fn, state.symbol, state.query].join('|'), moved = view.dataset.where !== where;
@@ -298,7 +383,8 @@ async function render(quiet) {
     $('#retry').onclick = () => render();
   }
 }
-function dropChart() { active = null; redrawIndicators = null; if (chart) { chart.remove(); chart = null; } }
+let stopDrawing = () => {};  // takes the ruler and the drawings off the price chart
+function dropChart() { active = null; redrawIndicators = null; stopDrawing(); stopDrawing = () => {}; if (chart) { chart.remove(); chart = null; } }
 
 const chg = q => `${signed(q.change, Math.abs(q.price) < 10 ? 3 : 2)} (${pct(q.pct)})`;
 // The price change over the period picked on the chart, measured from the close before it.
@@ -592,6 +678,7 @@ const chartViewFields = () => `<label>Height<select data-view="chartSize">${CHAR
 // Takes everything off the chart but keeps the chart itself on screen, so that a change does not flash.
 function clearChart() {
   active = null; redrawIndicators = null;
+  stopDrawing(); stopDrawing = () => {};
   forgetChartClicks.forEach(off => off()); forgetChartClicks = [];
   for (const pane of chart.panes()) for (const s of pane.getSeries()) chart.removeSeries(s);
   while (chart.panes().length > 1) chart.removePane(chart.panes().length - 1);
@@ -636,6 +723,7 @@ async function showChart(alive, quiet) {
     chart = L.createChart($('#chart'), {
       ...LOOK, autoSize: true,
       timeScale: { borderColor: '#2b2b31', timeVisible: d.intraday, secondsVisible: false, rightOffset: 4 },
+      kineticScroll: { mouse: true, touch: true },  // let go while dragging and the chart glides on
     });
   }
   const last = d.bars.at(-1)[4], prec = last < 1 ? 4 : last < 10 ? 3 : 2;
@@ -667,6 +755,9 @@ async function showChart(alive, quiet) {
   } else if (range === 'LIVE' && d.step <= 120) chart.timeScale().setVisibleLogicalRange({ from: d.bars.length - 120, to: d.bars.length + 4 + layer.ahead });
   else chart.timeScale().fitContent();
   if (prefs.marks.length) place = eventLayer({ ...d }, $('#events'));
+  const drawn = 'drawings/' + encodeURIComponent(state.symbol);
+  stopDrawing = drawLayer({ chart, series: c, box: $('#chart'), intraday: d.intraday, offset: d.offset || 0, step: d.step,
+    load: () => api(drawn).then(x => x.shapes), save: shapes => api(drawn, { shapes }).catch(e => { $('#status').textContent = 'Drawing not saved: ' + e.message; }) });
   showInsight();
 }
 
@@ -1982,12 +2073,12 @@ async function showCustomize(alive) {
       <h2>Start and time</h2><form class="edit"><label>First page when it opens<select data-pref="home"><option value="last" ${prefs.home === 'last' ? 'selected' : ''}>The last page I used</option>${fnOpts(prefs.home)}</select></label><label>A new visit starts after<select data-pref="awayAfter">${opts(AWAY.map(([k, t]) => [k, t + ' away']), prefs.awayAfter)}</select></label><label>Time used everywhere<select data-pref="tz">${zoneOpts(prefs.tz)}</select></label>${[0, 1, 2].map(i => `<label>Extra clock ${i + 1}<select data-clock="${i}"><option value="">None</option>${zoneOpts(prefs.clocks[i])}</select></label>`).join('')}</form>
       <h2>Price chart</h2><form class="edit">${chartViewFields()}</form><p class="note">The yellow line is the price at which a share you hold gets back what it cost you.</p>
       <h2>Events on the price chart</h2><div class="bar">${markButtons()}</div><p class="note">Marks on GP for your trades, earnings results, SEC filings and news. All off at first. Filings cover US companies and need a contact email.</p>
-      <h2>Parts of the screen</h2><div class="ticks">${tick('board', 'Prices column')}${tick('news', 'News column')}${tick('tape', 'Moving ticker')}${tick('swap', 'Swap the two columns')}${tick('phonePrices', 'Open Prices first on phones')}${tick('peek', 'Details button next to names')}${tick('insight', 'Market insight on the chart')}${tick('hideAmounts', 'Hide my amounts (the eye at the top)')}</div>
-      <h2>Colours</h2><form class="edit"><label>Theme<select data-pref="colours">${opts([['blue', 'Blue'], ['amber', 'Amber (the old look)']], prefs.colours)}</select></label></form>
+      <h2>Parts of the screen</h2><div class="ticks">${tick('board', 'Prices column')}${tick('news', 'News column')}${tick('tape', 'Moving ticker')}${inApp ? '' : tick('tucked', 'Tuck away menu and ticker')}${tick('swap', 'Swap the two columns')}${tick('phonePrices', 'Open Prices first on phones')}${tick('peek', 'Details button next to names')}${tick('insight', 'Market insight on the chart')}${tick('hideAmounts', 'Hide my amounts (the eye at the top)')}</div>
+      <h2>Colours</h2><form class="edit"><label>Theme<select data-pref="colours">${opts([['gold', 'Gold and black'], ['blue', 'Blue'], ['amber', 'Amber (the old look)']], prefs.colours)}</select></label><label>Background brightness<select data-pref="bgLight">${opts([['100', 'Full'], ['75', 'High'], ['50', 'Medium'], ['25', 'Low'], ['0', 'Off (plain dark)']], prefs.bgLight)}</select></label></form>
       <h2>Buttons at the bottom of the ${inApp ? 'screen' : 'phone'}</h2><form class="edit">${(inApp ? prefs.appTabs : prefs.tabs).slice(0, inApp ? 4 : 3).map((pick, i) => `<label>Button ${i + 1}<select data-tabpick="${i}">${inApp ? opts([['board', 'Prices'], ...Object.entries(FN).filter(([k]) => k !== 'PICK').map(([k, f]) => [k, f.name])], pick) : fnOpts(pick)}</select></label>`).join('')}</form>${inApp ? hint('More is always the last button.') : ''}
       <h2>Version</h2><p>Desk Terminal ${esc(v.version || '')}${v.new ? `. Version ${esc(v.new)} is ready.` : v.online ? ', up to date.' : '. GitHub is private or not reachable: new versions arrive directly in the program folder.'}</p>${v.note ? `<p class="note">${esc(v.note)}</p>` : ''}${v.new ? `<p style="padding-top:8px">${v.can_restart ? '<button class="btn go" data-update="1">Update and reopen</button>' : 'Close and reopen Desk Terminal to install it.'}</p>` : ''}<p class="note">An update never changes your portfolio or what you choose here.</p><p class="note">${TRADINGVIEW}</p>
       <p style="padding-top:14px"><button class="btn" data-defaults="1">Back to the original layout</button></p>`],
-    menu: ['Menu', () => `<h2>Pages in the menu</h2>${hint('Drag, or use the arrows. You can also drag the buttons in the menu itself. A hidden page still opens by typing its code.')}${sorter('menu')}`],
+    menu: ['Menu', () => `<h2>Pages in the menu</h2>${inApp ? '' : `<div class="ticks">${tick('groupMenu', 'Group related pages under one button')}</div>`}${hint('Drag, or use the arrows: inside a group the pages follow this order. With grouping off you can also drag the buttons in the menu itself. A hidden page still opens by typing its code.')}${sorter('menu')}`],
     prices: ['Prices column', () => `<h2>Quote timing</h2>
       <p class="note">US funds show dollars per share. Their returns can differ from spot prices and futures. UNG tracks US natural gas. DBA covers a basket of crops. For contracts, turn on Futures below.</p>
       <p class="note">With Age of the price under each line: green up to 10 seconds, white under a minute, amber from one minute, — unknown. DLY means delayed. A quiet or closed market can show an old trade even when connected. STREAM is the connection status.</p><h2>Small charts</h2><form class="edit">${miniSelect('Default style', 'data-pref="mini"', miniStyles, prefs.mini)}${miniSelect('Chart and change period', 'data-pref="boardPeriod"',periods.map(([k,label]) => [k,k + ' · ' + label]),prefs.boardPeriod)}</form>
@@ -2127,6 +2218,7 @@ $('#command').onsubmit = e => { e.preventDefault(); asked++; clearTimeout(timer)
 document.addEventListener('keydown', e => { if (e.key === '/' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); cmd.focus(); } });
 document.addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
+  if (d.menu) { if (openGroup === d.menu) return closeMenu(); openMenu(b); if (!e.detail) $('#menulist button')?.focus(); return; }  // no mouse: go into the list
   if (d.peek) return togglePeek(b);
   if (d.insight) { insightOpen = !insightOpen; $('#insight .more').hidden = !insightOpen; b.textContent = insightOpen ? 'Less' : 'More'; b.setAttribute('aria-expanded', insightOpen); return; }
   if (d.resetWidth && state.fn === 'SET') { setWidth(d.resetWidth, DEFAULTS[d.resetWidth+'W']); return; }
@@ -2157,7 +2249,7 @@ document.addEventListener('click', async e => {
   else if (d.go) { const { fn, rest } = split(d.go); go(fn, rest || state.symbol); }
   else if (d.mv) { const li = b.closest('li'), id = li.dataset.drag, key = li.dataset.key; moveItem(id, key, listOf(id).all().indexOf(key) + +d.mv); [...view.querySelectorAll(`[data-list="${CSS.escape(id)}"] li`)].find(x => x.dataset.key === key)?.querySelector(`[data-mv="${d.mv}"]:not(:disabled), .btn:not(:disabled)`)?.focus(); }
   else if (d.hide) { const li = b.closest('li'), id = li.dataset.drag; listOf(id).flip(li.dataset.key); layoutChanged(id); }
-  else if (d.defaults) { if (confirm('Put the menu, panels, clocks and news sources back as they were at the start? Your portfolio does not change.')) { prefs = { ...structuredClone(DEFAULTS), hideAmounts: prefs.hideAmounts, names: prefs.names, newsWords: prefs.newsWords, ruleDrop: prefs.ruleDrop }; mainOnly(); layoutChanged(); render(); loadNews(); } }
+  else if (d.defaults) { if (confirm('Put the menu, panels, clocks and news sources back as they were at the start? Your portfolio does not change.')) { prefs = { ...structuredClone(DEFAULTS), hideAmounts: prefs.hideAmounts, names: prefs.names, newsWords: prefs.newsWords, ruleDrop: prefs.ruleDrop, goldPlan: prefs.goldPlan }; mainOnly(); layoutChanged(); render(); loadNews(); } }
   else if (d.tagged) { prefs.newsTagged = !prefs.newsTagged; savePrefs(); loadNews(); if (state.fn === 'NEWS') render(true); }
   else if (d.sources) { srcOpen = !srcOpen; if (srcOpen) sources = (await api('ui')).sources; render(true); }
   else if (d.opensources) { srcOpen = true; sources = (await api('ui')).sources; go('NEWS'); }

@@ -9,13 +9,14 @@
   "app_version": "2.13.0",
   "exported_at": "2026-12-26T10:00:00+01:00",
   "data": { "positions": [], "trades": [], "watchlist": [], "holding_since": [], "holdings": [], "alerts": [], "isins": [] },
-  "preferences": {}
+  "preferences": {},
+  "drawings": {}
 }
 ```
 
 A reader must check `format`, require a supported positive integer `version`, refuse a newer version and ignore unknown keys. `version` changes only when an existing field changes meaning or disappears; new fields and tables do not change it.
 
-**Import export file** on the same page reads this file back (`/api/export/restore`): it replaces every `data` table with the file's one, lays the file's preferences over the current ones and gives rows new ids. All seven version-1 tables must be present (empty lists are valid). A failed import changes nothing. The last safety copy can be swapped with the current portfolio, alerts, matches and preferences using the portfolio restore control. Older portfolio-only safety copies remain readable and keep their original restore behavior. A current portfolio that fails the complete-file validation is not replaced, because its complete safety copy could not be restored. Numeric IDs are regenerated on every complete replacement.
+**Import export file** on the same page reads this file back (`/api/export/restore`): it replaces every `data` table with the file's one, lays the file's preferences over the current ones and gives rows new ids. A file with `drawings` replaces all of them; a file without (made before 2.27.0) leaves them as they are. All seven version-1 tables must be present (empty lists are valid). A failed import changes nothing. The last safety copy can be swapped with the current portfolio, alerts, matches and preferences using the portfolio restore control. Older portfolio-only safety copies remain readable and keep their original restore behavior. A current portfolio that fails the complete-file validation is not replaced, because its complete safety copy could not be restored. Numeric IDs are regenerated on every complete replacement.
 
 ## Conventions
 
@@ -53,6 +54,10 @@ A reader must check `format`, require a supported positive integer `version`, re
 ## Preferences
 
 The stored preferences object of the page, including own names (`names`) and the dividend tax (`dividendTax`). Keys never changed by the user may be absent: see `DEFAULTS` in `static/app.js`.
+
+## Drawings
+
+Lines and boxes drawn on the price chart, listed by symbol. Each has `type` (`line` or `rect`), two points `a` and `b` as `[seconds since 1970, price in the currency of the quote]`, `color` and `opacity`. Absent in files from before 2.27.0.
 
 ## Left out
 

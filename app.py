@@ -92,12 +92,27 @@ def restart():
 def new_icon():
     try:
         from windows import make_shortcut
-        make_shortcut.refresh_icon(BASE)
-    except Exception:  # the old picture stays: nothing else depends on it
+        make_shortcut.refresh(BASE)
+    except Exception:  # the shortcuts stay as they were: nothing else depends on them
+        traceback.print_exc()
+
+
+def taskbar_identity():
+    """Make a pinned window show Desk Terminal and open it, not Python."""
+    try:
+        from windows import taskbar
+        for _ in range(100):
+            if window := taskbar.own_window():
+                return taskbar.relaunch(window)
+            time.sleep(0.1)
+        print("[taskbar] window not found", flush=True)
+    except Exception:
         traceback.print_exc()
 
 
 def boot(window):
+    if sys.platform == "win32":
+        threading.Thread(target=taskbar_identity, daemon=True).start()
     try:
         if not listening():
             import server
@@ -135,6 +150,12 @@ def main():
         time.sleep(1)
     if not listening() and updater.at_start():
         return restart()
+    if sys.platform == "win32":
+        try:
+            from windows import taskbar
+            taskbar.identify()
+        except Exception:
+            traceback.print_exc()
     import webview
     webview.settings["ALLOW_DOWNLOADS"] = True  # lets the window save the exported portfolio
     window = webview.create_window(TITLE, html=welcome_page(), width=1600, height=950,

@@ -2,6 +2,7 @@ import os
 import tempfile
 import time
 import unittest
+from unittest.mock import patch
 from concurrent.futures import ThreadPoolExecutor
 
 os.environ.setdefault("DESK_DATA", tempfile.mkdtemp())
@@ -31,6 +32,21 @@ class NewsWaitTest(unittest.TestCase):
         self.addCleanup(server._cache.pop, "slow")
         items, late = server.gathered({"fast": self.job(0, ["new"]), "slow": self.job(0.6, ["after"])}, 0.1, 2)
         self.assertEqual((sorted(items), late), (["before", "new"], 1))
+
+    def test_my_news_keeps_article_tags_and_late_count(self):
+        item = {"title": "NVIDIA extends operations", "text": "", "symbols": ["AAPL"]}
+        with patch.object(server, "followed", return_value={"AAPL": "Apple", "NVDA": "NVIDIA"}),              patch.object(server, "leaders", return_value={}),              patch.object(server, "news_words", return_value={}),              patch.object(server, "switched_off", return_value=set()),              patch.object(server, "gathered", return_value=([item], 2)),              patch.object(server.share_pool, "submit"):
+            items, late = server.my_news()
+        self.assertEqual(late, 2)
+        self.assertEqual(set(items[0]["symbols"]), {"AAPL", "NVDA"})
+
+    def test_feed_fast_path_retains_article_tags(self):
+        item = {"title": "Markets", "text": "The deal goes to NVIDIA.", "symbols": []}
+        with patch.object(server, "followed", return_value={"NVDA": "NVIDIA"}),              patch.object(server, "leaders", return_value={}),              patch.object(server, "news_words", return_value={}),              patch.object(server, "switched_off", return_value=set()),              patch.object(server, "gathered", return_value=([item], 2)),              patch.object(server.feed_pool, "submit"):
+            items, late = server.headlines()
+        self.assertEqual(late, 2)
+        self.assertEqual(items[0]["symbols"], ["NVDA"])
+        self.assertIn("text", item)
 
 
 if __name__ == "__main__":

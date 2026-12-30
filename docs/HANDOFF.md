@@ -2,7 +2,25 @@
 
 Last updated: 2026-12-29, by Claude.
 
-## 2.26.0 (break-even line and larger chart, asked by the owner on 2026-12-29; waits for approval)
+## 2.29.0 (Gold and black default theme, background brightness; asked by the owner on 2026-12-29)
+`static/gold-wide.webp` and `gold-tall.webp` (rendered once from Gradient Studio: Ribbon, Thread), the last block of `static/style.css`, `paintColours` in `static/app.js`. `prefs.colours` defaults to `gold`; `prefs.goldPlan` marks that the one-time move from `blue` was done; `prefs.bgLight` is the brightness. The Android news widget still has only its blue and amber looks. The Android build needs the static files.
+
+## 2.28.2 (drawings restored by Import export file; waits for approval)
+`read_drawings` and `replace_export` in `server.py`. The Android build needs the server change.
+Tested on Linux: unit tests, export and restore over HTTP, update from 2.28.1. Not tested: Windows, a phone, the button in a browser.
+
+## 2.28.1 (pinned taskbar icon; asked by the owner on 2026-12-29; approved by the owner on 2026-12-29)
+`windows/taskbar.py` (ctypes) gives the process, its window and its shortcuts the identity `DeskTerminal.App`. `app.py` calls it; `make_shortcut.refresh` visits old shortcuts once. A pin of the bare Python icon made earlier has to be removed by hand.
+
+## 2.28.0 (grouped menu, Back button, tucked bars; asked by the owner on 2026-12-29; approved by the owner on 2026-12-29)
+`paintMenu`/`paintNav` and `go`/`popstate` in `static/app.js`, `index.html`, the last block of `style.css`. New `prefs.groupMenu` (on) and `prefs.tucked` (off). No server change. Groups live in `GROUPS`. The stock preview and symbol lookup of pull request 25 are not included. The Android app keeps its own header, back button and More page: there `paintNav`, `paintTuck` and the history entries do nothing.
+
+## 2.27.0 (ruler and drawings, asked by the owner on 2026-12-29; approved by the owner on 2026-12-29)
+`static/draw.js` (new: ruler, lines, boxes, smooth wheel), `/api/drawings/{symbol}` in `server.py` (one `settings` row for each symbol, apart from `ui` and its size limit; also in the export as `drawings`). `clearChart` and `dropChart` call `stopDrawing`. Built on top of 2.26.0. The Android build needs the new static file and the server routes.
+Tested on Linux with live data at desktop and phone width (touch emulated). Not tested: Windows, a real phone, the phone through Tailscale.
+Next: more drawing tools if wanted.
+
+## 2.26.0 (break-even line and larger chart, asked by the owner on 2026-12-29; approved by the owner on 2026-12-29)
 `/api/breakeven` in `server.py`; in `static/app.js` `breakevenLine`, `tradeMarks`, `clearChart` (the chart object is now kept between renders of `GP`: anything added to it must be removed there) and `prefs.myPosition`, `chartSize`, `chartNews`. The Android build needs the server route and the static files.
 Still open: the owner asked to improve the "day by day" calculation of the charts; which figure looks wrong is being asked.
 

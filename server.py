@@ -392,6 +392,50 @@ def save_ui(body):
     return {"ok": True}
 
 
+# Lines and boxes drawn on the price chart, one list for each symbol, apart from the preferences and their size limit.
+DRAWINGS = "drawings:"
+
+
+def drawings_key(symbol):
+    s = symbol.strip().upper()
+    if not s or len(s) > 24 or any(c.isspace() for c in s):
+        raise HTTPException(400, "Unknown symbol.")
+    return DRAWINGS + s
+
+
+def drawing(x):
+    """One shape as the page sends it, or an error."""
+    def point(p):
+        t, price = p
+        if not all(math.isfinite(float(v)) for v in (t, price)):
+            raise ValueError
+        return [float(t), float(price)]
+
+    if x["type"] not in ("line", "rect") or not re.fullmatch(r"#[0-9a-fA-F]{6}", x["color"]):
+        raise ValueError
+    return {"id": str(x["id"])[:20], "type": x["type"], "a": point(x["a"]), "b": point(x["b"]),
+            "color": x["color"], "opacity": min(1.0, max(.05, float(x["opacity"])))}
+
+
+@app.get("/api/drawings/{symbol}")
+def get_drawings(symbol: str):
+    return {"shapes": json.loads(setting(drawings_key(symbol)) or "[]")}
+
+
+@app.post("/api/drawings/{symbol}")
+def put_drawings(symbol: str, body: dict = Body()):
+    key = drawings_key(symbol)
+    try:
+        shapes = body["shapes"]
+        if not isinstance(shapes, list) or len(shapes) > 100:
+            raise ValueError
+        shapes = [drawing(x) for x in shapes]
+    except (KeyError, TypeError, ValueError):
+        raise HTTPException(400, "Invalid drawings, or more than 100 on one chart.")
+    put_setting(key, json.dumps(shapes))
+    return {"ok": True}
+
+
 @app.get("/api/version")
 def version():
     def run():
@@ -1256,12 +1300,6 @@ def followed():
     return dict(sql("select symbol, name from watchlist")) | dict(sql(f"select symbol, name from {shown()} where manual_price_eur is null"))
 
 
-@app.get("/api/followed")
-def followed_list():
-    """The shares whose news the phone app can notify."""
-    return [{"symbol": s, "name": n} for s, n in followed().items()]
-
-
 PEOPLE, PEOPLE_LOCK = {}, threading.Lock()  # symbol: (read when, who leads it)
 
 
@@ -1292,6 +1330,12 @@ def news_words():
     """The words each person added for a symbol in Customize."""
     words = ui_settings().get("newsWords")
     return words if isinstance(words, dict) else {}
+
+
+@app.get("/api/followed")
+def followed_list():
+    """The shares whose news the phone app can notify."""
+    return [{"symbol": s, "name": n} for s, n in followed().items()]
 
 
 def tag(items):
@@ -2399,8 +2443,8 @@ def restore_portfolio():
         saved, data = row[0][0], json.loads(row[0][1])
         if "__export__" in data:
             # Imports save a complete snapshot. Swapping it also saves the current complete state.
-            tables, preferences = read_export(data["__export__"])
-            replace_export(tables, preferences, exact_preferences=True, remove_backup=saved)
+            tables, preferences, drawings = read_export(data["__export__"])
+            replace_export(tables, preferences, drawings, exact_preferences=True, remove_backup=saved)
             return {"ok": True}
         # Older portfolio-only backups remain readable, preserving their original behavior.
         put_setting("example", "")
@@ -2429,8 +2473,9 @@ def export_portfolio():
     with db_lock:  # all the tables as they are at the same moment
         data = {t: [dict(zip(c.split(", "), map(clean, r))) for r in sql(f"select {c} from {t}")] for t, c in EXPORTED.items()}
         preferences = ui_settings()
+        drawings = {key[len(DRAWINGS):]: json.loads(value) for key, value in sql("select key, value from settings where key like ?", [DRAWINGS + "%"])}
     return {"format": "desk-terminal-export", "version": EXPORT_VERSION, "app_version": STARTED,
-            "exported_at": datetime.now().astimezone().isoformat(timespec="seconds"), "data": data, "preferences": preferences}
+            "exported_at": datetime.now().astimezone().isoformat(timespec="seconds"), "data": data, "preferences": preferences, "drawings": drawings}
 
 
 # What each field of an export file must hold, and the fields a row cannot do without.
@@ -2505,10 +2550,29 @@ def read_export(body):
                     raise bad
                 seen.add(key)
             tables[table][1].append([row.get(c) for c in columns])
-    return tables, preferences
+    return tables, preferences, read_drawings(body, bad)
 
 
-def replace_export(tables, preferences, exact_preferences=False, remove_backup=None):
+def read_drawings(body, bad):
+    """The drawings of an export file for each settings row, or None for a file made before there were any."""
+    if "drawings" not in body:
+        return None
+    listed = body["drawings"]
+    if not isinstance(listed, dict) or len(listed) > 2000:
+        raise bad
+    drawings = {}
+    try:
+        for symbol, shapes in listed.items():
+            key = drawings_key(symbol)
+            if key in drawings or not isinstance(shapes, list) or len(shapes) > 100:
+                raise bad
+            drawings[key] = json.dumps([drawing(x) for x in shapes], allow_nan=False)
+    except (KeyError, TypeError, ValueError, OverflowError):
+        raise bad
+    return drawings
+
+
+def replace_export(tables, preferences, drawings=None, exact_preferences=False, remove_backup=None):
     """Replace one complete snapshot, transactionally on both DuckDB and SQLite."""
     with db_lock:
         try:
@@ -2539,6 +2603,12 @@ def replace_export(tables, preferences, exact_preferences=False, remove_backup=N
             sql("delete from visits")
             put_setting("own", "1")
             put_setting("ui", merged)
+            if drawings is not None:  # an older file has none: the present ones stay
+                old = {key for key, in sql("select key from settings where key like ?", [DRAWINGS + "%"])}
+                for key, value in drawings.items():
+                    put_setting(key, value)
+                for key in old - set(drawings):
+                    sql("delete from settings where key=?", [key])
             if remove_backup is not None:
                 sql("delete from backups where saved=?", [remove_backup])
             refreshed = alert_rows("where fired is not null and not seen")
@@ -2550,8 +2620,7 @@ def replace_export(tables, preferences, exact_preferences=False, remove_backup=N
 @app.post("/api/export/restore")
 def import_export_file(body: dict = Body()):
     """Restore a complete export only after validation; retain a complete safety copy."""
-    tables, preferences = read_export(body)
-    return replace_export(tables, preferences)
+    return replace_export(*read_export(body))
 
 
 # ---------------------------------------------------------------- look inside the funds

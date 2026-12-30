@@ -131,6 +131,24 @@ class Restore(unittest.TestCase):
         finally:
             server.put_setting("ui", old)
 
+    def test_drawings_follow_import_and_undo(self):
+        line = {"id": "a", "type": "line", "a": [1.0, 2.0], "b": [3.0, 4.0], "color": "#000000", "opacity": 1.0}
+        drawn = lambda: server.export_portfolio()["drawings"]
+        server.import_export_file({**FILE, "drawings": {"AAA": [line]}})
+        self.assertEqual(drawn(), {"AAA": [line]})
+        server.import_export_file(FILE)  # a file made before drawings leaves them alone
+        self.assertEqual(drawn(), {"AAA": [line]})
+        server.import_export_file({**FILE, "drawings": {"BBB": [line]}})
+        self.assertEqual(drawn(), {"BBB": [line]})
+        server.restore_portfolio()
+        self.assertEqual(drawn(), {"AAA": [line]})
+        for bad in ([], {"AAA": "x"}, {"AAA": [{"type": "line"}]}, {"A A": [line]}, {"AAA": [{**line, "color": 1}]}):
+            with self.assertRaises(server.HTTPException):
+                server.import_export_file({**FILE, "drawings": bad})
+            self.assertEqual(drawn(), {"AAA": [line]})
+        server.import_export_file({**FILE, "drawings": {}})
+        self.assertEqual(drawn(), {})
+
     def test_bad_file_changes_nothing(self):
         server.import_export_file(FILE)
         before = self.snapshot()
