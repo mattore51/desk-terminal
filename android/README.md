@@ -55,9 +55,17 @@ Set `DESK_KEYSTORE` and `DESK_KEYSTORE_PASSWORD` to sign with a private key (ali
 An update installs over the old app only if it is signed with the same key and `versionCode`
 (in `app/build.gradle`) is not lower. Never commit the key.
 
-Tests on a phone or emulator (Android 11 `google_apis` images also run ARM packages). They check with made up pages that no
-outside frame reaches `DeskAndroid`. Use a disposable device, since they install the app:
+## Private test build
 
-    ANDROID_HOME=<sdk> gradle -p android connectedDebugAndroidTest
+Use a separate test key with the signing variables above. On Windows set `DESK_BUILD_PYTHON` to the Python 3.13 executable if `python3` is unavailable.
+
+    gradle -p android -PdeskPrivateTest=true assembleRelease
+    gradle -p android -PdeskPrivateTest=true testDebugUnitTest assembleDebugAndroidTest
+
+The flag selects `io.github.mattore51.deskterminal.test15` and the launcher name Desk Terminal Test 15. The default application ID stays unchanged. Never use a new key to replace an installed app. Keep the APK, signing file and password private.
+
+Verify the package with `aapt dump badging` and the certificate with `apksigner verify --verbose --print-certs`. Install on an empty test profile with `adb install <apk>` without replacement flags. Stop if Android offers an update. Leave other installations and their data intact.
+
+Run `gradle -p android -PdeskPrivateTest=true connectedDebugAndroidTest` only on a separate disposable device or emulator. Instrumentation may remove its own test installation. For the offline browser tests, install Python Playwright and put Chromium on PATH or set `DESK_TEST_CHROMIUM` to its executable.
 
 The package is 64-bit ARM only (`arm64-v8a`), Android 7 or newer.

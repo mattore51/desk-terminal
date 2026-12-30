@@ -55,6 +55,39 @@ class AndroidIsolation(unittest.TestCase):
             self.assertIs(bridge.prepare(folder), server)
             self.assertEqual(policy()["frame-src"], "'none'")
 
+    def test_android_server_requires_launch_key_and_local_origin(self):
+        spec = importlib.util.spec_from_file_location("guard_bridge", APP / "python/desk_android.py")
+        bridge = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(bridge)
+
+        async def local(scope, receive, send):
+            await send({"status": 200})
+
+        async def request(query=b"", **extra):
+            sent = []
+
+            async def send(message):
+                sent.append(message)
+
+            headers = {"host": "127.0.0.1:12345", **extra}
+            scope = {"type": "http", "server": ("127.0.0.1", 12345), "path": "/", "query_string": query,
+                     "headers": [(k.encode(), v.encode()) for k, v in headers.items()]}
+            await bridge.guard(local)(scope, None, send)
+            return sent[0]
+
+        self.assertEqual(asyncio.run(request())["status"], 403)
+        self.assertEqual(asyncio.run(request(query=b"key=wrong"))["status"], 403)
+        login = asyncio.run(request(query=b"key=" + bridge.token.encode()))
+        self.assertEqual(login["status"], 303)
+        cookie = dict(login["headers"])[b"set-cookie"]
+        self.assertIn(b"HttpOnly; SameSite=Strict", cookie)
+        session = cookie.split(b";")[0].decode()
+        self.assertEqual(asyncio.run(request(cookie=session, origin="http://127.0.0.1:12345"))["status"], 200)
+        for headers in ({"origin": "https://s.tradingview.com"}, {"origin": "null"}, {"host": "localhost:12345"},
+                        {"sec-fetch-site": "cross-site"}, {"sec-fetch-site": "same-site"}):
+            with self.subTest(headers=headers):
+                self.assertEqual(asyncio.run(request(cookie=session, **headers))["status"], 403)
+
     def test_only_the_terminals_webview_has_a_native_interface(self):
         found = [f.name for f in JAVA.glob("*.java") if re.search(r"\.addJavascriptInterface\(|addWebMessageListener\(", f.read_text("utf-8"))]
         self.assertEqual(found, ["MainActivity.java"])

@@ -189,7 +189,9 @@ public class IsolationTest {
             assertNull(ChartActivity.of(app, symbol, "Europe/Rome"));
         assertNull(ChartActivity.of(app, "NASDAQ:NVDA", "Europe/Rome#x"));
         assertTrue(ChartActivity.allowed(Uri.parse("https://s.tradingview.com/x.js")));
-        for (String local : new String[]{"http://127.0.0.1:8765/", "https://127.0.0.1/", "https://localhost/", "https://[::1]/", "file:///data/x", "content://x/y", "http://example.test/"})
+        for (String local : new String[]{"http://127.0.0.1:8765/", "https://127.0.0.1/", "https://localhost/",
+                "https://127.1/", "https://s.tradingview.com:8765/", "https://s.tradingview.com.example.test/",
+                "https://example.test@s.tradingview.com/", "https://example.test/", "https://[::1]/", "file:///data/x", "content://x/y", "http://example.test/"})
             assertFalse(local, ChartActivity.allowed(Uri.parse(local)));
     }
 

@@ -6,6 +6,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
+import android.webkit.CookieManager;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
@@ -46,6 +47,8 @@ public class ChartActivity extends Activity {
         settings.setDomStorageEnabled(true);
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(false);
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        CookieManager.getInstance().setAcceptThirdPartyCookies(web, false);
         web.setWebViewClient(new WebViewClient() {
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
@@ -56,8 +59,8 @@ public class ChartActivity extends Activity {
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri to = request.getUrl();
                 if (!request.isForMainFrame()) return !allowed(to);
-                if ("https".equals(to.getScheme()) && HOST.equals(to.getHost())) return false;
-                if ("https".equals(to.getScheme()) && request.hasGesture()) {
+                if (allowed(to) && HOST.equals(to.getHost())) return false;
+                if (allowed(to) && "https".equals(to.getScheme()) && request.hasGesture()) {
                     try {
                         startActivity(new Intent(Intent.ACTION_VIEW, to));
                     } catch (ActivityNotFoundException e) {
@@ -89,11 +92,15 @@ public class ChartActivity extends Activity {
                 .appendQueryParameter("symboledit", "0").appendQueryParameter("saveimage", "0").build().toString());
     }
 
-    /** Encrypted addresses of other machines, and what the chart makes itself. Never this phone. */
+    /** Only the chart provider on standard HTTPS and resources made inside the chart. */
     static boolean allowed(Uri to) {
         String scheme = to.getScheme(), host = to.getHost();
         if ("data".equals(scheme) || "blob".equals(scheme) || "about".equals(scheme)) return true;
-        return "https".equals(scheme) && host != null && !host.equals("localhost") && !host.startsWith("127.") && !host.startsWith("[");
+        if (!"https".equals(scheme) || host == null || !host.matches("[a-zA-Z0-9.-]+")) return false;
+        String authority = to.getEncodedAuthority();
+        if (!host.equals(authority) && !(host + ":443").equals(authority)) return false;
+        return host.equals("tradingview.com") || host.endsWith(".tradingview.com")
+                || host.equals("tradingview-widget.com") || host.endsWith(".tradingview-widget.com");
     }
 
     @Override

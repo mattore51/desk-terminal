@@ -13,6 +13,8 @@ Newest first. The version number lives in `VERSION` and must be `MAJOR.MINOR.PAT
 ### Fixed
 - In the Android app, a headline with a long list of tickers no longer makes the News page slide sideways.
 
+The Android package uses versionCode 15. The welcome screen and news widget now read cached files on Android 7 without requiring Android 8 file APIs.
+
 ## 2.30.0 - 2026-12-30
 
 ### Added

@@ -52,10 +52,16 @@ def guard(app):
     async def guarded(scope, receive, send):
         if scope["type"] != "http":
             return await app(scope, receive, send)
+        # WebViews can share cookies. Reject foreign browser requests even with a valid cookie.
+        headers = dict(scope["headers"])
+        host = f"127.0.0.1:{scope['server'][1]}".encode()
+        if (headers.get(b"host") != host or headers.get(b"origin") not in (None, b"http://" + host)
+                or headers.get(b"sec-fetch-site") not in (None, b"none", b"same-origin")):
+            return await reply(send, 403, b'{"detail": "Local access only."}')
         key = parse_qs(scope.get("query_string", b"").decode("latin-1")).get("key", [""])[0]
         if scope["path"] == "/" and secrets.compare_digest(key.encode(), token.encode()):
             return await reply(send, 303, headers=[(b"location", b"/"), (b"set-cookie", cookie + b"; Path=/; HttpOnly; SameSite=Strict")])
-        held = dict(scope["headers"]).get(b"cookie", b"")
+        held = headers.get(b"cookie", b"")
         if not any(secrets.compare_digest(part.strip(), cookie) for part in held.split(b";")):
             return await reply(send, 403, b'{"detail": "Local access only."}')
         for start_of_path, what in NOT_HERE.items():

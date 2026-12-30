@@ -14,8 +14,9 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.util.Date;
 
 /** Fills the widget's list. The headlines come from the same code as the NEWS page. */
@@ -51,7 +52,7 @@ public class NewsService extends RemoteViewsService {
         @Override
         public void onCreate() {
             try {  // the last headlines, until new ones arrive or if none can
-                if (saved().exists()) read(new String(Files.readAllBytes(saved().toPath()), StandardCharsets.UTF_8));
+                if (saved().exists()) read(LocalText.read(new FileInputStream(saved())));
             } catch (Exception e) {
                 Log.w("desk", "saved headlines", e);
             }
@@ -65,7 +66,9 @@ public class NewsService extends RemoteViewsService {
                 String json = Python.getInstance().getModule("desk_android")
                         .callAttr("widget_news", context.getFilesDir().getAbsolutePath()).toString();
                 read(json);
-                Files.write(saved().toPath(), json.getBytes(StandardCharsets.UTF_8));
+                try (FileOutputStream stream = new FileOutputStream(saved())) {
+                    stream.write(json.getBytes(StandardCharsets.UTF_8));
+                }
                 status = "Updated " + DateFormat.getTimeFormat(context).format(new Date());
             } catch (Exception e) {
                 Log.w("desk", "headlines", e);

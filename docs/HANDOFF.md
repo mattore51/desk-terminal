@@ -1,13 +1,26 @@
 # Handoff
 
-Last updated: 2026-12-30, by Claude.
+Last updated by mattore51 on 2026-12-30.
 
-## Android: TradingView apart from the native functions (unreleased, based on 2.30.0; waits for approval)
-- Problem: pull request 45 showed `s.tradingview.com` in a frame of the WebView that has `DeskAndroid` (`addJavascriptInterface`). Android gives that object to every frame. Android Preview 2.30.0 has the problem; the computer does not.
-- `ChartActivity.java` (new) shows TradingView in a second WebView without any native interface, opened by `DeskAndroid.tradingview`. `MainActivity` refuses every address but its own server, frames included, and `FRAMES` in `server.py` becomes `'none'` in the app. `chartSource()` in `static/app.js` keeps the Desk Terminal chart on the Chart page of the app. `prefs.chartSource` is not changed.
-- Tests: `tests/test_android_isolation.py`, two in `tests/test_mobile.py`, and `android/app/src/androidTest` for a phone or emulator.
-- `VERSION` (2.30.0) and `versionCode` (14) are unchanged. Raise `versionCode` with the next package: with the same number Android lets the affected package go back over the corrected one.
-- The preview is a different app (`io.github.mattore51.deskterminal.preview`) signed with a debug key that is not in the repository. Only whoever holds that key can make an update for it.
+## Private Android test 15, unreleased
+
+Base `bcd9ceedf9037d06e63a9846cbfcc3ae4260ad7d` includes the Android work from #14. This branch integrates #48 at `b898e603730cc35c7fe5ef515072734dc2dd353b` and #49 at `e050444ff894ba75137dd29349eb02af0830b67c`. Both changelog entries survive the conflict. Windows stays at 2.30.0 and keeps embedded TradingView. Android uses versionCode 15.
+
+Android Preview 2.30.0 still has the shared WebView issue from #45. This build installs separately and cannot patch that installation. Until a signed update is available, avoid TradingView in the old preview. No preview key was available. The private build uses `io.github.mattore51.deskterminal.test15` and a dedicated test key. Keep the APK and signing material out of Git. See [build instructions](../android/README.md#private-test-build).
+
+The terminal WebView alone registers DeskAndroid. It uses its own loopback origin and blocks frames. ChartActivity has no native interface and limits network requests to the chart provider over HTTPS. The server checks the launch cookie, host, origin and browser request context. An imported TradingView setting survives, while the Android Chart page keeps the Desk chart. Long ticker lists wrap on News. The welcome screen and widget cache use streams compatible with Android 7.
+
+### Evidence on Windows with synthetic data
+
+Python 3.12 with locked Windows dependencies passed 127 tests. The same 127 passed with the Android SQLite, OpenBB and Edgar adapters. Each run included seven Chrome tests. These checked News at 320, 360, 390 and 720 pixels, simulated quote updates, menus, chart selection and a new candle after opening TradingView. Widget filtering, price alerts, overlapping imports, rejected restores, backups, drawings, undo and redo passed. Python compilation and the JavaScript syntax check passed.
+
+Disposable HTTP servers passed export, import, rejected incomplete restore, undo and redo. The Android server rejected outside origins even with a session cookie. Chrome blocked three foreign or data frames under Android policy. At 390 and 1366 pixels navigation covered 28 desktop and 30 Android routes without uncaught errors. In each mode 19 routes exercised the offline response only.
+
+Robolectric on API 35 passed three tests for the separate chart, its Back button, bridge absence, request and input restrictions, and a synthetic widget cache. The ARM64 APK passed signature and alignment checks. Its DEX registers the interface only in MainActivity. The instrumented test APK compiled.
+
+### Remaining device checks
+
+No phone was connected and hardware virtualization was disabled. No emulator or physical device ran this build. Run the instrumentation suite on a disposable ARM64 profile. Check cold start, live TradingView assets, Back, News scrolling, the file picker, synthetic restore, widget placement and resize, notification permission and scheduled delivery. The host tests do not verify Android WebView execution, live providers or upgrade continuity.
 
 ## Mobile navigation and ticker performance (released in 2.30.0)
 - In `static/app.js`, More and the grouped All menu share `phoneDirectory` with Help. `static/phone.js` supplies the Android icons and company picker. The desktop menu, desktop guide and the browser's ungrouped option remain available.

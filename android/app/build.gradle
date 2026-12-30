@@ -25,17 +25,22 @@ def packWelcome = tasks.register("packWelcome", Copy) {
 
 // curl_cffi (used to talk to Yahoo) asks for a newer cffi than exists for Android.
 def curl = layout.buildDirectory.file("wheels/curl_cffi-0.17.1-cp313-cp313-android_24_arm64_v8a.whl").get().asFile
-def made = providers.exec { commandLine "python3", file("patch_curl.py"), curl }.result.get()
+def wheelPython = System.getenv("DESK_BUILD_PYTHON") ?: "python3"
+def made = providers.exec { commandLine wheelPython, file("patch_curl.py"), curl }.result.get()
 made.assertNormalExitValue()
 
 android {
     namespace "io.github.mattore51.deskterminal"
     compileSdk 35
+    testOptions.unitTests.includeAndroidResources = true
     sourceSets {
         main { assets.srcDir welcome.get().asFile }
     }
     defaultConfig {
         applicationId "io.github.mattore51.deskterminal"
+        def privateTest = providers.gradleProperty("deskPrivateTest").orNull == "true"
+        if (privateTest) applicationIdSuffix ".test15"
+        manifestPlaceholders = [deskLabel: privateTest ? "Desk Terminal Test 15" : "Desk Terminal"]
         minSdk 24
         targetSdk 35
         versionCode 15
@@ -59,8 +64,10 @@ android {
     }
 }
 
-// Only for the tests that run on a phone or emulator; nothing of this enters the app.
+// Test dependencies stay out of the app.
 dependencies {
+    testImplementation "junit:junit:4.13.2"
+    testImplementation "org.robolectric:robolectric:4.16.1"
     androidTestImplementation "androidx.test:runner:1.6.2"
     androidTestImplementation "androidx.test.ext:junit:1.2.1"
 }
@@ -68,6 +75,7 @@ dependencies {
 chaquopy {
     defaultConfig {
         version "3.13"
+        if (System.getenv("DESK_BUILD_PYTHON")) buildPython(System.getenv("DESK_BUILD_PYTHON"))
         pip {
             install curl.absolutePath
             install "yfinance==1.9.0"
@@ -88,6 +96,16 @@ chaquopy {
 }
 
 tasks.configureEach {
+    // pip records the absolute path of our local wheel. Keep it out of the packaged Python assets.
+    if (name.startsWith("install") && name.endsWith("PythonRequirements")) {
+        doLast {
+            outputs.files.asFileTree.matching {
+                include "**/curl_cffi-*.dist-info/direct_url.json"
+            }.each { metadata ->
+                if (!metadata.delete()) throw new GradleException("Cannot omit local wheel metadata")
+            }
+        }
+    }
     if (name.startsWith("merge") && name.endsWith("PythonSources")) dependsOn packDesk
     if ((name.startsWith("merge") && name.endsWith("Assets")) || name.toLowerCase().contains("lint")) dependsOn packWelcome
 }

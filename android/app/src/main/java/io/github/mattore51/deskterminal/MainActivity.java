@@ -30,13 +30,11 @@ import android.widget.Toast;
 import com.chaquo.python.Python;
 
 import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
-import java.io.InputStream;
+import java.io.FileInputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -65,6 +63,8 @@ public class MainActivity extends Activity {
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
+        settings.setAllowFileAccess(false);
+        settings.setAllowContentAccess(false);
         settings.setMediaPlaybackRequiresUserGesture(false);  // so that a price alert can sound
         // Every frame of this WebView can call this object, so no outside page may ever load here, not even in
         // a frame: see ours(). TradingView's chart has a WebView of its own, in ChartActivity.
@@ -146,14 +146,11 @@ public class MainActivity extends Activity {
 
     /** The same start screen as the computer's window, with the greeting chosen in Customize. */
     private void welcome() {
-        try (InputStream in = getAssets().open("welcome.html")) {
-            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-            byte[] part = new byte[4096];
-            for (int n; (n = in.read(part)) > 0; ) bytes.write(part, 0, n);
-            String page = bytes.toString("UTF-8");
+        try {
+            String page = LocalText.read(getAssets().open("welcome.html"));
             try {
                 File saved = new File(getFilesDir(), "data/welcome.json");
-                JSONArray chosen = new JSONArray(new String(Files.readAllBytes(saved.toPath()), StandardCharsets.UTF_8));
+                JSONArray chosen = new JSONArray(LocalText.read(new FileInputStream(saved)));
                 String greeting = cut(chosen.getString(0), 48, "Welcome"), name = cut(chosen.getString(1), 32, "Trader");
                 page = page.replace("Welcome <strong>Trader</strong>",
                         TextUtils.htmlEncode(greeting) + " <strong>" + TextUtils.htmlEncode(name) + "</strong>");
