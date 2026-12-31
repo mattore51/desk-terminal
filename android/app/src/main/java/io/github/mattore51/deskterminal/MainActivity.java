@@ -48,6 +48,13 @@ public class MainActivity extends Activity {
     private static final String NOTIFY = "android.permission.POST_NOTIFICATIONS";
 
     private AndroidUpdates updates;
+    private PortfolioSync portfolioSync;
+    private final Runnable syncTimer = new Runnable() {
+        public void run() {
+            if (shown) portfolioSync.tick();
+            web.postDelayed(this, 60000);
+        }
+    };
     WebView web;
     volatile Uri home;       // the terminal's own address, once its server is up: nothing else loads in this WebView
     private FrameLayout frame;
@@ -60,6 +67,7 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         updates = new AndroidUpdates(this);
+        portfolioSync = new PortfolioSync(this);
         web = new WebView(this);
         web.setBackgroundColor(0xFF070604);
         WebSettings settings = web.getSettings();
@@ -76,6 +84,7 @@ public class MainActivity extends Activity {
             public void onPageFinished(WebView view, String url) {
                 shown = ours(Uri.parse(url));
                 if (shown) updates.check(false);
+                if (shown) portfolioSync.tick();
                 if (shown) Watch.soon(MainActivity.this);  // the server is up: look, and keep looking later
             }
 
@@ -144,7 +153,29 @@ public class MainActivity extends Activity {
     @Override
     public void onWindowFocusChanged(boolean focused) {
         super.onWindowFocusChanged(focused);
-        if (focused && shown) updates.check(false);
+        if (focused && shown) {
+            updates.check(false);
+            portfolioSync.tick();
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        web.post(syncTimer);
+    }
+
+    @Override
+    protected void onPause() {
+        web.removeCallbacks(syncTimer);
+        super.onPause();
+    }
+
+    @JavascriptInterface
+    public void portfolioSync() {
+        runOnUiThread(() -> {
+            if (shown && hasWindowFocus()) portfolioSync.open();
+        });
     }
 
     @JavascriptInterface

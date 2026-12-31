@@ -45,6 +45,31 @@ A change to the server must keep working with these stand-ins (SQLite, pydantic 
 - A layout of its own, and a Home screen widget with the news.
 - TradingView's chart opens on a screen of its own instead of inside the Chart page.
 
+## Private portfolio sync on Android
+
+Open PORT, GitHub sync and enter the private repository as `owner/name`. Create a [fine-grained token](https://github.com/settings/personal-access-tokens/new?name=Desk%20Terminal&contents=read) on GitHub. Under Repository access choose Only select repositories and select just that repository. Give Contents read-only access. Keep the token out of chat, screenshots and files. Paste it into the native password field. Review the brokers and counts and choose Apply. On expiry or revocation, disconnect and reconnect with a new token. Disconnect removes the local connection and keeps your portfolio. Revoke the old token on GitHub too.
+
+The phone reads from GitHub. Local edits never go back to the repository. Checks run on opening the terminal and about every 15 minutes while in the foreground. Use Sync now to check immediately. GitHub must already contain the updated CSVs. Desk does not connect to your broker.
+
+Each accepted update saves a full safety copy and replaces positions, trades, cash and closed results for the named brokers. Review the names carefully on first connection. Other brokers, other holding types, dividend start dates, watchlists, alerts, preferences and drawings remain local. Missing brokers, edits to managed rows, a new broker list or closing all positions require review. Decline to keep local data. The usual Portfolio restore swaps the entire safety copy, including the alert and watchlist state at the time it was saved. Check any later changes before restoring. A disconnected phone or a rejected snapshot keeps its last portfolio.
+
+### Repository format
+
+Use a private repository with a `main` branch. Put the following UTF-8 CSVs under `data/`. Amounts are EUR with a decimal point. Dates use YYYY-MM-DD. Each file has a header. Additional columns are allowed.
+
+| File | Required columns |
+| --- | --- |
+| positions.csv | broker, name, isin, category, quantity, invested_eur, last_price_eur, price_date, quantity_checked_on |
+| transactions.csv | broker, name, isin, date, side, type, quantity, total_eur |
+| closed_positions.csv | broker, name, isin, sold_on, quantity, result_eur |
+| summary.csv | broker, invested_eur, cash_eur, closed_pnl_eur |
+
+Record buys and sells as `Buy` and `Sell` with positive quantities. Supply costs including fees and net sale proceeds. Only `Buy` with type `Opening balance` can omit the date. Undated balances contribute to current quantities and cost without adding fictitious trades. Sales use weighted average cost. Supply a closed result for each sale or group of sales, with matching total quantity per broker and instrument. A result-only row has no matching sale and no paid or received amounts. Include a summary row per broker and a `Total` row. Totals use full precision before rounding to cents.
+
+Reuse saved ISIN matches, or optionally give positions a Yahoo `symbol` column. Otherwise the app can search Yahoo by ISIN using the broker import rules. Review the resulting listings. An unmatched ISIN uses its dated CSV price until a later snapshot resolves it. Crypto without an ISIN needs a recognized coin name, ticker or explicit symbol. Use stable broker names and consistent ISINs throughout. Without an ISIN the exact name identifies the instrument.
+
+All four reads use the same commit. A response over 2 MB, a redirected request, rewritten history, inconsistent ledger or invalid data stops the update. A rewritten branch requires review and reconnection. The native screen encrypts the connection with an Android Keystore key. Credentials stay out of the web page, local HTTP API, exports and repository. Only the GitHub API receives the token. Market data providers may receive instrument identifiers as in ordinary portfolio use.
+
 ## Stable Android updates
 
 Install the stable ARM64 APK once. Android identifies it as `io.github.mattore51.deskterminal.stable`. The original, Preview and Test 15 apps have separate data. To migrate, use Portfolio, Export in the old app. Open the empty stable app, use Portfolio, Import and review the result. Import replaces the target portfolio. Keep the original app and export until you have checked your positions, watchlist, alerts, preferences and drawings.
