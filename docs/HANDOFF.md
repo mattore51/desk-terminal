@@ -1,6 +1,14 @@
 # Handoff
 
-Last updated by mattore51 on 2026-12-30.
+Last updated by mattore51 on 2026-12-31.
+
+## Private portfolio sync, Android build 17, unreleased
+
+Based on main at bfa0b9b. Build 16 is the published stable predecessor. Windows stays at 2.30.0. See [setup and CSV format](../android/README.md#private-portfolio-sync-on-android). The native connection reads a private main branch in the foreground. It keeps an encrypted connection outside the portfolio and applies a validated, broker-scoped transaction with a complete safety copy. A changed local baseline blocks automatic replacement. Never add a real repository name, holdings, credentials or fixtures derived from personal data.
+
+Windows and Android adapters each passed 138 offline tests with synthetic data. Checked 28 desktop and 30 Android routes at 390 and 1366 pixels with offline responses, with 19 unavailable screens per run and no uncaught script errors. Eight Robolectric checks passed and the Windows-incompatible provider check was skipped. The ARM64 APK and instrumentation tests compiled. The stable signing certificate matched build 16. No release was published for build 17.
+
+No emulator or physical device was available. On a disposable test profile and synthetic private repository, run PortfolioAccessTest and isolation instrumentation, exercise the native dialog and Android Keystore, update over build 16, check live GitHub and Yahoo access, revoke the token and confirm watchlist, notification and widget behavior. Verify conflict review after local edits and an interrupted connection. Leave existing installations and real portfolios untouched.
 
 ## Stable Android updates, build 16, unreleased
 

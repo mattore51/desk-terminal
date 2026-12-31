@@ -1814,7 +1814,7 @@ async function showPortfolio(alive, quiet) {
   if (example) store.set('exyears', example.years);  // the period on screen, also when it was picked on another device
   view.innerHTML = `<div class="top"><div><h1>${example ? esc(example.name) : 'Portfolio'}</h1><p>${example ? `${esc(example.about)} €10,000 invested on ${day(example.date)}.` : rows.length ? 'All platforms, in euro' : 'Empty for now. Bring in a file, add a purchase by hand, or look at an example.'}</p></div>
     <div class="price"><span data-f="hvalue">${eur(all.value)}</span><small data-f="hday" class="${tone(all.day)}">${eurS(all.day)} last session (${pct(all.dayPct)})</small></div>
-    <div class="price"><span data-f="hgain" class="${tone(all.gain)}">${eurS(all.gain)}</span><small data-f="hgp" class="${tone(all.gain)}">${pct(all.pct)} since purchase</small></div>${cash.length ? `<div class="price"><span>${eur(folioSum(cash).value)}</span><small>cash and money market, included</small></div>` : ''}${rows.length ? `<div class="price"><span data-f="dtotal">–</span><small>total with dividends and sales${closed.length ? ', closed results included' : ''}</small></div>` : ''}${rows.length ? `<button class="btn go" data-fn="PIE">See what is inside</button>${example ? '' : '<button class="btn" data-fn="SINC">What changed</button>'}` : ''}<button class="btn" data-export="1">${example ? 'Export my portfolio' : 'Export portfolio'}</button><button class="btn" data-pickexport="1">Import export file</button><input id="exportfile" type="file" accept=".json,application/json" hidden></div>
+    <div class="price"><span data-f="hgain" class="${tone(all.gain)}">${eurS(all.gain)}</span><small data-f="hgp" class="${tone(all.gain)}">${pct(all.pct)} since purchase</small></div>${cash.length ? `<div class="price"><span>${eur(folioSum(cash).value)}</span><small>cash and money market, included</small></div>` : ''}${rows.length ? `<div class="price"><span data-f="dtotal">–</span><small>total with dividends and sales${closed.length ? ', closed results included' : ''}</small></div>` : ''}${rows.length ? `<button class="btn go" data-fn="PIE">See what is inside</button>${example ? '' : '<button class="btn" data-fn="SINC">What changed</button>'}` : ''}<button class="btn" data-export="1">${example ? 'Export my portfolio' : 'Export portfolio'}</button><button class="btn" data-pickexport="1">Import export file</button>${inApp && window.DeskAndroid.portfolioSync ? '<button class="btn" data-github-sync="1">GitHub sync</button>' : ''}<input id="exportfile" type="file" accept=".json,application/json" hidden></div>
     <p class="note" id="exportmsg" role="status"></p>
     ${example ? yearPick() : ''}
     ${rows.length ? '<p class="note" id="dsum">Reading the dividends</p><div id="dnotes"></div>' : ''}
@@ -1873,6 +1873,14 @@ async function showPortfolio(alive, quiet) {
   };
   $('#del').onclick = () => { if (confirm(`Delete ${form.symbol.value} from ${form.platform.value}?`)) { document.activeElement.blur(); send({ platform: form.platform.value, symbol: form.symbol.value, remove: true }, 'Position deleted.'); } };
 }
+if (inApp) window.portfolioSynced = () => {
+  // Avoid discarding a draft in a form when a foreground check finishes.
+  held = new Set();
+  xrPlat = '';
+  if (document.activeElement?.matches('input, textarea, select, [contenteditable]')) return;
+  if (state.fn === 'PORT' || state.fn === 'HOME') changedFolio();
+};
+
 async function exportPortfolio(button) {
   const say = text => { if ($('#exportmsg')) $('#exportmsg').textContent = text; };
   button.disabled = true;
@@ -2453,6 +2461,7 @@ document.addEventListener('click', async e => {
   else if (d.preset2 === 'reset') { $('#resetbox').hidden = false; }
   else if (d.resetgo) { try { await api('portfolio/reset', { confirm: true, watchlist: $('#resetwatch').checked }); held = new Set(); xrPlat = ''; await loadBoard(); await render(); loadNews(); $('#posmsg').textContent = 'The portfolio is empty. Add your first purchase, or bring the old one back below.'; } catch (x) { $('#posmsg').textContent = x.message; } }
   else if (d.export) exportPortfolio(b);
+  else if (d.githubSync && inApp) window.DeskAndroid.portfolioSync();
   else if (d.pickexport) $('#exportfile').click();
   else if (d.copyprompt) copyPrompt();
   else if (d.restore) { if (confirm('Swap the present data with the last saved copy? A complete import backup also restores alerts, matched symbols and preferences.')) { try { await api('portfolio/restore', {}); location.reload(); } catch (x) { const msg = $('#posmsg'); if (msg) msg.textContent = x.message; } } }

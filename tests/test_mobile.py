@@ -37,6 +37,10 @@ class Mobile(unittest.TestCase):
                                                        title="Synthetic headline", source="Test", time=1800000000,
                                                        url="https://example.test/news")]),
                 "/api/nyse": dict(sessions=[]),
+                "/api/portfolio": dict(rows=[], example=None),
+                "/api/trades": dict(rows=[], realised=0, backup=None),
+                "/api/dividends": dict(rows=[]),
+                "/api/examples": [],
                 "/api/tradingview/NVDA": dict(symbol="NASDAQ:NVDA", note="Delayed."),
                 "/api/tradingview/VOD.L": dict(symbol=None, note="Not carried."),
                 "/api/drawings/NVDA": dict(shapes=[]), "/api/drawings/VOD.L": dict(shapes=[]),
@@ -68,6 +72,19 @@ class Mobile(unittest.TestCase):
 
     def tearDown(self):
         self.assertEqual(self.errors, [])
+
+    def test_native_sync_has_no_web_credentials(self):
+        for android in (True, False):
+            page = self.open_page(android=android, bridge="{portfolioSync(){window.reviewed = true}}")
+            page.evaluate("go('PORT')")
+            page.wait_for_selector("#exportmsg", state="attached")
+            button = page.locator("[data-github-sync]")
+            self.assertEqual(button.count(), int(android))
+            if android:
+                button.tap()
+                self.assertTrue(page.evaluate("window.reviewed"))
+                self.assertEqual(page.locator("input[type=password]").count(), 0)
+                self.assertFalse(any("github" in url for url in self.outside + self.requests))
 
     def test_quotes_arriving_under_menu(self):
         page = self.open_page(boardPeriod="1W")

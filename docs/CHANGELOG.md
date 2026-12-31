@@ -4,6 +4,10 @@ Newest first. The version number lives in `VERSION` and must be `MAJOR.MINOR.PAT
 
 ## Unreleased
 
+### Android build 17
+
+PORT now offers optional one-way GitHub sync for private portfolio CSVs. It keeps local alerts and watchlists, saves a safety copy and pauses when managed rows have changed locally. The first connection requires review. Windows remains at 2.30.0.
+
 ### Android updates
 
 Stable build 16 checks GitHub daily while open and downloads verified updates on unmetered networks. The user decides when to install. Each update saves a validated portfolio export first. Customize, General, Version lets the user check now or save a backup outside the app.

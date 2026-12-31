@@ -19,4 +19,4 @@ Priorities, not promises. The owner decides what is built. Move finished items t
 
 ## Not planned
 - Placing orders or storing broker logins.
-- Cloud storage of personal portfolios.
+- Hosting personal portfolios. Android can read a private GitHub repository selected by the user.
